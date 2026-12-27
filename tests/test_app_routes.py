@@ -248,6 +248,8 @@ POST_EXPECTED = {
     '/prellenado/respuestas?k': (303, '/prellenado/respuestas'),
     '/prellenado/respuestas/elegibilidad': (303, '/prellenado/respuestas'),
     '/prellenado/respuestas/elegibilidad?k': (303, '/prellenado/respuestas'),
+    '/prellenado/respuestas/sueldo/borrar': (303, '/prellenado/respuestas'),
+    '/prellenado/respuestas/sueldo/borrar?k': (303, '/prellenado/respuestas'),
     '/oferta/borrar': (303, '/oferta'),
     '/oferta/borrar?k': (303, '/oferta'),
     '/oferta/descartar': (303, '/oferta'),

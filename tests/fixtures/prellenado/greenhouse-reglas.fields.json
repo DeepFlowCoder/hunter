@@ -66,14 +66,34 @@
   },
   {
     "id": "f7",
-    "kind": "checkbox",
-    "type": "checkbox",
-    "name": "terms",
-    "label": "I agree to the Terms of Use and the Privacy Policy",
-    "options": []
+    "kind": "select",
+    "type": "select-one",
+    "name": "question_15",
+    "label": "What is your expected salary range?",
+    "options": [
+      "MXN 80,000 per month",
+      "MXN 90,000 per month",
+      "MXN 100,000 per month"
+    ]
   },
   {
     "id": "f8",
+    "kind": "checkbox",
+    "type": "checkbox",
+    "name": "terms",
+    "label": "I agree to the Terms of Use and the Privacy Policy*",
+    "options": []
+  },
+  {
+    "id": "f9",
+    "kind": "checkbox",
+    "type": "checkbox",
+    "name": "notice",
+    "label": "I acknowledge the Privacy Notice",
+    "options": []
+  },
+  {
+    "id": "f10",
     "kind": "checkbox",
     "type": "checkbox",
     "name": "truth",
@@ -81,7 +101,7 @@
     "options": []
   },
   {
-    "id": "f9",
+    "id": "f11",
     "kind": "checkbox",
     "type": "checkbox",
     "name": "talent",
@@ -89,7 +109,7 @@
     "options": []
   },
   {
-    "id": "f10",
+    "id": "f12",
     "kind": "checkbox",
     "type": "checkbox",
     "name": "newsletter",
@@ -97,7 +117,7 @@
     "options": []
   },
   {
-    "id": "f11",
+    "id": "f13",
     "kind": "checkbox",
     "type": "checkbox",
     "name": "arbitration",
@@ -105,7 +125,7 @@
     "options": []
   },
   {
-    "id": "f12",
+    "id": "f14",
     "kind": "checkbox",
     "type": "checkbox",
     "name": "bundled",
@@ -113,7 +133,7 @@
     "options": []
   },
   {
-    "id": "f13",
+    "id": "f15",
     "kind": "checkbox",
     "type": "checkbox",
     "name": "background",
@@ -121,7 +141,7 @@
     "options": []
   },
   {
-    "id": "f14",
+    "id": "f16",
     "kind": "checkbox",
     "type": "checkbox",
     "name": "noncompete",
@@ -129,7 +149,7 @@
     "options": []
   },
   {
-    "id": "f15",
+    "id": "f17",
     "kind": "checkbox",
     "type": "checkbox",
     "name": "mystery",
@@ -137,7 +157,7 @@
     "options": []
   },
   {
-    "id": "f16",
+    "id": "f18",
     "kind": "checkbox",
     "type": "checkbox",
     "name": "aiassist",

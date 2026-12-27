@@ -477,11 +477,14 @@ class Views:
             except (ValueError, OSError) as exc:
                 note_reason = f"No pude imprimir la nota aprobada como PDF, así que no la subí: {exc}"
         decisions = prefill.plan(fields, data, row["key"], system, note=note, note_reason=note_reason,
-                                 pdf=bool(pdf), pdf_reason=pdf_reason, note_pdf=bool(note_file))
+                                 pdf=bool(pdf), pdf_reason=pdf_reason, note_pdf=bool(note_file), standing=standing)
         if system == prefill.ANY_SYSTEM:
             decisions = prefill.restrict(fields, decisions)
         elif standing:
-            decisions = respuestas_fijas.apply(fields, decisions, data.get("standing"), row["key"])
+            try:
+                decisions = respuestas_fijas.apply(fields, decisions, data.get("standing"), row["key"])
+            except ValueError as exc:  # a damaged block: the form fills without it and the panel says why
+                warnings.append(str(exc))
         upload = note_upload = None
         if note_file and any(d["action"] == "file" and d.get("which") == "note" for d in decisions):
             name, raw = note_file
@@ -530,15 +533,13 @@ class Views:
                    'va en cada una; Hunter pone el valor. Al modelo solo van esas preguntas y los nombres de tus datos, no su valor; la solicitud no la envía nadie más que tú.</p><div class=row><a class="btn t" href=/formulario/activar>'
                    'Revisar el agente del formulario</a></div></div>')
         out.append(self.questions_html(h))
-        out.append('<div class=box><h3>Qué nunca llena</h3><ul>'
+        out.append('<div class=box><h3>Qué nunca llena la extensión de Chrome</h3><ul>'
                    '<li>Preguntas demográficas voluntarias (género, etnia, discapacidad, veterano, pronombres).</li>'
                    '<li>Sueldo esperado: es una jugada de negociación.</li>'
                    '<li>Consentimientos de marketing, SMS, WhatsApp o términos.</li>'
                    '<li>«¿Usaste IA?» y preguntas Sí/No de elegibilidad que no hayas respondido aquí.</li>'
                    '<li>Captchas y botones para postular con LinkedIn. Solo sube un PDF de tu CV; si falta, avisa y no sube nada.</li>'
-                   '</ul><p class=hint>Esto vale para la extensión de Chrome. La ventana «Llenar en Hunter» puede llenar consentimientos, '
-                   'demográficas y sueldo solo con lo que decidas en <a href=/prellenado/respuestas>Mis respuestas fijas</a>.</p>'
-                   '<p class=hint>Conecta la extensión de Hunter en Chrome para usar estos datos.</p></div>')
+                   '</ul><p class=hint>Conecta la extensión de Hunter en Chrome para usar estos datos.</p></div>')
         h.page("/perfil", "Mis datos", "".join(out))
 
     def cv_html(self, data):
@@ -639,12 +640,14 @@ class Views:
         out.append('<h3>Respuestas guardadas</h3>')
         for a in data["answers"]:
             scope = "todas las vacantes" if a.get("scope") == "all" else "una vacante"
+            by = " · tu regla, solo la ventana" if a.get("origin") else ""
             out.append(f'<form method=post action=/prellenado/respuesta/borrar class=row>{hidden(h, aid=prefill.answer_id(a))}'
-                       f'<span><b>{e(a["question"])}</b> → {e(a["answer"])} <span class=hint>({e(scope)})</span></span>'
+                       f'<span><b>{e(a["question"])}</b> → {e(a["answer"])} <span class=hint>({e(scope)}{by})</span></span>'
                        '<button>Borrar</button></form>')
         if not data["answers"]:
             out.append('<p class=hint>Todavía ninguna.</p>')
-        out.append('</div>')
+        out.append('<p class=hint>Para los consentimientos, las preguntas demográficas, el sueldo por vacante y la elegibilidad de la '
+                   'ventana «Llenar en Hunter»: <a href=/prellenado/respuestas>Mis respuestas fijas</a>.</p></div>')
         return "".join(out)
 
     def _done(self, h, kind, text, back="/prellenado"):

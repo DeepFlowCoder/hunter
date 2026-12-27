@@ -23,7 +23,8 @@
   };
   let controls = new Map();
   let labels = new Map();
-  let entries = new Map(); // the last describe(): what scopeIds judges only when the form agent asks
+  let boxes = new Map();  // id -> {owner, label} of each lone checkbox as describe() read it
+  const handled = new WeakSet();  // boxes a standing answer already settled: a later step never undoes the person's correction
   let guards = 0;
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
@@ -146,6 +147,7 @@
   function describe() {
     controls = new Map();
     labels = new Map();
+    boxes = new Map();
     const out = [];
     const groups = new Map();
     for (const el of document.querySelectorAll("input, select, textarea")) {
@@ -170,6 +172,7 @@
         entry.options = [...el.options].filter((o) => o.value !== "" && !o.disabled).map((o) => clean(o.text));
       }
       controls.set(entry.id, el);
+      if (type === "checkbox") boxes.set(entry.id, { owner: el.closest("label") || el.parentElement, label: entry.label });
       out.push(entry);
     }
     for (const entry of groups.values()) {
@@ -207,7 +210,7 @@
 
   // The one place the extension clicks. ctx: {kind: "option" | "open", owner: the
   // question's own element, listbox: its menu when drawn elsewhere, label: its
-  // question; "toggle" is a lone checkbox the window's standing answers say to tick}. It presses an option (an ARIA option, a radio, or a Yes/No
+  // question}. It presses an option (an ARIA option, a radio, or a Yes/No
   // button) of a labelled question, or opens that question's own menu, and
   // nothing else: never a submit button and never anything outside the question.
   function press(target, ctx) {
@@ -221,8 +224,7 @@
     const option = target.matches("[role=option], input[type=radio]")
       || (target.matches("button") && YES_NO.test(clean(target.textContent)));
     const opener = target.matches("input[role=combobox]") || Boolean(target.querySelector("input[role=combobox]"));
-    const box = target.matches("input[type=checkbox]");
-    if (ctx.kind === "option" ? !option : ctx.kind === "toggle" ? !box : !(opener && !option)) return false;
+    if (ctx.kind === "option" ? !option : !(opener && !option)) return false;
     for (const type of ["mousedown", "mouseup", "click"]) {
       target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
     }
@@ -237,13 +239,25 @@
     return radio.checked;
   }
 
-  // Ticks one unticked checkbox, through press() and so under its checks (owner, label, never a submit or a link).
-  // It never unticks: a box already on is the person's or the page's, and a click would turn it off.
-  function tick(box, label) {
-    if (!(box instanceof HTMLInputElement) || box.type !== "checkbox" || !box.isConnected) return false;
+  // The window's standing answers (apply's `windowOnly`; the extension never passes it): a lone checkbox they say to tick, or
+  // to keep off. The checkbox must still sit in the label it had when describe() read it, with the same question text,
+  // and clear press()'s other refusals (connected, enabled, not a link). It ticks only an unticked box, never unticks one.
+  function tick(id, box) {
+    const seen = boxes.get(id);
+    if (!seen || !(box instanceof HTMLInputElement) || box.type !== "checkbox" || !box.isConnected || box.disabled) return false;
+    const owner = box.closest("label") || box.parentElement;
+    if (owner !== seen.owner || !owner.contains(box) || labelOf(box) !== seen.label || !clean(seen.label)
+        || box.closest("a[href]") || REFUSED.test(box.getAttribute("aria-label") || "")) return false;
     if (box.checked) return true;
-    press(box, { kind: "toggle", owner: box.closest("label") || box.parentElement, label });
+    for (const type of ["mousedown", "mouseup", "click"]) {
+      box.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+    }
     return box.checked;
+  }
+
+  // «Keep it off»: true only while the box is still unticked; a box the page already ticked is a conflict for the person.
+  function stayOff(id, box) {
+    return boxes.has(id) && box instanceof HTMLInputElement && box.type === "checkbox" && box.isConnected && !box.checked;
   }
 
   function pressedState(button) {
@@ -408,7 +422,7 @@
   // file was pending ends the reading.
   // onlyEmpty (a step that appeared later): controls already answered are skipped
   // and not reported, so the person's own edits and the CV already attached stay.
-  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, stop = () => false, strict = false, handOff } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, handOff } = {}) {
     const results = [];
     const attached = new Map();
     guard(true);
@@ -416,12 +430,14 @@
       for (const d of decisions) {
         if (stop(d)) break; // the person took the page back, or the control is no longer the one asked about: not one more write
         const target = controls.get(d.id);
-        if (onlyEmpty && answered(target)) continue;
+        if (onlyEmpty && (answered(target) || (target && handled.has(target)))) continue;
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
-          : d.action === "tick" ? tick(target, labels.get(d.id))
+          : d.action === "tick" ? windowOnly && tick(d.id, target)
+          : d.action === "off" ? windowOnly && stayOff(d.id, target)
           : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
+        if (done && (d.action === "tick" || d.action === "off")) handled.add(target);
         results.push({ ...d, done });
         if (candidate && done === true && owner) attached.set(target, owner);
       }
@@ -476,12 +492,12 @@
     return node && node !== document.body ? node : null;
   }
 
-  // A field Hunter filled from one of the person's own standing answers is outlined in blue, dashed, to review apart.
+  // A field Hunter filled from one of the person's own standing answers is outlined in dashed green, to review apart.
   function mark(id, ok, origin) {
     const node = shown(controls.get(id));
     if (!node) return;
     const own = ok && origin === "regla";
-    node.style.setProperty("outline", `3px ${own ? "dashed #1f5f8b" : `solid ${ok ? "#1a7f37" : "#c47f00"}`}`, "important");
+    node.style.setProperty("outline", `3px ${own ? "dashed" : "solid"} ${ok ? "#1a7f37" : "#c47f00"}`, "important");
     node.style.setProperty("outline-offset", "2px", "important");
   }
 
@@ -583,8 +599,11 @@
       box.append(el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0"));
       const rules = summary.filled.filter((item) => item.origin === "regla");
       if (rules.length) {
-        const own = el("p", `Con tu regla (${rules.length}): `, "margin:4px 0;color:#1f5f8b;font-weight:600");
-        own.append(el("span", rules.map((item) => item.label || "(sin etiqueta)").join(" · "), "font-weight:400"));
+        const own = el("details", "", "margin:4px 0");
+        own.append(el("summary", `Con tu regla (${rules.length})`, "cursor:pointer;color:#1a7f37;font-weight:600"));
+        const rows = el("ul", "", "padding-left:16px;margin:4px 0");
+        for (const item of rules) rows.append(el("li", item.label || "(sin etiqueta)", "margin:2px 0"));
+        own.append(rows);
         box.append(own);
       }
       if (summary.upload) box.append(el("p", `CV subido: ${summary.upload.name} (${summary.upload.source})`, "margin:4px 0"));

@@ -12,7 +12,9 @@ from tests.support_prefill import ANA, FIXTURES, FORM_URL, ext, pair
 
 BASE = "/prellenado/respuestas"
 REGLAS = json.loads((FIXTURES / "greenhouse-reglas.fields.json").read_text(encoding="utf-8"))
-TERMS = "I agree to the Terms of Use and the Privacy Policy"
+TERMS = "I agree to the Terms of Use and the Privacy Policy*"
+SALARY = "What is your expected salary range?"
+PAY = "MXN 90,000 per month"
 
 
 def save(b, **form):
@@ -28,18 +30,18 @@ def window_fill(running, key, raw=REGLAS, load="l1"):
 
 def test_the_screen_saves_once_and_shows_what_was_saved(running, role):
     b = running.browser
-    assert save(b, consent_certify_truth="yes", demo_gender="prefer_not", salary="MXN 90,000", salary_scope=role)[0] == 303
+    assert save(b, consent_certify_truth="yes", demo_gender="prefer_not", salary=PAY, salary_scope=role)[0] == 303
     stored = prefill.load_data().get("standing", {})
     assert stored["consents"] == {"certify_truth": "yes"} and stored["demographic"] == {"gender": "prefer_not"}
-    assert stored["salary"] == {role: "MXN 90,000"}
+    assert stored["salary"] == {role: PAY}
     page = b.get(BASE)[2]
-    assert "Mis respuestas fijas" in page and "MXN 90,000" in page and "Prefiero no decir" in page
+    assert "Mis respuestas fijas" in page and PAY in page and "Prefiero no decir" in page
     assert 'name=consent_certify_truth' in page and '<option value="yes" selected>' in page
 
 
 def test_a_salary_for_all_roles_is_refused_with_a_sentence_and_saves_nothing(running, role):
     b = running.browser
-    assert save(b, salary="MXN 90,000", salary_scope="all")[0] == 303
+    assert save(b, salary=PAY, salary_scope="all")[0] == 303
     assert "solo para una vacante" in b.get(BASE)[2]
     assert prefill.load_data().get("standing", {}) == {}
 
@@ -53,35 +55,86 @@ def test_eligibility_goes_through_the_one_saved_answers_store_for_all_roles(runn
     b = running.browser
     assert b.post(BASE + "/elegibilidad", {"csrf": b.csrf(), "pregunta": "Are you legally authorized to work in Mexico?",
                                            "respuesta": "Yes"})[0] == 303
-    assert [(x["question"], x["answer"], x["scope"]) for x in prefill.load_data()["answers"]] == [
-        ("Are you legally authorized to work in Mexico?", "Yes", "all")]
+    assert [(x["question"], x["answer"], x["scope"], x.get("origin")) for x in prefill.load_data()["answers"]] == [
+        ("Are you legally authorized to work in Mexico?", "Yes", "all", "regla")]
+    assert "tu regla, solo la ventana" in b.get("/prellenado")[2]  # Mis datos tells it apart from a plain saved answer
+
+
+def test_a_plain_saved_answer_is_not_a_rule_and_a_revoked_eligibility_stops_applying(running, role):
+    b = running.browser
+    question = "Are you legally authorized to work in Mexico?"
+    prefill.save_answer(question, "Yes", "all", "choice")
+    assert "origin" not in prefill.load_data()["answers"][0]
+    assert b.post(BASE + "/elegibilidad", {"csrf": b.csrf(), "pregunta": "Do you need sponsorship?", "respuesta": "No"})[0] == 303
+    aid = prefill.answer_id([a for a in prefill.load_data()["answers"] if a.get("origin")][0])
+    assert b.post("/prellenado/respuesta/borrar", {"csrf": b.csrf(), "aid": aid})[0] == 303
+    assert [a["question"] for a in prefill.load_data()["answers"]] == [question]
+
+
+def test_a_saved_salary_is_deleted_by_its_own_button_even_for_a_role_no_longer_listed(running, role):
+    b = running.browser
+    assert save(b, salary=PAY, salary_scope=role)[0] == 303
+    standing = prefill.load_data()["standing"]
+    prefill._write_data({**prefill.load_data(), "standing": {**standing, "salary": {**standing["salary"], "old-role": "1"}}})
+    assert "old-role" in b.get(BASE)[2]
+    assert b.post(BASE + "/sueldo/borrar", {"csrf": b.csrf(), "k": "old-role"})[0] == 303
+    assert prefill.load_data()["standing"]["salary"] == {role: PAY}
+
+
+def test_a_bad_demographic_entry_is_said_in_a_sentence_and_saves_nothing(running, role):
+    b = running.browser
+    assert save(b, demo_race="text")[0] == 303  # «other» with no text
+    assert "texto" in b.get(BASE)[2].lower() and prefill.load_data().get("standing", {}) == {}
+
+
+def test_a_damaged_standing_block_answers_a_page_and_keeps_the_file_and_the_form_still_fills(running, role):
+    prefill._write_data({**prefill.load_data(), "standing": {"consents": "yes"}})
+    b = running.browser
+    status, _, page = b.get(BASE)
+    assert status == 200 and "no son válidas" in page
+    assert save(b, consent_certify_truth="yes")[0] == 303
+    assert prefill.load_data()["standing"] == {"consents": "yes"}  # never overwritten
+    status, answer = window_fill(running, role)
+    assert status == 200 and not any(d.get("origin") for d in answer["fields"])
+    assert any("no son válidas" in w for w in answer.get("warnings", []))
 
 
 def test_the_window_gets_the_saved_answers_marked_regla_and_the_receipt_keeps_the_consent_text(running, role):
     b = running.browser
-    assert save(b, consent_consent_required="yes", consent_certify_truth="yes", salary="MXN 90,000", salary_scope=role)[0] == 303
+    assert save(b, consent_consent_required="yes", consent_certify_truth="yes", salary=PAY, salary_scope=role)[0] == 303
     status, answer = window_fill(running, role)
     assert status == 200
     got = {d["label"]: d for d in answer["fields"]}
     assert (got[TERMS]["action"], got[TERMS]["origin"]) == ("tick", "regla")
-    assert got["What are your expected salary and compensation?"]["value"] == "MXN 90,000"
+    assert got[SALARY]["value"] == PAY
     assert got["Did you use AI tools to help write this application?"]["action"] == "leave"
     assert got["I agree to resolve disputes through binding arbitration"]["action"] == "leave"
     receipt, = prefill.receipts(app_core.find_row(role, running.targets))
     assert [TERMS, "consent_required"] in receipt["rules"]
-    assert TERMS in receipt["filled"] and "MXN 90,000" not in json.dumps(receipt)
+    assert TERMS in receipt["filled"] and PAY not in json.dumps(receipt)
 
 
 def test_the_extensions_own_door_never_applies_the_saved_answers(running, role, stub_credential_store):
     b = running.browser
-    assert save(b, consent_consent_required="yes", consent_certify_truth="yes", salary="MXN 90,000", salary_scope=role)[0] == 303
+    assert save(b, consent_consent_required="yes", consent_certify_truth="yes", salary=PAY, salary_scope=role)[0] == 303
     token = pair(running)
     status, answer = ext(running.app, "/llenar/valores", {"url": FORM_URL, "fields": REGLAS}, token=token)
     assert status == 200
     assert {d["action"] for d in answer["fields"]} <= {"fill", "leave", "file"} and not any("origin" in d for d in answer["fields"])
     left = {d["label"]: d["reason"] for d in answer["fields"] if d["action"] == "leave"}
     assert left[TERMS] == "consentimiento" and left["What are your expected salary and compensation?"] == "sueldo"
+    assert SALARY not in left or left[SALARY] == "sueldo"
     assert "rules" not in prefill.receipts(app_core.find_row(role, running.targets))[-1]
+
+
+def test_another_recognised_ad_of_the_same_site_gets_no_standing_answer(running, role):
+    b = running.browser
+    assert save(b, consent_consent_required="yes", salary=PAY, salary_scope=role)[0] == 303
+    assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
+    status, answer = win(running.app, "/llenar/ventana/llenar",
+                         {"key": role, "load": "l8", "url": "https://job-boards.greenhouse.io/exampleco/jobs/9999999",
+                          "main": True, "fields": REGLAS}, cred=credential(running))
+    assert status == 200 and not any(d.get("origin") for d in answer["fields"])
 
 
 def test_a_page_nobody_listed_gets_no_standing_answer(running, role):

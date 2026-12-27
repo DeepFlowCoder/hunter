@@ -175,13 +175,8 @@
       return { ok: false };
     }
     const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
-      { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, handOff });
-    if (step !== mine) return { ok: false, quiet: true };  // another step began meanwhile: this one's summary and turn are over
-    // "manual": the person put a file in that field themselves; it is neither Hunter's attachment nor a task left for them.
-    const chosen = results.filter((r) => r.action === "file" && r.done === "manual");
-    const filled = results.filter((r) => r.action !== "leave" && r.done && r.done !== "manual");
-    const noteOf = (r) => (r.action === "file" && foreign.has(form.targetOf(r.id))
-      ? "Apareció un archivo que no elegiste: revisa que sea el que quieres enviar." : "No pude llenarlo: hazlo tú.");
+      { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff });
+    const filled = results.filter((r) => r.action !== "leave" && r.done);
     const left = results.filter((r) => r.action === "leave" || !r.done)
       .map((r) => (r.action === "leave" ? r : { ...r, note: "No pude llenarlo: hazlo tú." }));
     results.forEach((r) => form.mark(r.id, r.action !== "leave" && r.done, r.origin));

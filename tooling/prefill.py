@@ -89,7 +89,7 @@ DEMOGRAPHIC = _rx(r"gender\w*", r"genero", r"sex", r"sexo", r"race", r"raza", r"
 SALARY = _rx(r"salar\w*", r"sueldo\w*", r"compensation", r"compensacion", r"remuneraci\w*", r"pay", r"wages?",
              r"rate", r"tarifa", r"pretension\w*", r"ote", r"expectativas? economicas?", r"currency", r"moneda",
              r"bonus", r"equity")
-CONSENT = _rx(r"consent\w*", r"consentimiento", r"certify", r"certifico", r"agree\w*", r"acepto", r"aceptar", r"autorizo", r"acknowledg\w*",
+CONSENT = _rx(r"consent\w*", r"consentimiento", r"agree\w*", r"acepto", r"aceptar", r"autorizo", r"acknowledg\w*",
               r"privacy", r"privacidad", r"gdpr", r"marketing", r"newsletter", r"sms", r"text messages?",
               r"whatsapp", r"mensajes de texto", r"promotional", r"communications?", r"comunicaciones",
               r"terms", r"terminos", r"talent (?:community|pool|network)",
@@ -213,14 +213,15 @@ def answer_id(answer):
     return hashlib.sha256(f"{_clean(answer['question'])}|{answer.get('scope', 'all')}".encode()).hexdigest()[:12]
 
 
-def save_answer(question, answer, scope, kind, path=None):
+def save_answer(question, answer, scope, kind, path=None, origin=None):
+    """`origin` «regla» marks an answer saved from Mis respuestas fijas: only the form window reads it (`plan(standing=True)`)."""
     question, answer = str(question or "").strip()[:300], str(answer or "").strip()
     if not question or not answer or len(answer) > 2500:
         raise ValueError("Escribe una respuesta de hasta 2500 caracteres.")
     if scope == "all" and kind == "text" and MOTIVATION.search(_clean(question)):
         raise ValueError("Las respuestas de motivación son solo para esta vacante; nunca se reutilizan entre empresas.")
     data = load_data(path)
-    record = {"question": question, "answer": answer, "scope": scope, "kind": kind}
+    record = {"question": question, "answer": answer, "scope": scope, "kind": kind, **({"origin": origin} if origin else {})}
     data["answers"] = [x for x in data["answers"] if answer_id(x) != answer_id(record)] + [record]
     _write_data(data, path)
     return record
@@ -764,9 +765,11 @@ def descriptors(raw):
             raise ValueError("Descripción de campo no válida.")
         options = item.get("options") or []
         kind = _text(item.get("kind"), 20)
+        label = re.sub(r"\s+", " ", str(item.get("label") or "")).strip()
         out.append({"id": item["id"], "kind": kind if kind in KINDS else "other", "type": _text(item.get("type"), 20).lower(),
-                    "name": _text(item.get("name"), 200), "label": _text(item.get("label"), MAX_LABEL_READ),
-                    "options": [_text(o, MAX_OPTION_READ) for o in options[:100]] if isinstance(options, list) else []})
+                    "name": _text(item.get("name"), 200), "label": label[:500],
+                    "options": [_text(o, 200) for o in options[:100]] if isinstance(options, list) else [],
+                    **({"cut": True} if len(label) > 500 else {})})  # a cut label is never matched or recorded as if whole
     return out
 
 
@@ -817,12 +820,14 @@ def _saved(field, answers):
     return next((x for x in reversed(answers) if _clean(x["question"]) == label and x.get("kind", group) == group), None)
 
 
-def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", pdf=False, pdf_reason="", note_pdf=False):
-    """One decision per field: fill (value/option/file) or leave (reason). Pure and deterministic."""
-    answers = [x for x in data.get("answers") or [] if x.get("scope") in {"all", key}]
+def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", pdf=False, pdf_reason="", note_pdf=False,
+         standing=False):
+    """One decision per field: fill (value/option/file) or leave (reason). Pure and deterministic. `standing` (the form
+    window's) also reads the answers saved from Mis respuestas fijas, which it marks «regla»."""
+    answers = [x for x in data.get("answers") or [] if x.get("scope") in {"all", key} and (standing or not x.get("origin"))]
     out, resume_used = [], False
     for field in fields:
-        kind, decision = field["kind"], None
+        kind, decision, by_rule = field["kind"], None, False
         reason = never(field)
         known = None if reason else _known(field, system)
         if reason:
@@ -848,6 +853,7 @@ def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", 
             reason = None if value else "sin_dato"
         if decision is None and reason is None:
             saved = _saved(field, answers) if kind in {"text", "textarea"} | CHOICE_KINDS else None
+            by_rule = bool(saved and saved.get("origin") == "regla")
             if saved and kind == "menu":
                 decision = {"action": "fill", "value": saved["answer"]}  # the page's own options are checked in the browser
             elif saved and kind in CHOICE_KINDS:
@@ -862,6 +868,8 @@ def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", 
                 reason = "desconocida" if kind in {"text", "textarea", "checkbox"} | CHOICE_KINDS else "control"
         if decision:
             decision.update(id=field["id"], label=field["label"])
+            if by_rule and decision["action"] == "fill":
+                decision.update(origin="regla", category="elegibilidad")
             if kind == "combobox":
                 decision["note"] = "Si aparece una lista, elige tu opción."
             out.append(decision)

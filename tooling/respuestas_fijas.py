@@ -4,16 +4,21 @@ Intent (the approved plan for the form window, part «Respuestas de una vez»): 
 the required consents and the truth certification are yes or no, each marketing, SMS and talent-pool opt-in (default no),
 each demographic question («prefiero no decir» included) and a salary for one role. `apply` is a post-pass over the plan
 the form window gets: a field left for reason consentimiento, demografica or sueldo becomes a fill with origin «regla»
-only when the saved answer equals one of the page's own options (a lone checkbox is ticked, never typed). Nothing here
-decides for the person what they did not save, and nothing here reaches the extension's /llenar/valores.
+only when the saved answer equals the one option of the page that says it (a lone checkbox is ticked, never typed; a saved
+No is a box that must stay unticked). Nothing here decides for the person what they did not save, and nothing here reaches
+the extension's /llenar/valores.
 
-Never converted: «¿usaste IA?» (reason ia), a legal text outside the saved types (arbitration, background check,
-non-compete, confidentiality), a consent no saved type names, a menu whose options the server cannot see, and any page
-of a system nobody listed. Eligibility questions are saved through `prefill.save_answer`, as before.
+Never converted: «¿usaste IA?» and any legal text (arbitration, background check, non-compete, confidentiality), whatever
+else the label says; a consent that is negated, names two types or no saved type; a certification that is not the whole
+affirmative declaration that the application's information is true; a required-consent box the page does not mark
+required; a label too long to read whole; a menu whose options the server cannot see; free-text salary; and any page that
+is not positively the role's own form (the door decides that). Eligibility is saved through `prefill.save_answer` with
+origin «regla», which only this window reads.
 """
 import re
+import unicodedata
 
-from tooling import bank
+from tooling import prefill
 
 CONSENTS = {"consent_required": "Consentimientos obligatorios (términos, privacidad, tratamiento de datos)",
             "certify_truth": "Certifico que lo que escribí es verdad",
@@ -24,8 +29,23 @@ DEMOGRAPHICS = {"gender": "Género", "hispanic": "Hispano o latino", "race": "Ra
                 "disability": "Discapacidad", "orientation": "Orientación sexual", "pronouns": "Pronombres"}
 PREFER_NOT = "prefer_not"
 MAX_TEXT = 200
+ORIGIN = "regla"
 
-_N = bank.norm
+
+def _N(text):
+    """Comparison form of a label or option: case-folded, accents dropped only from Latin letters, dashes and spacing
+    flattened. Other scripts and symbols keep their marks: dropping them (as `bank.norm` does) would make two different
+    options the same empty string."""
+    text = unicodedata.normalize("NFKC", str(text or "")).casefold().replace("\u2019", "'")
+    out, base = [], ""
+    for char in unicodedata.normalize("NFD", text):
+        if unicodedata.category(char) == "Mn" and base.startswith("LATIN"):
+            continue
+        if unicodedata.category(char) != "Mn":
+            base = unicodedata.name(char, "")
+        out.append(char)
+    text = re.sub(r"[\u2010-\u2015-]", " ", unicodedata.normalize("NFC", "".join(out)))
+    return re.sub(r"\s+", " ", text).strip(" .,:;!?\u00bf\u00a1*\"'")
 
 
 def _rx(*words):
@@ -36,30 +56,40 @@ def _rx(*words):
 LEGAL = _rx(r"arbitrat\w*", r"arbitraje", r"background", r"antecedentes", r"non ?compete", r"competencia", r"confidential\w*",
             r"confidencial\w*", r"nda", r"waive\w*", r"renuncio", r"indemnif\w*", r"credit check", r"drug", r"polygraph",
             r"biometric\w*", r"biometri\w*", r"employment agreement", r"at will", r"intellectual property")
+NEGATED = _rx(r"do not", r"don't", r"dont", r"not", r"never", r"no", r"opt out", r"unsubscribe", r"decline",
+              r"no quiero", r"no deseo", r"no acepto", r"sin")
+REQUIRED = re.compile(r"\*|\brequired\b|\bobligatori\w*", re.I)
+TRUTH = re.compile(
+    r"^(?:(?:i|we) )?(?:hereby )?(?:certify|declare|confirm|attest|affirm)(?: that)?(?: all)?(?: the)? "
+    r"(?:information|answers|statements|details)(?: (?:(?:i|you) have )?(?:provided|given|entered|submitted))?"
+    r"(?: (?:in|on|for))?(?: (?:this|my|the))?(?: job)?(?: (?:application|form))? (?:is|are) (?:true|accurate|correct|truthful)"
+    r"(?: and (?:true|accurate|correct|complete|truthful))*(?: to the best of my knowledge)?$"
+    r"|^certifico que (?:toda )?la informacion(?: proporcionada| de esta solicitud)? es (?:verdadera|veraz|cierta|correcta)"
+    r"(?: y (?:completa|veraz|correcta))?$")
 CONSENT_TYPES = (
     ("sms", _rx(r"sms", r"text messages?", r"whatsapp", r"mensajes de texto", r"texting")),
     ("talent_pool", _rx(r"talent (?:community|pool|network)", r"future (?:\w+ )?(?:opportunities|openings|roles|positions)",
                         r"oportunidades futuras", r"vacantes futuras", r"keep me (?:informed|updated)", r"contact me", r"job alerts?")),
     ("marketing", _rx(r"marketing", r"newsletter", r"promotional", r"promociones", r"communications?", r"comunicaciones",
                       r"subscribe\w*", r"suscrib\w*", r"opt in")),
-    ("certify_truth", _rx(r"certify", r"certifico", r"truthful", r"true and (?:correct|complete|accurate)",
-                          r"(?:correct|accurate|complete) and (?:true|truthful)", r"veracidad", r"son ciertos", r"es verdad")),
     ("consent_required", _rx(r"privacy", r"privacidad", r"gdpr", r"terms", r"terminos", r"data processing",
                              r"tratamiento de (?:mis )?datos", r"consent to (?:the )?(?:processing|collection)", r"acknowledg\w*")),
 )
+# One question per type: a label naming two of them, or one that asks about accommodations, is not the saved question.
 DEMOGRAPHIC_TYPES = (
     ("hispanic", _rx(r"hispanic", r"latin[oax]")),
-    ("orientation", _rx(r"sexual orientation", r"orientacion sexual", r"lgbt\w*", r"transgender")),
+    ("orientation", _rx(r"sexual orientation", r"orientacion sexual")),
     ("pronouns", _rx(r"pronouns?", r"pronombres?")),
     ("veteran", _rx(r"veteran\w*")),
     ("disability", _rx(r"disabilit\w*", r"discapacidad\w*", r"disabled")),
     ("race", _rx(r"race", r"raza", r"racial", r"ethnic\w*", r"etni\w*")),
     ("gender", _rx(r"gender\w*", r"genero", r"sex", r"sexo")),
 )
+ASKS_ELSE = _rx(r"accommodat\w*", r"adaptacion\w*", r"ajustes?", r"assistance", r"transgender", r"lgbt\w*", r"spouse", r"family")
 DECLINE = {_N(x) for x in (
     "Prefer not to say", "I prefer not to say", "Prefer not to answer", "I prefer not to answer",
     "I do not wish to answer", "I don't wish to answer", "I don't want to answer", "Decline to self identify",
-    "Decline To Self Identify", "I decline to self identify", "I do not want to answer", "Decline to answer",
+    "I decline to self identify", "I do not want to answer", "Decline to answer",
     "Choose not to disclose", "I choose not to disclose", "Prefiero no decir", "Prefiero no responder",
     "Prefiero no contestar", "No deseo responder", "Rather not say")}
 YES = {_N(x) for x in ("Yes", "Sí", "Si", "I agree", "Agree", "I consent", "I accept", "Accept", "Acepto", "I acknowledge")}
@@ -68,25 +98,30 @@ EXPECTED = _rx(r"expected", r"desired", r"target", r"esperad\w*", r"deseado", r"
 SALARY_TERMS = _rx(r"salar\w*", r"sueldo\w*", r"compensation", r"compensacion", r"remuneraci\w*", r"pay", r"expectativas? economicas?")
 PRESENT = _rx(r"current", r"present", r"previous", r"last", r"actual", r"anterior")
 CHOICE = {"select", "radio", "buttons"}  # a menu's options are drawn by the page and unseen here: never filled from a rule
-TEXT = {"text", "textarea"}
 
 
 def clean(raw):
-    """The saved settings, validated and bounded; anything unknown is dropped."""
-    raw = raw if isinstance(raw, dict) else {}
+    """The saved settings, validated and bounded. A malformed block raises ValueError (callers say so and never write
+    over the file); unknown keys and unknown yes/no words are dropped."""
+    if raw in (None, {}):
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError("Tus respuestas fijas en data/postular.yaml no son válidas; corrígelas o bórralas.")
     out = {"consents": {}, "demographic": {}, "salary": {}}
-    for key in CONSENTS:
-        value = (raw.get("consents") or {}).get(key)
-        if value in {"yes", "no"}:
-            out["consents"][key] = value
-    for key in DEMOGRAPHICS:
-        value = re.sub(r"\s+", " ", str((raw.get("demographic") or {}).get(key) or "")).strip()[:MAX_TEXT]
-        if value:
-            out["demographic"][key] = value
-    for role, text in ((raw.get("salary") or {}).items() if isinstance(raw.get("salary"), dict) else ()):
-        text = re.sub(r"\s+", " ", str(text or "")).strip()[:MAX_TEXT]
-        if role and role != "all" and text:
-            out["salary"][str(role)] = text
+    for part, limit in (("consents", 0), ("demographic", MAX_TEXT), ("salary", MAX_TEXT)):
+        block = raw.get(part)
+        if block is None:
+            continue
+        if not isinstance(block, dict) or any(not isinstance(v, (str, type(None))) for v in block.values()):
+            raise ValueError(f"Tus respuestas fijas ({part}) en data/postular.yaml no son válidas; corrígelas o bórralas.")
+        for key, value in block.items():
+            value = re.sub(r"\s+", " ", str(value or "")).strip()[:limit or None]
+            if part == "consents" and key in CONSENTS and value in {"yes", "no"}:
+                out[part][key] = value
+            elif part == "demographic" and key in DEMOGRAPHICS and value:
+                out[part][key] = value
+            elif part == "salary" and key and key != "all" and value:
+                out[part][str(key)] = value
     return out
 
 
@@ -96,7 +131,7 @@ def consent_setting(standing, kind):
 
 def form_to_standing(form, current, roles):
     """The screen's POST as new settings. Salary is saved for the one role named (`roles`: the keys that may be named)
-    and never for all of them."""
+    and never for all of them; an empty salary box changes nothing (a saved salary is removed by its own button)."""
     out = clean(current)
     for key in CONSENTS:
         value = str(form.get(f"consent_{key}") or "")
@@ -104,57 +139,83 @@ def form_to_standing(form, current, roles):
             out["consents"][key] = value
         else:
             out["consents"].pop(key, None)
-    for key in DEMOGRAPHICS:
-        choice, text = str(form.get(f"demo_{key}") or ""), str(form.get(f"demo_{key}_text") or "").strip()
+    for key, label in DEMOGRAPHICS.items():
+        choice, text = str(form.get(f"demo_{key}") or ""), re.sub(r"\s+", " ", str(form.get(f"demo_{key}_text") or "")).strip()
+        if choice == "text" and not text:
+            raise ValueError(f"{label}: escribe la opción exacta o elige otra cosa. No guardé nada.")
+        if choice != "text" and text:
+            raise ValueError(f"{label}: el texto solo vale con «Esta respuesta». No guardé nada.")
+        if len(text) > MAX_TEXT:
+            raise ValueError(f"{label}: máximo {MAX_TEXT} caracteres.")
         if choice == PREFER_NOT:
             out["demographic"][key] = PREFER_NOT
-        elif choice == "text" and text:
-            out["demographic"][key] = re.sub(r"\s+", " ", text)[:MAX_TEXT]
+        elif choice == "text":
+            out["demographic"][key] = text
         else:
             out["demographic"].pop(key, None)
     salary = re.sub(r"\s+", " ", str(form.get("salary") or "")).strip()
-    scope = str(form.get("salary_scope") or "")
     if salary:
-        if scope not in roles:  # "all" is never a role key
+        if str(form.get("salary_scope") or "") not in roles:  # "all" is never a role key
             raise ValueError("El sueldo se guarda solo para una vacante: elige cuál. Nunca se reutiliza entre vacantes.")
         if len(salary) > MAX_TEXT:
             raise ValueError(f"El sueldo: máximo {MAX_TEXT} caracteres.")
-        out["salary"][scope] = salary
-    elif scope in roles:
-        out["salary"].pop(scope, None)
+        out["salary"][str(form["salary_scope"])] = salary
     return out
 
 
-def consent_kind(label):
-    """Which saved type a consent's text belongs to, or None (an unknown or legal text stays with the person)."""
+def delete_salary(current, role):
+    out = clean(current)
+    if role not in out["salary"]:
+        raise ValueError("Ese sueldo ya no está guardado.")
+    del out["salary"][role]
+    return out
+
+
+def consent_kind(label, *, required=True):
+    """Which saved type a consent's text belongs to, or None: the person decides a legal text, a negated sentence, one
+    naming two types, an unknown one, and a required-consent box the page does not mark required."""
     text = _N(label)
-    if LEGAL.search(text):
+    if LEGAL.search(text) or NEGATED.search(text):
         return None
-    return next((kind for kind, rx in CONSENT_TYPES if rx.search(text)), None)
+    if TRUTH.match(text):
+        return "certify_truth"
+    kinds = {kind for kind, rx in CONSENT_TYPES if rx.search(text)}
+    kind = next(iter(kinds)) if len(kinds) == 1 else None
+    return None if kind == "consent_required" and required and not REQUIRED.search(str(label)) else kind
 
 
 def demographic_kind(field):
     text = _N(field["label"]) or _N(field["name"])
-    return next((kind for kind, rx in DEMOGRAPHIC_TYPES if rx.search(text)), None)
+    if ASKS_ELSE.search(text):
+        return None
+    kinds = [kind for kind, rx in DEMOGRAPHIC_TYPES if rx.search(text)]
+    return kinds[0] if len(kinds) == 1 else None
 
 
 def _option(options, wanted):
-    return next((o for o in options if _N(o) in wanted), None)
+    """The one option whose comparison form is wanted; two such options, or none, mean the page is ambiguous."""
+    found = [o for o in options if _N(o) in wanted and _N(o)]
+    return found[0] if len(found) == 1 else None
 
 
 def _converted(field, **extra):
-    return {"id": field["id"], "label": field["label"], "origin": "regla", **extra}
+    return {"id": field["id"], "label": field["label"], "origin": ORIGIN, **extra}
 
 
-def _consent(field, standing):
+def _vetoed(label):
+    text = prefill._clean(label)
+    return bool(LEGAL.search(_N(label)) or (prefill.AI_TERMS.search(text) and prefill.AI_USE.search(text)))
+
+
+def _consent(field, standing, reason):
     kind = consent_kind(field["label"])
+    if reason == "desconocida" and kind != "certify_truth":
+        return None  # only the certification is recognised outside the plan's own consent words
     answer = consent_setting(standing, kind) if kind else None
     if answer is None:
         return None
     if field["kind"] == "checkbox" and not field["options"] and field["type"] == "checkbox":
-        if answer == "yes":
-            return _converted(field, action="tick", category=kind)
-        return None  # a box the person said no to stays unticked: nothing to do, nothing to hide
+        return _converted(field, action="tick" if answer == "yes" else "off", category=kind)
     if field["kind"] in CHOICE:
         option = _option(field["options"], YES if answer == "yes" else NO)
         if option:
@@ -177,24 +238,24 @@ def _salary(field, standing, role_key):
     label = _N(field["label"])
     if not text or not (SALARY_TERMS.search(label) and EXPECTED.search(label)) or PRESENT.search(label):
         return None
-    if field["kind"] in TEXT:
-        return _converted(field, action="fill", value=text, category="sueldo")
     option = _option(field["options"], {_N(text)}) if field["kind"] in CHOICE else None
     return _converted(field, action="fill", value=option, category="sueldo") if option else None
 
 
 def apply(fields, decisions, standing, role_key):
-    """The plan with the left fields the saved answers cover turned into «regla» fills; the rest unchanged."""
+    """The plan with the left fields the saved answers cover turned into «regla» fills; the rest unchanged. The vetoes
+    (AI use, legal texts, a label cut short) come before every conversion."""
     standing = clean(standing)
     out = []
     for field, decision in zip(fields, decisions):
         reason = decision.get("reason") if decision["action"] == "leave" else None
         found = None
-        if reason == "consentimiento":
-            found = _consent(field, standing)
-        elif reason == "demografica":
-            found = _demographic(field, standing)
-        elif reason == "sueldo":
-            found = _salary(field, standing, role_key)
+        if reason and not field.get("cut") and not _vetoed(field["label"]):
+            if reason in {"consentimiento", "desconocida"}:
+                found = _consent(field, standing, reason)
+            elif reason == "demografica":
+                found = _demographic(field, standing)
+            elif reason == "sueldo":
+                found = _salary(field, standing, role_key)
         out.append(found or decision)
     return out
