@@ -266,6 +266,9 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
                         replyHandler(["ok": true], nil)
                     }
                 }
+            } else if json["uncertain"] as? Bool == true, let reason = json["reason"] as? String, !reason.isEmpty {
+                // A click already on record: the page must not add «ready for your click» to «don't repeat it».
+                replyHandler(["ok": false, "uncertain": true, "reason": reason], nil)
             } else if json["ok"] as? Bool == false, let reason = json["reason"] as? String, !reason.isEmpty {
                 replyHandler(["ok": false, "refused": true, "reason": reason], nil)
             } else {

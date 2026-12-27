@@ -264,7 +264,16 @@ def test_the_persons_own_click_keeps_a_receipt_equal_to_what_the_local_receiver_
     bridge = (EXTENSION.parent / "tooling" / "puente_ventana.js").read_text(encoding="utf-8")
     native = ("globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {"
               " navigator.sendBeacon('/log', JSON.stringify(m)); }}}};")
-    for cancelled in (False, True):
+    page_scripts = {
+        "sent": "",
+        "cancelled": "document.querySelector('form').addEventListener('submit', (e) => e.preventDefault())",
+        # building the data to validate it, then cancelling: nothing was sent
+        "built": "document.querySelector('form').addEventListener('click', () => new FormData(document.querySelector('form'))); document.querySelector('form').addEventListener('submit', (e) => e.preventDefault())",
+        # the page rewrites an answer while the request is composed: what travels is not what Hunter checked
+        "rewritten": "document.querySelector('form').addEventListener('formdata', (e) => e.formData.set('name', 'Beto'))",
+    }
+    for mode, script in page_scripts.items():
+        cancelled = mode in ("cancelled", "built")
         Company.posts, Company.types, Company.logs = [], [], []
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Company)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -281,15 +290,16 @@ def test_the_persons_own_click_keeps_a_receipt_equal_to_what_the_local_receiver_
                          for n, v in (("name", "Ana"), ("email", "ana@example.com"))]
                 page.eval(f"MiBusquedaForm.apply({json.dumps(fills)}, {{}}, {{track: true, vacancy: {destinations}}})", context, wait=True)
                 page.eval("new Promise((done) => setTimeout(done, 1700))", context, wait=True)
-                if cancelled:
-                    page.eval("document.querySelector('form').addEventListener('submit', (e) => e.preventDefault())")
+                if script:
+                    page.eval(script)
                 page.eval(native, context)
                 page.eval(bridge, context)
                 page.eval("MiBusquedaForm.hashFiles()", context, wait=True)  # what the bridge does once its own fill succeeds
                 send_by_hand(page)
                 deadline = time.monotonic() + (2 if cancelled else 15)  # a submit that is cancelled has nothing to wait for
-                while time.monotonic() < deadline and not (Company.posts and any(m.get("sent") for m in Company.logs)):
+                while time.monotonic() < deadline and not (Company.posts and (mode == "rewritten" or any(m.get("sent") for m in Company.logs))):
                     time.sleep(0.1)
+                time.sleep(0.5)  # a receipt that must not exist has nothing to wait for but a late message
             finally:
                 page.close()
             receipts = [m for m in Company.logs if m.get("type") == "medida" and m.get("sent")]
@@ -297,18 +307,21 @@ def test_the_persons_own_click_keeps_a_receipt_equal_to_what_the_local_receiver_
             if cancelled:
                 assert not receipts and not Company.posts
                 continue
+            if mode == "rewritten":
+                assert len(Company.posts) == 1 and not receipts and b"Beto" in Company.posts[0]
+                continue
             assert len(Company.posts) == 1 and len(receipts) == 1
             message = email.message_from_bytes(b"Content-Type: " + Company.types[0].encode() + b"\r\n\r\n" + Company.posts[0], policy=email.policy.default)
-            received = {}
+            received = []
             for part in message.iter_parts():
                 name = part.get_param("name", header="content-disposition")
                 payload = part.get_payload(decode=True)
-                received[name] = (part.get_filename(), payload)
-            assert received["name"][1] == b"Ana" and received["email"][1] == b"ana@example.com"
-            file_name, file_bytes = received["candidate[resume]"]
+                received.append((name, part.get_filename(), payload))
+            assert [(n, p) for n, _, p in received if n in ("name", "email")] == [("name", b"Ana"), ("email", b"ana@example.com")]
+            file_name, file_bytes = next((f, p) for n, f, p in received if n == "candidate[resume]")
             assert file_bytes == base64.b64decode(CV["resume"]["data"])
-            expected = {"name": "Ana", "email": "ana@example.com",
-                        "candidate[resume]": f"{file_name}|{len(file_bytes)}|{hashlib.sha256(file_bytes).hexdigest()}"}
-            assert {e["name"]: e["value"] for e in receipts[0]["sent"]} == expected
+            # The same entries in the same order the browser sent them, and no extra one: this form has no technical field.
+            travelled = [(n, f"{f}|{len(p)}|{hashlib.sha256(p).hexdigest()}" if f is not None else p.decode()) for n, f, p in received]
+            assert [(e["name"], e["value"]) for e in receipts[0]["sent"]] == travelled
         finally:
             server.shutdown()

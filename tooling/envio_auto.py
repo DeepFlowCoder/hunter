@@ -243,10 +243,25 @@ def mark_unknown(key, load, now):
         return True
 
 
-def receipt_of(key):
-    """What the role's send left on record: the answers and attachment of the person's own transmission, or of Hunter's attempt."""
+def receipt_of(key, root=None):
+    """What the role's send left on record, only from the operation that happened: the person's own transmission, else an
+    attempt of Hunter's that reached its press (one cancelled before it, or never armed, left nothing). With the role's
+    folder, a receipt restored from another Mac counts too."""
     kept = next((x["sent"] for x in registro() if x["key"] == key and x.get("sent")), None)
-    return kept or next((a["sent"] for a in reversed(attempts()) if a["key"] == key and a.get("sent")), None)
+    if kept:
+        return kept
+    pressed = next((a["sent"] for a in reversed(attempts()) if a["key"] == key and a.get("sent") and a.get("armed") and a["outcome"] != "cancelada"), None)
+    if pressed or root is None:
+        return pressed
+    target = Path(root) / ".envio.json"
+    if target.is_symlink():
+        return None
+    mine = {a["id"]: a for a in attempts() if a["key"] == key}
+    for x in reversed(state_file.read(target, [])):
+        local = mine.get(x.get("id"))  # this Mac knows whether its own attempt reached the press; another Mac's receipt is taken as written
+        if x.get("by") == "hunter" and x.get("sent") and x.get("outcome") != "cancelada" and (local is None or (local.get("armed") and local["outcome"] != "cancelada")):
+            return x["sent"]
+    return None
 
 
 def uncertain(key):

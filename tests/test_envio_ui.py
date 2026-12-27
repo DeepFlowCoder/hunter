@@ -305,7 +305,7 @@ def test_the_receipt_of_the_persons_own_click_is_kept_apart_from_how_it_ended_an
     unproven = reading()["sent"] + [{"label": "CV", "name": "resume", "type": "file", "value": "CV.pdf|9|?"}]
     door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=unproven)
     assert "sent" not in ea.registro()[0]  # an attachment whose identity was never proven is not a verified one
-    first = reading()["sent"]
+    first = reading()["sent"] + [{"label": "Teléfono", "name": "phone", "type": "tel", "value": "+52 555 0100 77"}]
     door(running, "medida", key=role, changed=1, load="load-1", click="c2", sent=first)
     assert "sent" not in ea.registro()[0]  # another click's data never lands on this one
     door(running, "medida", key=role, changed=1, load="load-1", click="c1", sent=first)
@@ -315,7 +315,8 @@ def test_the_receipt_of_the_persons_own_click_is_kept_apart_from_how_it_ended_an
     assert ea.unlock_progress("greenhouse") == (0, 0)
     assert ea.receipt_of(role) == first
     page = running.browser.get(f"/envio?k={role}")[2]
-    assert "Lo que quedó guardado de ese envío" in page and "Ana" in page
+    assert "Lo que quedó guardado de ese envío" in page and "+52 555 0100 77" in page  # a value only the receipt holds
+    assert f"{UPLOAD_NAME} · {len(PDF)} bytes · {DIGEST[:12]}" in page  # the attachment's identity: name, size and a short digest
 
 
 def test_after_a_manual_click_a_stored_permit_never_invites_another_click(running, role):
@@ -325,6 +326,40 @@ def test_after_a_manual_click_a_stored_permit_never_invites_another_click(runnin
     door(running, "medida", key=role, changed=0, load="load-1", click="c1")
     answer = door(running, "enviar", key=role)[1]
     assert answer["ok"] is False and answer["uncertain"] is True and answer["code"] == "incierto" and "No lo repitas" in answer["reason"]
+
+
+def test_a_click_already_on_record_is_answered_as_uncertain_even_when_no_permit_is_live(running, role):
+    """Intent: after the person's own click a later load must hear «no lo repitas», never silence, whether or not a permit lives."""
+    opened(running, role)
+    door(running, "medida", key=role, changed=0, load="load-1", click="c1")
+    answer = door(running, "enviar", key=role, load="load-2")[1]
+    assert answer["ok"] is False and answer["uncertain"] is True and "No lo repitas" in answer["reason"]
+
+
+def test_only_the_evidence_of_the_operation_that_happened_is_shown_as_its_receipt(running, role):
+    """Intent: the receipt is of the send that happened: an attempt cancelled before its press leaves none; a restored folder copy counts."""
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    folder = documents.role_root(app_core.find_row(role, running.targets))
+    assert ea.attempt_of(role)["sent"] and ea.receipt_of(role, folder) is None  # written down for the press, which never happened
+    ea.revoke(role)
+    assert ea.receipt_of(role, folder) is None  # cancelled before the click: its receipt is not a send
+    (folder / ".envio.json").write_text(json.dumps([{"id": "other-mac", "by": "hunter", "outcome": "desconocida", "sent": reading()["sent"]}]))
+    ea.finish(ea.attempts()[0]["id"], "cancelada")
+    assert ea.receipt_of(role, folder) == reading()["sent"]  # a send restored with the role's folder is shown
+
+
+def test_after_yes_today_the_vacancy_links_the_saved_receipt_only_when_there_is_one(running, role):
+    """Intent: the person can reach what was saved of their send from the vacancy after «Sí, hoy», without a new offer to fill."""
+    from tooling import prefill_ui
+
+    opened(running, role)
+    row = {**app_core.find_row(role, running.targets), "status": "Applied"}
+    assert "/envio?k=" not in prefill_ui.freeze_html(row, "t")
+    door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=reading()["sent"])
+    assert f'href="/envio?k={role.replace(":", "%3A").replace("/", "%2F")}"' in prefill_ui.freeze_html(row, "t")
 
 
 def test_the_persons_own_click_is_never_credited_by_a_later_page_that_may_be_an_old_thank_you(running, role):
@@ -602,7 +637,11 @@ def test_a_page_filled_from_one_pdf_is_not_sent_under_a_permit_for_another_versi
     assert answer["ok"] is False and answer["code"] == "llenado_previo" and ea.attempts() == []
     opened(running, role, load="load-2")  # a page filled after the edit holds version two
     assert permit(running, role) == 303
-    assert door(running, "enviar", key=role, load="load-2", reading=reading())[1].get("code") != "llenado_previo"
+    edited = PDF + b"version two"
+    second_reading = reading(sent=[reading()["sent"][0], {"label": "CV", "name": "cv", "type": "file",
+                                                          "value": f"{UPLOAD_NAME}|{len(edited)}|{hashlib.sha256(edited).hexdigest()}"}])
+    second = door(running, "enviar", key=role, load="load-2", reading=second_reading)[1]
+    assert second["ok"] is True and ea.attempt_of(role)["load"] == "load-2"  # the second load's own reading, authorized in full
 
 
 def test_while_the_withdrawal_up_to_the_press_is_not_proven_hunter_leaves_the_click_and_keeps_the_permit(running, role, monkeypatch):

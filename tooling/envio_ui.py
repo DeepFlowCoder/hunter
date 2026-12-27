@@ -139,8 +139,8 @@ class Views:
     @staticmethod
     def _kept(row):
         try:
-            return envio_auto.receipt_of(row["key"])
-        except state_file.Unreadable:
+            return envio_auto.receipt_of(row["key"], documents.role_root(row))
+        except (state_file.Unreadable, OSError):
             return None
 
     def _kept_html(self, row):
@@ -150,10 +150,14 @@ class Views:
             return ""
         lines = []
         for e in kept:
-            value = e["value"].split("|")[0] if e["type"] == "file" else e["value"]
+            value = e["value"]
+            if e["type"] == "file":
+                name, _, rest = value.partition("|")
+                size, _, digest = rest.partition("|")
+                value = f"{name} · {size} bytes · {digest[:12]}" if digest and digest != "?" else name
             lines.append(f"<li>{_e(e['label'])}: {_e(value)}</li>")
         return ("<div class=box><h3>Lo que quedó guardado de ese envío</h3><ul>" + "".join(lines)
-                + "</ul><p class=hint>Es lo que el formulario tenía cuando salió, no lo que hoy dice tu caso; no dice si la empresa lo recibió.</p></div>")
+                + "</ul><p class=hint>Es lo que el formulario tenía cuando Hunter vio salir el envío, no lo que hoy dice tu caso; no dice qué recibió la empresa ni si lo recibió.</p></div>")
 
     def _show(self, h, row):
         now = self.clock()
@@ -322,10 +326,10 @@ class Views:
         row = self._role(body)
         key, load, url, now = row["key"], str(body.get("load") or ""), str(body.get("url") or ""), self.clock()
         reading = body.get("reading")
+        if envio_auto.uncertain(key):  # answered before the permit and without reading the page: a new load must not meet silence
+            return {"ok": False, "uncertain": True, "reason": "Ya pulsaste Enviar y no sé si llegó. No lo repitas: revisa la página de la empresa.", "code": "incierto"}
         if not envio_auto.live(key, now) or not load or not self.app.passes.again(key, load):
             raise PermissionError("Sin permiso para esta página.")
-        if envio_auto.uncertain(key):
-            return {"ok": False, "uncertain": True, "reason": "Ya pulsaste Enviar y no sé si llegó. No lo repitas: revisa la página de la empresa.", "code": "incierto"}
         if not envio_auto.WITHDRAWAL_PROVEN:  # the click is the person's: the page's content is never asked for
             return {"ok": False, "reason": envio_auto.VERDICTS["retirada"], "code": "retirada"}
         if reading is None:
@@ -458,7 +462,7 @@ class Views:
                 raise ValueError("Resultado no válido.")  # a page cannot report a result of a press that was never authorized
         elif isinstance(confirmed, bool) and confirmed and entry and entry["outcome"] is None and entry["armed"] \
                 and load != entry["load"] and now - entry["at"] <= 3600 and self._attributable(row, body):
-            outcome = "desconocida"  # a thank-you of a later load may be an old one: only the page that stayed proves its own press
+            outcome = "desconocida"  # a thank-you of a later load may be an old one: a page can only be a sample, never a proof of its own press
         elif isinstance(confirmed, bool) and confirmed and self._attributable(row, body) and envio_auto.mark_unknown(row["key"], load, now):
             # A thank-you of a later load may be an old one and nothing ties it to the click: the sample is neither credited
             # nor counted as delivered, but the click stays on record so nothing sends this vacancy again.

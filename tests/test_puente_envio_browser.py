@@ -242,6 +242,76 @@ def test_a_submit_the_page_cancels_leaves_no_receipt(chrome):
         page.close()
 
 
+READY = ("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'")
+
+
+def ready(page, context):
+    page.eval("live = false", context)
+    page.wait(READY, context=context)
+    page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
+
+
+def quiet(page, context):
+    page.eval("new Promise((done) => setTimeout(done, 500))", context, wait=True)
+
+
+def test_a_page_that_only_builds_the_data_without_sending_it_leaves_no_receipt(chrome):
+    """Intent: a receipt is only of what the browser built for a submission nobody cancelled; building data to validate is not a send."""
+    page, context = window(chrome, before=REAL_SUBMIT)
+    try:
+        ready(page, context)
+        page.eval("document.querySelector('form').addEventListener('click', () => new FormData(document.querySelector('form')))")
+        page.eval("document.querySelector('form').addEventListener('submit', (e) => e.preventDefault())")
+        send_by_hand(page)
+        wait_for(page, context, "medida")
+        quiet(page, context)
+        assert not receipts(page, context)
+    finally:
+        page.close()
+
+
+def test_a_page_that_changes_an_answer_while_the_request_is_composed_leaves_no_receipt(chrome):
+    """Intent: the receipt holds what travels; an entry the page rewrote while composing the request is not what Hunter checked."""
+    page, context = window(chrome, before=REAL_SUBMIT + "document.querySelector('form').addEventListener('formdata', (e) => e.formData.set('name', 'Beto')); ")
+    try:
+        ready(page, context)
+        send_by_hand(page)
+        wait_for(page, context, "medida")
+        quiet(page, context)
+        assert not receipts(page, context)
+    finally:
+        page.close()
+
+
+def test_a_control_that_was_renamed_is_moved_structure_and_leaves_no_receipt(chrome):
+    """Intent: a corrected value is counted and kept, but a control that moved is not the question Hunter answered."""
+    page, context = window(chrome, before=REAL_SUBMIT)
+    try:
+        ready(page, context)
+        page.eval("document.querySelector('input[name=name]').name = 'nombre'")
+        send_by_hand(page)
+        reading = wait_for(page, context, "medida")
+        quiet(page, context)
+        assert reading["changed"] >= 1 and not receipts(page, context)
+    finally:
+        page.close()
+
+
+def test_the_cancelled_click_never_delivers_the_data_of_the_next_click(chrome):
+    """Intent: each receipt is bound to its own click: an earlier cancelled click's observer ends when a new click starts."""
+    page, context = window(chrome, before=REAL_SUBMIT + "window.cancelNext = true; document.querySelector('form').addEventListener('submit', (e) => { if (window.cancelNext) { window.cancelNext = false; e.preventDefault(); } }); ")
+    try:
+        ready(page, context)
+        send_by_hand(page)
+        first = wait_for(page, context, "medida")["click"]
+        send_by_hand(page)  # the page lets this one through
+        page.wait("posted.some(m => m.type === 'medida' && m.sent)", context=context)
+        got = receipts(page, context)
+        assert len(got) == 1 and got[0]["click"] != first
+    finally:
+        page.close()
+
+
 def test_an_answer_the_receipt_cannot_vouch_for_leaves_no_receipt(chrome):
     page, context = window(chrome, before=REAL_SUBMIT + "const h = document.createElement('input'); h.type = 'hidden'; h.name = 'answer'; h.value = 'yes'; "
                            "document.querySelector('input[name=email]').form.append(h)")
@@ -361,7 +431,7 @@ def test_an_answer_that_no_longer_goes_where_the_fill_put_it_is_not_vouched_for(
     """Intent: «verificables first»: each answer stays bound to the question, the name and the required answer Hunter decided."""
     page, context = ready_window(chrome)
     try:
-        assert page.eval("MiBusquedaForm.verify()", context) == {"unexplained": 0, "changed": 0, "decided": 3}
+        assert page.eval("MiBusquedaForm.verify()", context) == {"unexplained": 0, "changed": 0, "moved": 0, "decided": 3}
         page.eval(mutation)
         assert page.eval(f"MiBusquedaForm.verify().{key}", context) == 1
     finally:

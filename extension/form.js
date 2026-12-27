@@ -735,7 +735,7 @@
   // same name and size. Call it before `snapshot`; a File that was replaced afterwards reads «?» there.
   async function hashFiles() {
     const owner = applicationForm && applicationForm.deref();
-    if (!owner || !owner.isConnected) return;
+    if (!owner || !owner.isConnected || !vacancy || applicationPage !== location.href) return; // the vacancy was identified and the page is still the one filled
     // Only the one enabled attachment of a form that holds exactly one file, and a CV-sized one: any other document is never read.
     const held = [...ownerList.call(owner)].filter((el) => el instanceof HTMLInputElement && el.type === "file" && (el.files || []).length);
     if (held.length !== 1 || held[0].matches(":disabled") || held[0].files.length !== 1 || held[0].files[0].size > MAX_CV_BYTES) return;
@@ -763,6 +763,10 @@
         continue;
       }
       if (el instanceof HTMLSelectElement && ![...el.selectedOptions].some(sendable)) continue; // nothing the browser would send
+      if (type === "file" && el.files && el.files.length > 1) { // one entry per file: an unproven one must not hide behind a proven one
+        for (const f of el.files) out.push({ el, label, name: el.name, type, value: `${f.name}|${f.size}|${digests.get(f) || "?"}` });
+        continue;
+      }
       out.push({ el, label, name: el.name, type, value: valueOf(el, type) });
     }
     return out;
@@ -794,25 +798,30 @@
     const submits = (el) => el === send || (el.type === "image" && visible(el));
     const unrecorded = members.filter((el) => (el.type === "hidden" && !TECHNICAL.test(el.name)) || submits(el)).length;
     const unexplained = now.filter((e) => e.value !== "" && !decided.has(e.el)).length + opaque + unsent + unrecorded;
+    // `moved` counts the answers whose control is no longer the question, name, kind or option Hunter decided (the page
+    // restructured it): a corrected value is only `changed`, and may still be kept; a moved control is never vouched for.
+    let moved = 0;
+    const structural = () => { moved += 1; return true; };
     const changed = [...decided].filter(([el, d]) => {
       // An answer that would not be sent (no name, disabled) is not one Hunter can vouch for either.
-      if (!el.isConnected || !owner || el.form !== owner || edited.has(el) || !el.name || el.name !== d.name || el.matches(":disabled")) return true;
-      if (d.question && clean(labelOf(el)) !== d.question) return true; // the question it answers is no longer the one decided
+      if (!el.isConnected || !owner || el.form !== owner || !el.name || el.name !== d.name || el.matches(":disabled")) return structural();
+      if (d.question && clean(labelOf(el)) !== d.question) return structural(); // the question it answers is no longer the one decided
       const type = (el.type || "").toLowerCase();
-      if (type === "hidden" || type === "password") return true; // a control turned secret since the fill: its value is never read
-      if (d.kind && type !== d.kind) return true; // a text answer that became a checked box (or any other kind) sends another answer
+      if (type === "hidden" || type === "password") return structural(); // a control turned secret since the fill: its value is never read
+      if (d.kind && type !== d.kind) return structural(); // a text answer that became a checked box (or any other kind) sends another answer
+      if (type === "file") return !d.file || (el.files || [])[0] !== d.file || el.files.length !== 1 ? structural() : false; // still the file Hunter attached
+      if (edited.has(el)) return true;
       const value = valueOf(el, type);
-      if (type === "file") return !d.file || (el.files || [])[0] !== d.file || el.files.length !== 1; // still the file Hunter attached
       if (d.wrote === null || type === "checkbox" || type === "radio") return value === ""; // a choice: still there
       // The option value chosen then and what it said: a page that keeps the value and rewrites the text changed the answer.
       // Lists, never comma-joined strings: two chosen options must not read as one option whose value contains a comma.
       if (el instanceof HTMLSelectElement) {
         const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-        return !same([...el.selectedOptions].filter(sendable).map((o) => o.value), d.option) || !same([...el.selectedOptions].filter(sendable).map((o) => clean(o.text)), d.text);
+        return !same([...el.selectedOptions].filter(sendable).map((o) => o.value), d.option) || !same([...el.selectedOptions].filter(sendable).map((o) => clean(o.text)), d.text) ? structural() : false;
       }
       return value !== d.wrote;
     }).length;
-    return { unexplained, changed, decided: decided.size };
+    return { unexplained, changed, moved, decided: decided.size };
   }
 
   // The page itself says it does not take automated applications: Hunter fills it and leaves the click to the person.
@@ -845,5 +854,5 @@
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
-  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect: () => inspect(), finalButton, snapshot, hashFiles, verify, decidedCount: () => decided.size, forbids, received });
+  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect: () => inspect(), finalButton, snapshot, hashFiles, verify, decidedCount: () => decided.size, technical: (name) => TECHNICAL.test(name), forbids, received });
 })();
