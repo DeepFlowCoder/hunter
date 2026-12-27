@@ -497,7 +497,7 @@ class Views:
             out["file"] = {**upload, "data": base64.b64encode(raw).decode("ascii")}
         if keep is not None:
             used = {d.get("which") for d in decisions if d["action"] == "file"}
-            keep.update(fields=fields, decisions=decisions, data=data, system=system, url=url,
+            keep.update(fields=fields, decisions=decisions, data=data, system=system, url=url, variant=variant, note_text=note,
                         pdf=pdf if pdf and "resume" not in used else None, note=note_file if note_file and "note" not in used else None)
         prefill.record(row, url, system, decisions, upload, self.today(), note_upload)
         prefill.remember(fields, decisions, row, self.today())
@@ -532,7 +532,7 @@ class Views:
         out.append(self.browser_html(h))
         out.append('<div class=box><h3>Agente del formulario</h3><p class=hint>Cuando «Llenar en Hunter» deja preguntas con otra '
                    'redacción que las reglas no conocen, un modelo que tú eliges puede nombrar cuál de tus datos o respuestas guardadas '
-                   'va en cada una; Hunter pone el valor y no envía nada.</p><div class=row><a class="btn t" href=/formulario/activar>'
+                   'va en cada una; Hunter pone el valor. Al modelo solo van esas preguntas y los nombres de tus datos, no su valor; la solicitud no la envía nadie más que tú.</p><div class=row><a class="btn t" href=/formulario/activar>'
                    'Revisar el agente del formulario</a></div></div>')
         out.append(self.questions_html(h))
         out.append('<div class=box><h3>Qué nunca llena</h3><ul>'

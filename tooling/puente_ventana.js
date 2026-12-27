@@ -47,7 +47,7 @@
                       warnings: answer.warnings || [], check: window === window.top ? form.inspect : undefined };
     form.panel(summary);
     if (answer.agente && window === window.top) {
-      agent(summary, asked, page, described, mine).catch(() => { if (form.panelOpen()) form.panel(summary); });
+      agent(summary, asked, page, described, mine).catch(() => { if (step === mine && form.panelOpen()) form.panel(summary); });
     }
     return { ok: true };
   }

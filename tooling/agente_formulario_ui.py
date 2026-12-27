@@ -52,9 +52,9 @@ class Views:
                       f"<label><input style=\"width:auto\" type=checkbox name=confirmo value=si required> "
                       f"Revisé lo que se enviará a {_e(provider['short'])}.</label>"
                       "<div class=row><button class=\"btn p\">Activar el agente del formulario</button></div></form>")
-        runs = "".join(_run_html(r) for runs in list(agent.RUNS.values()) for r in runs)
+        runs = "".join(_run_html(r) for runs in agent.kept_runs() for r in runs)
         body = ("<h1>Agente del formulario</h1><p class=sub>Llena las preguntas que las reglas de «Llenar en Hunter» no "
-                "reconocen, solo con lo que ya guardaste. No envía nada: tú revisas y pulsas Enviar.</p>"
+                "reconocen, solo con lo que ya guardaste. No envía la solicitud: tú revisas y pulsas Enviar. Al modelo sí van las preguntas y los nombres de tus datos, como dice abajo.</p>"
                 "<div class=\"box act-box\"><dl class=act-rows>"
                 "<div><dt>Lee</dt><dd>Las preguntas y opciones del formulario que las reglas dejaron sin llenar, el tema de cada una y los "
                 "nombres de tus datos y de tus respuestas guardadas, sin tus datos de contacto.</dd></div>"

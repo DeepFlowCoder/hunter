@@ -23,6 +23,7 @@ worst case is reserved against the daily budget before the key is read (`agente_
 """
 import contextlib
 import re
+import threading
 import time
 
 from tooling import agente, agente_key, bank, claude_code, geography, interview_coach as coach, llm_send, prefill, providers, second_reader as sr
@@ -498,11 +499,20 @@ RUNS = {}  # role key -> the last sends' wire, newest first: what «Ver lo que r
 MAX_ROLES = 20  # the page shows what the model received for this many roles; the oldest role's record goes first
 
 
+_RUNS_LOCK = threading.Lock()
+
+
 def remember(key, record):
-    runs = {k: v for k, v in RUNS.items() if k != key}
-    runs[key] = ([record] + RUNS.get(key, []))[:KEPT_RUNS]
-    RUNS.clear()  # one pass so a reader never sees a role twice; an old role's turn falls out of the dict's front
-    RUNS.update(dict(list(runs.items())[-MAX_ROLES:]))
+    with _RUNS_LOCK:  # two runs finishing together keep both records, and a reader never sees the dict half rebuilt
+        runs = {k: v for k, v in RUNS.items() if k != key}
+        runs[key] = ([record] + RUNS.get(key, []))[:KEPT_RUNS]
+        RUNS.clear()
+        RUNS.update(dict(list(runs.items())[-MAX_ROLES:]))
+
+
+def kept_runs():
+    with _RUNS_LOCK:
+        return [list(runs) for runs in RUNS.values()]
 
 
 def prompt(count):

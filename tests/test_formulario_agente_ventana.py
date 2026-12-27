@@ -212,3 +212,49 @@ def test_activating_without_a_saved_key_is_refused_even_by_a_posted_form(running
     status = running.browser.post("/formulario/activar", {"csrf": running.browser.csrf(), "confirmo": "si",
                                                              "proveedor": "anthropic", "modelo": "claude-haiku-5-5"})[0]
     assert status == 303 and not agent.on_for_selection()
+
+
+WORKDAY = "https://example.wd1.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Engineer_JR0001"
+
+
+def test_a_later_step_of_the_load_replaces_the_context_of_a_turn_that_was_never_spent(agent_on, role, monkeypatch):
+    running = agent_on
+    sent = []
+    monkeypatch.setattr(prefill, "match", lambda url, rows, sources: next(r for r in rows if r["key"] == role))
+    monkeypatch.setattr(providers, "call_tools", script([("llenar", {"ref": "f400", "fuente": "dato:phone"}), ("terminar", {})], sent=sent))
+    running.app.passes.grant(role)
+
+    def step(fields):
+        return win(running.app, "/llenar/ventana/llenar", {"key": role, "load": "load-1", "url": WORKDAY, "main": True, "fields": fields},
+                   cred=credential(running))[1]
+    assert step(RAW + QUESTIONS)["agente"] is True
+    assert "no actúa" in ask(running, role, url=WORKDAY, scope=[])[1]["agente_error"]
+    second = [{**q, "id": "f400" if q["id"] == "f102" else "f4" + q["id"][2:]} for q in QUESTIONS]
+    assert step(RAW + second)["agente"] is True
+    answer = ask(running, role, url=WORKDAY, scope=[q["id"] for q in second])[1]
+    assert [(f["id"], f["value"]) for f in answer["fields"]] == [("f400", ANA["phone"])]
+
+
+def test_a_note_no_longer_approved_is_not_handed_back(agent_on, role, monkeypatch):
+    running = agent_on
+    current_note = [("Nota aprobada para Example Co.", None)]
+    monkeypatch.setattr(prefill, "approved_note", lambda row, result: current_note[0])
+    monkeypatch.setattr(prefill, "note_pdf", lambda text, data: ("CoverLetter_Ana_Ficticia.pdf", b"%PDF-1.4 synthetic note"))
+    motivation = {"id": "f200", "kind": "file", "type": "file", "name": "agent_motivation", "label": "Letter of motivation (PDF)",
+                  "options": []}
+
+    def revoke(*args, **kwargs):
+        current_note[0] = (None, "ya no se verifica")
+        return script([("subir", {"ref": "f200", "archivo": "nota"}), ("terminar", {})])(*args, **kwargs)
+    monkeypatch.setattr(providers, "call_tools", revoke)
+    running.app.passes.grant(role)
+    assert filled(running, role, fields=[f for f in RAW if "cover" not in f["label"].lower()] + [motivation])[1]["agente"] is True
+    answer = ask(running, role, scope=["f200"])[1]
+    assert "Algo cambió" in answer["agente_error"] and "note_file" not in answer
+
+
+def test_no_typical_cost_is_shown_for_the_agent_until_it_is_measured(running, monkeypatch):
+    monkeypatch.setattr(agent, "has_key", lambda provider: True)
+    settings = running.browser.get("/ajustes/claude")[2]
+    activation = running.browser.get("/formulario/activar")[2]
+    assert "sin medir" in settings and "≈ US$" not in activation and "sin medición del gasto real" in activation

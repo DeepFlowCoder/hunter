@@ -206,9 +206,9 @@ def test_a_form_with_nothing_the_agent_may_see_makes_no_call(form_world):
     assert keychain.held == []
 
 
-def test_a_typical_run_fits_the_cost_the_activation_screen_shows(form_world):
-    """The shown price comes from providers.USES tokens: it must cover a full 40-control outline over the model's
-    own tool and prompt text, four calls (three tool rounds and the last), at three characters per token."""
+def test_the_assumed_token_size_of_a_run_covers_a_full_outline(form_world):
+    """providers.USES tokens (used for the reserved estimate, never shown as a price) must cover a full 40-control outline over
+    the model's own tool and prompt text, four calls (three tool rounds and the last), at three characters per token."""
     many = [field(f"f{n}", "text", f"Mobile number {n} (include country code)", name=f"q{n}") for n in range(agent.MAX_CONTROLS)]
     ctx = context(fields=many)
     items = agent.controls(ctx.fields, ctx.decisions)
@@ -409,12 +409,13 @@ def test_a_call_after_terminar_in_the_same_round_does_not_run(form_world):
     assert run["actions"] == [] and run["tools"] == ["terminar"]
 
 
-def test_a_consent_in_a_name_field_or_in_an_option_is_never_offered(form_world):
-    """The never-fill rules read consent only on choice controls: a typed signature or an option carrying it must not pass."""
-    sign = field("f1", "text", "I agree to the terms: type your full name", name="sig")
-    fine_print = field("f2", "radio", "Preferred contact", options=["Email", "I consent to sharing my data"], name="contact")
-    ctx = context(fields=[sign, fine_print])
-    assert agent.controls(ctx.fields, ctx.decisions) == []
+def test_an_option_of_a_never_fill_category_keeps_its_question_from_the_model(form_world):
+    """The never-fill rules read every option as a choice: the same question is offered with plain options and withheld when
+    one option is demographic (the label alone is fine, so only the option check can withhold it)."""
+    plain = field("f1", "radio", "Are you authorized to work in Mexico?", options=["Yes", "No"], name="auth")
+    demographic = field("f2", "radio", "Are you authorized to work in Mexico?", options=["Yes", "I am a veteran"], name="auth2")
+    ctx = context(fields=[plain, demographic])
+    assert [c.id for c in agent.controls(ctx.fields, ctx.decisions)] == ["f1"]
 
 
 def test_only_the_latest_roles_keep_what_the_model_received(form_world):
@@ -424,3 +425,14 @@ def test_only_the_latest_roles_keep_what_the_model_received(form_world):
         assert list(agent.RUNS) == [f"role-{n}" for n in range(3, agent.MAX_ROLES + 3)]
     finally:
         agent.RUNS.clear()
+
+
+def test_a_failed_read_of_the_contacts_settings_stops_the_run_but_not_the_card_agent(form_world, monkeypatch):
+    def unreadable(targets_path=None):
+        raise OSError("settings unreadable")
+    monkeypatch.setattr(agent.agente.linkedin_connections, "load", unreadable)
+    api = script([("terminar", {})])
+    with pytest.raises(agent.Unavailable, match="contactos"):
+        agent.run(context(), keychain=Reads(), api=api)
+    assert api.sent == []
+    agent.agente.names_pattern()  # the card agent's own call still answers without raising

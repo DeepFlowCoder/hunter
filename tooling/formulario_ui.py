@@ -139,7 +139,8 @@ class Views:
             raise PermissionError("No hay un pase de Hunter para llenar esta página: pulsa «Llenar en Hunter» en la vacante.")
         kept = {}
         result = self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None, keep=kept)
-        if body.get("main") is True and kept and (row["key"], load) not in self.waiting:
+        before = self.waiting.get((row["key"], load))
+        if body.get("main") is True and kept and (before is None or not before["used"]):
             if agent.controls(kept["fields"], kept["decisions"]) and agent.ready():
                 with self.lock:
                     self.waiting = {k: v for k, v in self.waiting.items() if v["until"] > time.time()}
@@ -193,7 +194,9 @@ class Views:
             # What the person allowed can change while the model works: nothing is handed back unless it still holds.
             changed = (not self.app.passes.again(row["key"], load) or not agent.ready() or agent.check()["model"] != run["model"] or prefill.load_data() != kept["data"]
                        or self._preparing(key).get("status") != row.get("status")
-                       or ("cv" in files and (not kept["pdf"].is_file() or hashlib.sha256(kept["pdf"].read_bytes()).hexdigest() != digest)))
+                       or ("cv" in files and (not kept["pdf"].is_file() or hashlib.sha256(kept["pdf"].read_bytes()).hexdigest() != digest
+                                              or prefill.choose_pdf(row, kept["variant"])[0] != kept["pdf"]))
+                       or ("nota" in files and prefill.approved_note(row, self.prefill.score(row))[0] != kept["note_text"]))
             if changed:
                 return {"agente_error": "Algo cambió mientras el agente trabajaba (el pase, tus datos o un archivo): no apliqué nada."}
             for action in run["actions"]:

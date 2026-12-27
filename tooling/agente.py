@@ -35,7 +35,11 @@ def names_pattern(targets_path=None, strict=False):
         if strict:
             raise
         people = []
-    except (OSError, AttributeError):
+    except OSError as exc:
+        if strict:
+            raise ValueError("No pude leer tus contactos.") from exc
+        people = []
+    except AttributeError:
         people = []
     values = datos.current() or {}
     own = [values.get(k) for k in ("first_name", "last_name", "preferred_name", "name") if values.get(k)]
