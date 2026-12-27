@@ -206,7 +206,7 @@ class Views:
             owner = self.visits.get(row["key"], "")
             if not owner:
                 # The receipt of what the model gets is read by the visit that opened the form: with none, no request goes out.
-                return {"agente_error": "No sé qué visita de Hunter abrió este formulario, así que el agente no consulta: las reglas ya llenaron lo suyo. Pulsa «Llenar en Hunter» otra vez."}
+                return {"agente_error": "No sé qué visita de Hunter abrió este formulario, así que el agente no consulta: las reglas ya llenaron lo suyo. Sigue con ellas, o cierra este formulario y ábrelo de nuevo con «Llenar en Hunter»."}
             with self.lock:
                 held["used"] = True  # spent only by a turn with a form and work to do: a first Workday step without one leaves it
             ctx = agent.Context(row, fields, decisions, kept["data"], self.prefill.today(),

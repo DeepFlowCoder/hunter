@@ -347,6 +347,7 @@ def test_without_a_visit_that_can_read_the_receipt_the_model_is_not_asked(agent_
     monkeypatch.setattr(providers, "call_tools", script([("terminar", {})], sent=sent))
     assert open_window(running, role, "expired") == 200
     assert filled(running, role)[1]["agente"] is True
-    assert "visita" in ask(running, role)[1]["agente_error"] and sent == []
+    error = ask(running, role)[1]["agente_error"]
+    assert "visita" in error and "cierra este formulario" in error and sent == []  # the way out that works: rules, or a new open
     assert open_window(running, role, press(running.browser, role)) == 200
     assert filled(running, role, load="load-2")[1]["agente"] is True and ask(running, role, load="load-2")[0] == 200 and len(sent) == 1

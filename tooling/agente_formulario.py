@@ -264,22 +264,34 @@ def offered(field, decision):
     return None
 
 
-def usable(label, source):
-    """Whether the source may answer a question with this label: the check the tools make, shared so a turn is never spent
-    on a form where every offered question fails it."""
+def matching_options(options, source):
+    """The options of a choice control that stand for this source: the tool writes only when exactly one does."""
+    if source.kind == "choice":
+        return [o for o in options if option_fits(source.answer, o)]
+    return [o for o in options if bank.norm(source.value) == bank.norm(o)]
+
+
+def usable(field, label, source):
+    """Whether the source may answer this question: the check the tools make, shared so a turn is never spent on a form
+    where every offered question fails it, a choice control included (a saved yes with a condition fits no bare option)."""
     if source.id.startswith("respuesta:"):
-        return same_declaration(source.label, label)
-    return answers_datum(label, source)
+        if not same_declaration(source.label, label):
+            return False
+    elif not answers_datum(label, source):
+        return False
+    if field["kind"] in CHOICE_KINDS:
+        return len(matching_options(field["options"], source)) == 1
+    return not (source.kind == "choice" and field["kind"] != "menu")
 
 
 def has_work(fields, decisions, data, key, restricted=False):
     """Whether this page has a question the agent may be offered and a source of the person's own that may answer it. The
     catalogue itself (masked, cut to fit) is built once, by the run."""
     by_id = {d["id"]: d for d in decisions}
-    offers = [(f["label"], offered(f, by_id[f["id"]])) for f in fields if f["id"] in by_id]
+    offers = [(f, offered(f, by_id[f["id"]])) for f in fields if f["id"] in by_id]
     topics = {t for _, t in offers} - {None}
     found = sources(data, key, restricted=restricted, topics=topics) if topics else []
-    return any(s.topic == t and usable(label, s) for label, t in offers if t for s in found)
+    return any(s.topic == t and usable(f, f["label"], s) for f, t in offers if t for s in found)
 
 
 def controls(fields, decisions, names=None, data=None):
@@ -376,7 +388,7 @@ IDENTITY_TOPICS = {"preferido", "nombre_completo", "nombre_pila", "apellido", "c
                    "portafolio", "ciudad"}
 OWN_WORDS = frozenset("own personal primary main best contact mobile cell number address principal current present home "
                       "name legal mi tu numero direccion actual".split())
-COUNTRY_CODE = re.compile(r"\b(?:include|including|con|incluye)? ?(?:the )?(?:country|international) code\b")
+COUNTRY_CODE = re.compile(r"\b(?:include|including|con|incluye) (?:the )?(?:country|international) code\b")
 
 
 def is_the_persons_own(label, topic_name):
@@ -398,8 +410,17 @@ def answers_datum(label, source):
 
 
 def _places(text):
+    """The countries the text names in the order it names them: «relocate from Mexico to Canada» is not the move the
+    other way, so a set would let one saved answer speak for both."""
     folded = geography.fold(text)
-    return {code for code in geography.COUNTRIES if geography.has(folded, geography.country_words(code))}
+    found = []
+    for code in geography.COUNTRIES:
+        for word in geography.country_words(code):
+            hit = re.search(r"(?<![a-z0-9])" + re.escape(word) + r"(?![a-z0-9])", folded)
+            if hit:
+                found.append((hit.start(), code))
+                break
+    return tuple(code for _, code in sorted(found))
 
 
 def _negated(text):
@@ -519,10 +540,7 @@ class Tools:
         source = self._source(control, fuente)
         if source.id.startswith("respuesta:") and not same_declaration(source.label, control.label):
             raise Refusal("Esa respuesta guardada no es de la misma pregunta (otro lugar, tiempo o sujeto): pide ayuda.")
-        if source.kind == "choice":
-            fits = [o for o in control.options if option_fits(source.answer, o)]
-        else:
-            fits = [o for o in control.options if bank.norm(source.value) == bank.norm(o)]
+        fits = matching_options(control.options, source)
         if len(fits) != 1:
             raise Refusal("Ninguna opción corresponde sin duda a lo que la persona guardó; pide ayuda.")
         option = fits[0]

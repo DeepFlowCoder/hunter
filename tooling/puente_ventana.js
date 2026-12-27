@@ -11,8 +11,12 @@
   // A page that changes under the agent (another fill describes the controls again) ends its turn: its references would
   // point at other controls.
   let epoch = 0;
-  // The turn waiting for the model, if any: a person's touch tells the server to stop it before it writes anything.
-  let waiting = false;
+  // The step whose turn is waiting for the model, if any (0 for none): a person's touch, or the page replacing that step
+  // inside the document, tells the server to stop it before it sends another request.
+  let waiting = 0;
+  function stopWaiting() {
+    if (waiting) { waiting = 0; Promise.resolve(native.postMessage({ type: "agent", stop: true })).catch(() => null); }
+  }
   // Only fill() starts a step: an agent answer for an earlier step never redraws the panel of the current one.
   let step = 0;
   // The person's own click, key or typing outside the panel takes the page back at once: a turn still waiting for the model
@@ -21,7 +25,7 @@
     document.addEventListener(type, (event) => {
       if (event.isTrusted && !event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) {
         epoch += 1;
-        if (waiting) { waiting = false; native.postMessage({ type: "agent", stop: true }); }
+        stopWaiting();
       }
     }, true);
   }
@@ -30,6 +34,7 @@
     const page = location.href;
     epoch += 1;
     step += 1;
+    stopWaiting();
     const asked = epoch;
     const mine = step;
     const described = form.describe();
@@ -67,8 +72,8 @@
     show({ working: "El agente de Hunter está revisando lo que falta…" });
     const scope = form.scopeIds();
     const snap = form.snapshot(scope);
-    waiting = true;
-    const answer = await native.postMessage({ type: "agent", scope }).finally(() => { waiting = false; });
+    waiting = mine;
+    const answer = await native.postMessage({ type: "agent", scope }).finally(() => { if (waiting === mine) waiting = 0; });
     if (!answer || answer.quiet) return show({});
     if (epoch !== asked) return stopped();
     if (answer.agente_error || !answer.ok) {
@@ -81,7 +86,7 @@
     if (!map) return stopped("La página cambió mientras el agente trabajaba: no escribió nada.");
     const was = new Map([...map].map(([old, now]) => [now, old]));
     const fields = answer.fields.map((d) => ({ ...d, id: map.get(d.id) }));
-    const results = await form.apply(fields, {}, { onlyEmpty: true, track: true, vacancy: summary.vacancy, page,
+    const results = await form.apply(fields, {}, { onlyEmpty: true, track: true, vacancy: summary.vacancy, page, strict: true,
       stop: (d) => epoch !== asked || location.href !== page || !form.intact(snap.get(was.get(d.id))) });
     const done = results.filter((r) => r.done);
     done.forEach((r) => form.mark(r.id, true));

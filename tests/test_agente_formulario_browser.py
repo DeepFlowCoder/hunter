@@ -6,7 +6,11 @@ with a scripted model, and its decisions go through the same `apply` the window 
 what the person typed stays, and the sensitive controls stay empty. Synthetic page; a real model is not exercised.
 """
 import base64
+import contextlib
+import functools
+import http.server
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -273,6 +277,10 @@ def test_a_menu_the_person_interrupted_while_it_opened_is_not_picked(chrome, tmp
     ("<div role=option>Mexico City</div>", 0),                       # a duplicate: which one is meant?
     ("<div role=option aria-disabled=true>Mexico City</div>", 0),    # a disabled twin
     ("<div role=option hidden>Mexico City</div>", 0),                # a hidden twin
+    ("<style>#menu1 [role=option] {display: none}</style>", 0),      # the one option, drawn away by the page's styles
+    ("<style>#menu1 [role=option] {pointer-events: none}</style>", 0),  # the one option, unpressable
+    ("<script>document.querySelector('#menu1 [role=option]').setAttribute('aria-disabled', 'true')</script>", 0),  # the one option, disabled
+    ("<script>document.getElementById('menu1').setAttribute('inert', '')</script>", 0),  # the list itself inert
 ])
 def test_a_menu_option_is_picked_only_when_exactly_one_usable_option_shows_that_text(chrome, tmp_path, variant, picked):
     # Intent: the model names an option by its text; Hunter never guesses between lookalikes.
@@ -285,13 +293,13 @@ def test_a_menu_option_is_picked_only_when_exactly_one_usable_option_shows_that_
         page.eval(FORM_JS)
         where = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'q_where').id")
         decision = [{"id": where, "label": "", "action": "fill", "value": "Mexico City"}]
-        page.eval(f"MiBusquedaForm.apply({json.dumps(decision)}, {{}}, {{onlyEmpty: true, track: false}})", wait=True)
+        page.eval(f"MiBusquedaForm.apply({json.dumps(decision)}, {{}}, {{onlyEmpty: true, track: false, strict: true}})", wait=True)
         assert page.eval("window.picked") == picked
     finally:
         page.close()
 
 
-def test_a_menu_whose_two_pointers_name_different_lists_is_left_alone(chrome, tmp_path):
+def two_pointer_menu(chrome, tmp_path, strict):
     page_html = MENU_PAGE.replace("aria-controls=menu1", "aria-controls=menu1 aria-owns=menu2").replace(
         "<script>", "<div id=menu2 role=listbox><div role=option>Mexico City</div></div><script>")
     (tmp_path / "menu.html").write_text(page_html, encoding="utf-8")
@@ -300,10 +308,19 @@ def test_a_menu_whose_two_pointers_name_different_lists_is_left_alone(chrome, tm
         page.eval(FORM_JS)
         where = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'q_where').id")
         decision = [{"id": where, "label": "", "action": "fill", "value": "Mexico City"}]
-        page.eval(f"MiBusquedaForm.apply({json.dumps(decision)}, {{}}, {{onlyEmpty: true, track: false}})", wait=True)
-        assert page.eval("window.picked") == 0
+        page.eval(f"MiBusquedaForm.apply({json.dumps(decision)}, {{}}, {{onlyEmpty: true, track: false, strict: {json.dumps(strict)}}})", wait=True)
+        return page.eval("window.picked")
     finally:
         page.close()
+
+
+def test_a_menu_whose_two_pointers_name_different_lists_is_left_alone_by_the_agent(chrome, tmp_path):
+    assert two_pointer_menu(chrome, tmp_path, strict=True) == 0
+
+
+def test_the_rules_keep_reading_a_menu_the_way_they_always_did(chrome, tmp_path):
+    # Intent: the stricter menu reading is the agent's alone; the extension's own fill takes the first list the control names.
+    assert two_pointer_menu(chrome, tmp_path, strict=False) == 1
 
 
 # ---------- two Workday steps in a page served from a Workday-looking host ----------
@@ -319,6 +336,7 @@ window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
     const file = window.fills === 2 ? {file: {name: "CV.pdf", data: "%s"}, fields: labelled("Resume/CV").map((id) => ({id, label: "", action: "file", which: "resume"}))} : {fields: []};
     return Promise.resolve({ok: true, company: "Example Co", title: "Role", agente: true, warnings: [], vacancy: {destinations: [action]}, ...file});
   }
+  if (message.stop) return Promise.resolve({stopped: true});
   if (message.scope.length === 0) return Promise.resolve({ok: true, helps: [], fields: []});
   return new Promise((resolve) => setTimeout(() => resolve({ok: true, helps: [], fields: labelled("LinkedIn Profile")
     .map((id) => ({id, label: "", action: "fill", value: window.linkedin}))}), 300));
@@ -326,10 +344,8 @@ window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
 """ % PDF_B64
 
 
-def test_two_workday_steps_each_get_their_turn_and_end_with_the_final_panel_in_chrome(tmp_path_factory):
-    import functools
-    import http.server
-    import threading
+@contextlib.contextmanager
+def workday_page(tmp_path_factory, stub):
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(FIXTURES))
     handler.log_message = lambda *args: None
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -340,10 +356,20 @@ def test_two_workday_steps_each_get_their_turn_and_end_with_the_final_panel_in_c
     try:
         page = browser.open(f"http://{host}:{server.server_address[1]}/workday.html")
         page.eval(OPEN_PANEL)
-        page.eval(WORKDAY_STUB)
+        page.eval(stub)
         page.eval(FORM_JS)
         page.eval(BRIDGE_JS)
         page.wait("window.sent.some((m) => m.type === 'agent')")
+        yield page
+    finally:
+        if page:
+            page.close()
+        browser.close()
+        server.shutdown()
+
+
+def test_two_workday_steps_each_get_their_turn_and_end_with_the_final_panel_in_chrome(tmp_path_factory):
+    with workday_page(tmp_path_factory, WORKDAY_STUB) as page:
         # The first step has no CV field: nothing of it is the application form, so the agent is asked about nothing.
         assert page.eval("window.sent.find((m) => m.type === 'agent').scope") == []
         page.eval("document.getElementById('save-continue').click()")  # the person moves on to the second step
@@ -353,11 +379,19 @@ def test_two_workday_steps_each_get_their_turn_and_end_with_the_final_panel_in_c
         assert page.eval("window.fills") == 2
         assert page.eval("document.getElementById('input-7').value") == "https://www.linkedin.com/in/ana-ficticia"
         assert page.eval("window.submitted") == 0 and page.eval("window.clickLog") == ["Save and Continue"]
-    finally:
-        if page:
-            page.close()
-        browser.close()
-        server.shutdown()
+
+
+def test_a_step_the_page_replaces_inside_the_document_stops_the_turn_still_waiting_for_the_model(tmp_path_factory):
+    # Intent: «cualquier clic o tecla tuya te da el control»: the step the page swaps in under a waiting turn is not left
+    # to send the model's next request; the server is told to stop it before the replacing fill asks for anything.
+    held = WORKDAY_STUB.replace("if (message.scope.length === 0) return Promise.resolve({ok: true, helps: [], fields: []});",
+                                "if (message.scope.length === 0 && window.sent.filter((m) => m.type === 'agent').length > 1) return Promise.resolve({ok: true, helps: [], fields: []});\n  if (message.scope.length === 0) return new Promise(() => {});")
+    with workday_page(tmp_path_factory, held) as page:
+        assert page.eval("window.sent.filter((m) => m.type === 'agent' && m.stop === true).length") == 0
+        page.eval("document.getElementById('save-continue').click()")
+        page.wait("window.sent.filter((m) => m.type === 'fill').length === 2", timeout=15)
+        order = page.eval("window.sent.map((m) => m.type + (m.stop ? ':stop' : ''))")
+        assert order.index("agent:stop") < len(order) - 1 and order.index("agent:stop") < [i for i, t in enumerate(order) if t == "fill"][1]
 
 
 def scope_names(page):

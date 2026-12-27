@@ -249,25 +249,44 @@
 
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  // The list the control itself points to; two different lists named by aria-controls and aria-owns, or none found, give
-  // none, so the menu is left to the person rather than guessed.
-  function listboxOf(input, owner) {
+  // The rules' reading of the menu, unchanged: the first list the control points to, else the owner's own.
+  function firstListbox(input, owner) {
+    const ids = `${input.getAttribute("aria-controls") || ""} ${input.getAttribute("aria-owns") || ""}`.split(/\s+/);
+    for (const id of ids) {
+      const node = id && document.getElementById(id);
+      if (node) return node;
+    }
+    return owner.querySelector("[role=listbox]");
+  }
+
+  // The agent's stricter reading: one identified list, never the first of several; two different lists named by
+  // aria-controls and aria-owns, or none found, give none, so the menu is left to the person rather than guessed.
+  function uniqueListbox(input, owner) {
     const ids = [input.getAttribute("aria-controls"), input.getAttribute("aria-owns")].flatMap((v) => (v || "").split(/\s+/)).filter(Boolean);
     const nodes = [...new Set(ids.map((id) => document.getElementById(id)).filter(Boolean))];
     if (nodes.length > 1) return null;
-    return nodes[0] || (ids.length ? null : owner.querySelector("[role=listbox]"));
+    if (ids.length) return nodes[0] || null;
+    const local = owner.querySelectorAll("[role=listbox]");
+    return local.length === 1 ? local[0] : null;
   }
 
-  // The one option of the list that shows exactly this text and can be chosen; a duplicate or a disabled twin is no match.
+  // Whether the person could see and press this option: not disabled, hidden, inert or drawn away by the page's styles.
+  function pressable(option) {
+    if (option.getAttribute("aria-disabled") === "true" || option.closest("[hidden], [aria-hidden=true], [inert], [aria-disabled=true]")) return false;
+    const style = getComputedStyle(option);
+    const box = option.getBoundingClientRect();
+    return style.display !== "none" && style.visibility !== "hidden" && style.pointerEvents !== "none" && box.width > 0 && box.height > 0;
+  }
+
+  // The one option of the list that shows exactly this text and can be chosen; a duplicate or an unusable twin is no match.
   function usableOption(box, value) {
     const found = [...box.querySelectorAll("[role=option]")].filter((o) => norm(o.textContent) === norm(value));
-    const usable = found.filter((o) => o.getAttribute("aria-disabled") !== "true" && !o.hidden && !o.closest("[hidden], [aria-hidden=true]"));
-    return found.length === 1 && usable.length === 1 ? usable[0] : null;
+    return found.length === 1 && pressable(found[0]) ? found[0] : null;
   }
 
   // react-select style menus: open the question's own menu, pick the option
   // whose text is exactly the wanted one, never type or guess.
-  async function chooseMenu(input, value, label, stop = () => false) {
+  async function chooseMenu(input, value, label, stop = () => false, strict = false) {
     // The control holds the value and the input; the question's own element is the
     // control's parent, which also holds a menu drawn beside it.
     const control = input.closest("[class*='control' i]") || input;
@@ -278,8 +297,9 @@
     let wanted = null;
     for (let tries = 0; tries < 15 && !wanted; tries += 1) {
       await pause(100);
-      box = listboxOf(input, owner);
-      wanted = box && usableOption(box, value);
+      box = strict ? uniqueListbox(input, owner) : firstListbox(input, owner);
+      wanted = box && (strict ? usableOption(box, value)
+        : [...box.querySelectorAll("[role=option]")].find((o) => norm(o.textContent) === norm(value)));
       if (box && !wanted && tries >= 3) break;
     }
     if (stop() || !wanted || !press(wanted, { kind: "option", owner, listbox: box, label })) {  // the person may have taken the page while the menu opened
@@ -306,11 +326,11 @@
     return Boolean(target && target.querySelector("button[aria-pressed=true], button[aria-checked=true]"));
   }
 
-  async function fill(target, value, label, stop = () => false) {
+  async function fill(target, value, label, stop = () => false, strict = false) {
     if (Array.isArray(target)) return chooseRadio(target, value, label);
     if (!target || !target.isConnected) return false;
     if (target instanceof HTMLInputElement && target.getAttribute("role") === "combobox" && kindOf(target, "text") === "menu") {
-      return chooseMenu(target, value, label, stop);
+      return chooseMenu(target, value, label, stop, strict);
     }
     if (target instanceof HTMLElement && !(target instanceof HTMLInputElement) && !(target instanceof HTMLSelectElement)
         && !(target instanceof HTMLTextAreaElement)) {
@@ -366,7 +386,7 @@
   // file was pending ends the reading.
   // onlyEmpty (a step that appeared later): controls already answered are skipped
   // and not reported, so the person's own edits and the CV already attached stay.
-  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, stop = () => false } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, stop = () => false, strict = false } = {}) {
     const results = [];
     const attached = new Map();
     guard(true);
@@ -377,7 +397,7 @@
         if (onlyEmpty && answered(target)) continue;
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
-        const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id), () => stop(d))
+        const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id), () => stop(d), strict)
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
         results.push({ ...d, done });
         if (candidate && done && owner) attached.set(target, owner);

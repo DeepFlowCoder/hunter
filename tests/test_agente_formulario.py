@@ -373,6 +373,22 @@ def test_a_request_that_fails_is_still_in_what_the_model_received(form_world):
     assert [label for label, _ in agent.RUNS[(ROLE["key"], "")][0]["sent"]][1].startswith("Intento 1 a ") and "sin respuesta confirmada" in agent.RUNS[(ROLE["key"], "")][0]["sent"][1][0]
 
 
+def test_a_second_request_that_fails_keeps_the_first_as_answered_and_is_itself_unconfirmed(form_world):
+    # Intent: «Ver lo que recibió el modelo» tells an answered attempt from one with no confirmed answer.
+    first, asked = script([("leer_formulario", {})]), []
+
+    def second_fails(history, tools, key, opener=None, **kw):
+        asked.append(1)
+        if len(asked) == 1:
+            return first(history, tools, key, opener=opener, **kw)
+        raise agent.coach.APIError("sin red", {})
+    with pytest.raises(agent.Unavailable):
+        agent.run(context(), keychain=Reads(), api=second_fails, names=None)
+    labels = [label for label, _ in agent.RUNS[(ROLE["key"], "")][0]["sent"]]
+    assert any(label.startswith("Envío 1 a ") and "respuesta recibida" in label for label in labels)
+    assert any(label.startswith("Intento 2 a ") and "sin respuesta confirmada" in label for label in labels)
+
+
 def test_a_run_stops_before_the_next_request_when_the_model_is_switched_while_it_works(form_world):
     def switches(*args, **kwargs):
         sr.set_selection(agent.USE, "anthropic", "claude-sonnet-5-5")
@@ -630,6 +646,33 @@ def test_the_timeout_says_the_agent_applied_nothing_and_the_rules_fill_stays(for
 ])
 def test_either_place_is_not_both_places(saved, page):
     assert not agent.same_declaration(saved, page)
+
+
+def test_a_move_from_one_country_to_another_is_not_the_move_the_other_way():
+    # Intent: «lo que guardas una vez» answers only the same question; the direction of a relocation is part of it.
+    saved = "Are you willing to relocate from Mexico to Canada?"
+    assert agent.same_declaration(saved, "Are you willing to relocate from Mexico to Canada?")
+    assert not agent.same_declaration(saved, "Are you willing to relocate from Canada to Mexico?")
+    assert not agent.same_declaration("¿Te mudarías de México a Canadá?", "¿Te mudarías de Canadá a México?")
+
+
+def test_a_bare_country_code_is_not_the_whole_phone_but_the_number_with_its_code_is(form_world):
+    source = agent.Source("dato:phone", "telefono", "Teléfono", value="+52 55 1234 5678")
+    assert agent.answers_datum("Mobile number (include country code)", source)
+    assert not agent.answers_datum("Phone country code", source)
+    assert not agent.answers_datum("Country code", source)
+
+
+def test_a_saved_yes_with_no_option_to_carry_it_spends_no_turn(form_world):
+    # Intent: no billable turn where elegir cannot act: the only saved yes fits no bare option of this question.
+    question = "Authorized to work in Mexico?"
+    data = {**DATA, "answers": [ANSWERS[0]]}
+
+    def work(options):
+        form = [field("f1", "radio", question, options, name="q1")]
+        return agent.has_work(form, context(fields=form, data=data).decisions, data, ROLE["key"])
+    assert work(["Yes", "No"])
+    assert not work(["Yes, with a work permit", "No"])
 
 
 @pytest.mark.parametrize("label, source_id, topic", [("Phone area code", "dato:phone", "telefono"),

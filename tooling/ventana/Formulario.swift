@@ -126,6 +126,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     /// A turn of the form agent waiting for the model when the load it belongs to ends (window closed, page replaced): Hunter
     /// is told, so no further request of that turn goes out. A request already sent is not taken back.
     private var agenteEnCurso = false
+    /// Which request is the one in flight: a stopped turn's late reply must not clear the flag of the turn that replaced it.
+    private var turnoNumero = 0
     private func detenerTurno() {
         guard agenteEnCurso else { return }
         agenteEnCurso = false
@@ -220,9 +222,10 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
             let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)),
                                          "main": m.frameInfo.isMainFrame, "scope": (cuerpo["scope"] as? [Any]) ?? [],
                                          "stop": (cuerpo["stop"] as? Bool) ?? false]
-            if pedido["stop"] as? Bool != true && m.frameInfo.isMainFrame { agenteEnCurso = true }
+            let numero = turnoNumero + 1
+            if pedido["stop"] as? Bool != true && m.frameInfo.isMainFrame { turnoNumero = numero; agenteEnCurso = true }
             servidor.pedir("/llenar/ventana/agente", pedido, espera: 170) { [weak self] estado, json in
-                if pedido["stop"] as? Bool != true { self?.agenteEnCurso = false }
+                if pedido["stop"] as? Bool != true, self?.turnoNumero == numero { self?.agenteEnCurso = false }
                 if estado == 200 { replyHandler(json.merging(["ok": true]) { a, _ in a }, nil); return }
                 if estado == 403 { replyHandler(["ok": false, "quiet": true], nil); return }
                 replyHandler(["ok": false, "error": (json["error"] as? String) ?? "Hunter no respondió."], nil)
