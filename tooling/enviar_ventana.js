@@ -17,7 +17,7 @@
     cancelada: "Hunter no envió: la página cambió o la tocaste. Queda lista para tu clic.",
   };
   const bridge = () => globalThis.HunterPuente && typeof globalThis.HunterPuente === "object" ? globalThis.HunterPuente : null;
-  const wire = () => (bridge() ? bridge().snapshot() : (form.snapshot() || []).map(({ label, name, type, value }) => ({ label, name, type, value })));
+  const wire = () => (bridge() ? bridge().snapshot() : (form.sentSnapshot() || []).map(({ label, name, type, value }) => ({ label, name, type, value })));
 
   // "sin_clic" is Hunter's own check after the last word proving nothing was pressed: the only report that may cancel an armed attempt.
   // `reason` is the one the server stated when it refused the last word: it is shown instead of the generic line.
