@@ -519,7 +519,7 @@ you give **one role** a permit for Hunter to press its final button. Nothing is 
 inside Hunter: the only way to a send is this permit. `tooling/envio_auto.py` owns the rules and its private state
 (`data/prellenado/envio/`: `permisos.json`, `intentos.json`, `registro.json`, `ajustes.json`; the first two stay on each Mac).
 
-- **The permit.** The screen shows the whole case (the CV file, your data, the approved note and every saved answer) and binds
+- **The permit.** The screen shows the whole case (the CV file, your data, the approved note, every saved answer, and the saved standing answers the window fills on this vacancy: the demographic ones and this vacancy's own salary; consents are not listed because sending never decides one) and binds
   the press to the digest of what it showed (`vista`): a case that changed since is refused. Single use, valid 24 h, tied to
   hashes of the CV, the note and the answers; any change voids it. Giving it opens that role's page in the window. A role
   with an attempt, or whose folder holds a Hunter receipt (it travels with Tus datos), never gets another.

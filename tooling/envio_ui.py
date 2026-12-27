@@ -1,7 +1,7 @@
 """«Permitir que Hunter envíe»: the screen where the person gives one permission for one role, and the four doors of
 Hunter's form window that decide a send (`/llenar/ventana/enviar`, `medida`, `resultado`).
 
-The screen shows the role's finished case (the PDF, the note, the answers Hunter places) and is the only place a permit
+The screen shows the role's finished case (the PDF, the note, the answers Hunter places, saved standing ones included) and is the only place a permit
 is given: one role per press, never from a notification or a phone. The door `enviar` answers with `enviar_ventana.js`
 only when `envio_auto.may_send` allows and the attempt was written first; nothing else in the product returns that text.
 `Views` is built and routed in app.make_handler; `formulario_ui` hands it the window's requests after its own checks.
@@ -14,6 +14,7 @@ from pathlib import Path
 
 from tooling import applications, documents, envio_auto, failures, prefill, state_file
 from tooling.bank_ui import hidden
+from tooling.respuestas_datos import DEMOGRAPHICS, PREFER_NOT
 from tooling.ui_base import _e, fill_here_html
 
 from tooling import rutas
@@ -55,10 +56,21 @@ class Views:
     def case_of(row, pdf, raw, note, data, why=""):
         """The case's hashes and files from the exact inputs given, so a fill and its permit can share one reading."""
         answers = [x for x in data.get("answers") or [] if x.get("scope") in {"all", row["key"]}]
+        answers += Views.standing_of(row, data)
         personal = {key: data.get(key) or "" for key, _, _ in prefill.FIELDS}
         return (envio_auto.case_hashes(raw, note, {"answers": answers, "datos": personal}),
                 {"pdf": pdf.name if pdf else "", "upload": prefill.upload_name(data) if pdf else "", "size": len(raw) if pdf else 0, "why": why, "note": note or "",
                  "personal": {label: personal[key] for key, label, _ in prefill.FIELDS if personal[key]}}, answers)
+
+    @staticmethod
+    def standing_of(row, data):
+        """The saved standing answers the window fills on this vacancy's own page: the demographic ones and this role's salary.
+        They join the answers the permit is bound to and the screen lists; consents are left out because `may_send` stops at every one."""
+        standing = data.get("standing") or {}
+        out = [{"question": label, "answer": "Prefiero no contestar" if value == PREFER_NOT else str(value), "scope": "standing"}
+               for kind, label in DEMOGRAPHICS.items() if (value := (standing.get("demographic") or {}).get(kind))]
+        salary = (standing.get("salary") or {}).get(row["key"])
+        return out + ([{"question": "Sueldo esperado", "answer": str(salary), "scope": "standing"}] if salary else [])
 
     @staticmethod
     def view_of(hashes):
@@ -159,7 +171,7 @@ class Views:
         conditions = ["Sigue en preparación y pasa tu puntaje, o tiene tu razón guardada para postular.",
                       "Es la página propia de esta vacante, en un sistema que ya ganó el envío y que no prohíbe los envíos automáticos.",
                       "Todo lo obligatorio tiene respuesta de tus datos; sin captcha, contraseña ni pregunta sobre IA.",
-                      "Hunter aún no consulta consentimientos guardados: si la página pide uno, el clic es tuyo. No tocaste la página; hay un solo botón final.",
+                      "Si la página pide un consentimiento, el clic es tuyo: enviar nunca decide uno, aunque la ventana marque los que guardaste. No tocaste la página; hay un solo botón final.",
                       "Solo envía un formulario que puede comprobar: cada respuesta es una que Hunter puso y no cambió, y el único archivo es tu CV. Si no, el clic es tuyo.",
                       f"No llegaste al tope diario ({envio_auto.cap()}) y no hubo un intento antes."]
         out.append("<div class=box><h3>Hunter solo envía si todo esto se cumple</h3><ul>"

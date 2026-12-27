@@ -26,9 +26,9 @@ DEFAULT_CAP, MAX_CAP = 3, 10
 SYSTEMS = {"greenhouse", "lever", "ashby", "workable", "workday", "teamtailor", "bamboohr", "eightfold"}  # prefill.route names
 OUTCOMES = ("confirmada", "rechazada", "desconocida", "cancelada")  # cancelada: nothing was pressed, so it is no attempt
 # What a fill left to the person that a send must never decide for them: «¿usaste IA?» is theirs to answer, and no type of
-# consent is accepted on their behalf until they save it once (the standing answers of the plan's second part).
+# consent is decided by sending, although the window already ticks the ones they saved: a consent in the form stops the send.
 BLOCKING_LEFT = {"ia": "Hay una pregunta sobre el uso de IA: la respondes tú.",
-                 "consentimiento": "Hay un consentimiento: Hunter aún no consulta los que guardaste, así que lo decides tú."}
+                 "consentimiento": "Hay un consentimiento: aunque la ventana marque los que guardaste, enviar nunca decide uno por ti: el clic es tuyo."}
 LOCK = threading.RLock()
 
 

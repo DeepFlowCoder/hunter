@@ -219,6 +219,33 @@ def test_changing_the_cv_after_the_permission_ends_it(running, role):
     assert answer["ok"] is False and answer["code"] == "caso_cambio" and ea.attempts() == []
 
 
+def save_standing(standing):
+    data = prefill.load_data()
+    data["standing"] = standing
+    prefill._write_data(data)
+
+
+def test_the_saved_standing_answers_of_this_vacancy_are_on_the_permit_screen(running, role):
+    # Intent (review finding: a permit must cover what the window fills from the saved answers): the person sees them before giving it.
+    save_standing({"demographic": {"gender": "prefer_not", "pronouns": "ella"}, "salary": {role: "55 000 MXN", "otra-vacante": "99 999 MXN"},
+                   "consents": {"marketing": "yes"}})
+    page, _ = shown(running, role)
+    assert "Género: Prefiero no contestar" in page and "Pronombres: ella" in page and "Sueldo esperado: 55 000 MXN" in page
+    assert "99 999" not in page and "marketing" not in page  # another role's salary is never this role's; a consent is never decided by a send
+
+
+def test_changing_a_standing_answer_after_the_permission_ends_it(running, role):
+    earn()
+    save_standing({"demographic": {"gender": "prefer_not"}, "salary": {role: "55 000 MXN"}})
+    opened(running, role)
+    permit(running, role)
+    assert ea.live(role, time.time()) is not None
+    save_standing({"demographic": {"gender": "prefer_not"}, "salary": {role: "60 000 MXN"}})
+    opened(running, role, load="load-2")
+    answer = door(running, "enviar", key=role, reading=reading(), load="load-2")[1]
+    assert answer["ok"] is False and answer["code"] == "caso_cambio" and ea.attempts() == []
+
+
 def test_a_decision_to_discard_with_a_reason_is_not_a_reason_to_apply():
     """Intent: the exception to the score is the person's own reason for applying, never a reason for discarding."""
     from tooling import envio_ui
@@ -539,7 +566,7 @@ def test_a_value_the_receipt_would_have_to_cut_is_not_sent_at_all(running, role)
 
 def test_the_permit_screen_offers_the_exact_pdf_and_says_what_it_checks(running, role):
     page, _ = shown(running, role)
-    assert "/envio/pdf?k=" in page and "Ver este PDF" in page and "Hunter aún no consulta consentimientos guardados" in page
+    assert "/envio/pdf?k=" in page and "Ver este PDF" in page and "enviar nunca decide uno" in page
     version = re.search(r"/envio/pdf\?k=[^&\"]*&(?:amp;)?v=([0-9a-f]{64})", page).group(1)
     assert version == hashlib.sha256(PDF).hexdigest()
     status, headers, body = running.browser.get(f"/envio/pdf?k={role}&v={version}")
