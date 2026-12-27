@@ -304,7 +304,7 @@ def test_a_key_the_person_pressed_while_the_model_worked_keeps_the_agent_from_wr
         page.close()
 
 
-@pytest.mark.parametrize("who", ["window", "key", "other-file"], ids=["no-intervention", "key-on-the-field", "other-file-dropped"])
+@pytest.mark.parametrize("who", ["window", "key", "other-file", "dropped"], ids=["no-intervention", "key-on-the-field", "other-file-chosen", "same-name-dropped"])
 def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the_page_back(chrome, tmp_path, who):
     # Intent (the form agent keeps the person's immediate control and the PDF's visible name): WebKit's own delivery of the
     # document fires a trusted input event on the field; it must not end the turn before the agent asks the model.
@@ -312,6 +312,9 @@ def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the
     pdf.write_bytes(b"%PDF-1.4 synthetic cv for tests\n")
     other = tmp_path / "Otro.pdf"
     other.write_bytes(b"%PDF-1.4 another synthetic file\n")
+    same_name = tmp_path / "elsewhere" / "CV.pdf"
+    same_name.parent.mkdir()
+    same_name.write_bytes(b"%PDF-1.4 the person's own CV, not Hunter's\n")
     pressed = who != "window"
     page = chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
     try:
@@ -330,11 +333,22 @@ def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the
         if who == "key":
             page.eval("document.querySelector('input[type=file]').focus()")
             press_key(page)  # the person's own key on that very field, while the hand-off is pending
-        page.chrome.send("DOM.setFileInputFiles", {"files": [str(other if who == "other-file" else pdf)], "nodeId": node}, page.session)  # trusted input and change
+        page.eval("window.changes = 0; document.addEventListener('change', () => { window.changes += 1; }, true)")
+        if who == "dropped":
+            box = page.eval("(() => { const r = document.querySelector('input[type=file]').getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+            drag = {"items": [], "files": [str(same_name)], "dragOperationsMask": 1}
+            for kind in ("dragEnter", "dragOver", "drop"):
+                page.chrome.send("Input.dispatchDragEvent", {"type": kind, "x": box["x"], "y": box["y"], "data": drag}, page.session)
+        else:
+            page.chrome.send("DOM.setFileInputFiles", {"files": [str(other if who == "other-file" else pdf)], "nodeId": node}, page.session)  # trusted input and change
         page.eval("window.releaseFile()")
         if pressed:
             page.wait(f"({PANEL_TEXT}).includes('Tomaste el control')")
             assert not page.eval("window.sent.some((m) => m.type === 'agent')")
+            if who != "key":  # the person's file stays, and the page is told once, not again by a fallback copy of Hunter's
+                kept = page.eval("(async () => { const f = document.querySelector('input[type=file]').files; return [f.length, f[0] && f[0].name, f[0] && await f[0].text()]; })()", wait=True)
+                assert kept == [1, (other if who == "other-file" else same_name).name, (other if who == "other-file" else same_name).read_text()]
+                assert page.eval("window.changes") == 1
         else:
             page.wait("window.sent.some((m) => m.type === 'agent' && !m.stop)")
             page.eval("window.agentReply = {ok: true, helps: [], fields: []}; window.release()")

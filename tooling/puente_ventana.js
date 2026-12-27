@@ -26,32 +26,36 @@
   };
 
   // Fields WebKit is filling with a file the bridge handed over: its trusted input event is the bridge's own, not the person's.
+  // manual: the person chose or dropped a file there meanwhile, so that choice is theirs and is never rewritten.
   const receiving = new Map();
 
-  // Only the delivery the bridge asked for: another file dropped on that field meanwhile is the person's own choice.
   function ownDelivery(event) {
+    const state = receiving.get(event.target);
     const input = event.target;
-    return event.type === "input" && receiving.has(input) && input.files.length === 1 && input.files[0].name.normalize() === receiving.get(input);
+    return event.type === "input" && !!state && !state.manual && input.files.length === 1 && input.files[0].name.normalize() === state.name;
   }
 
-  // -> whether the field took the PDF the window handed it; form.js makes the file itself when it did not.
+  // -> true when the field took the PDF the window handed it, "manual" when the person put a file there instead, false
+  // when the hand-off failed on its own (form.js then makes the file itself).
   async function handOff(input, file, which) {
     const mark = String(++marks);
     let took = false;
+    const state = { name: file.name.normalize(), manual: false };
     // Read at WebKit's own change event, before the page's handlers, which may upload the file and empty the field.
     const saw = (event) => {
-      if (event.target === input) took = input.files.length === 1 && input.files[0].name.normalize() === file.name.normalize();
+      if (event.target === input) took = input.files.length === 1 && input.files[0].name.normalize() === state.name;
     };
     window.addEventListener("change", saw, true);
     handing.set(mark, input);
-    receiving.set(input, file.name.normalize());
+    receiving.set(input, state);
     try {
       const answer = await native.postMessage({ type: "attach", which, token: mark });
+      if (state.manual) return "manual";
       if (!answer || answer.handed !== true) return false;
-      for (let i = 0; i < 20 && !took; i += 1) await new Promise((done) => setTimeout(done, 100));
-      return took;
+      for (let i = 0; i < 20 && !took && !state.manual; i += 1) await new Promise((done) => setTimeout(done, 100));
+      return state.manual ? "manual" : took;
     } catch {
-      return false;
+      return state.manual ? "manual" : false;
     } finally {
       handing.delete(mark);
       receiving.delete(input);
@@ -70,10 +74,12 @@
   }
   // Only fill() starts a step: an agent answer for an earlier step never redraws the panel of the current one.
   let step = 0;
-  // The person's own click, key or typing outside the panel takes the page back at once: a turn still waiting for the model
+  // The person's own click, key, typing or dropped file outside the panel takes the page back at once: a turn still waiting for the model
   // is dropped, so a late answer never writes under their hands.
-  for (const type of ["pointerdown", "keydown", "input"]) {
+  for (const type of ["pointerdown", "keydown", "input", "drop"]) {
     document.addEventListener(type, (event) => {
+      // Another file in a field that is waiting for Hunter's is the person's choice: form.js must not write over it.
+      if (event.isTrusted && type === "input" && !ownDelivery(event) && receiving.has(event.target)) receiving.get(event.target).manual = true;
       if (event.isTrusted && !ownDelivery(event) && !event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) {
         epoch += 1;
         stopWaiting();

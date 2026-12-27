@@ -362,11 +362,13 @@
     return target.value !== "";
   }
 
-  // handOff: the form window's own way in (puente_ventana.js), which says whether the field took the PDF; WebKit then told
+  // handOff: the form window's own way in (puente_ventana.js), which says whether the field took the PDF (or that the person chose a file there instead); WebKit then told
   // the page itself, as for a file the person picks. Without it, or when it fails, the file is made here.
   async function attach(input, file, which, handOff) {
     if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.isConnected || !file) return false;
-    if (handOff && await handOff(input, file, which)) return true;
+    const handed = handOff ? await handOff(input, file, which) : false;
+    if (handed === true) return true;
+    if (handed === "manual") return false;  // the person chose another file in that field: it stays
     const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
     const transfer = new DataTransfer();
     transfer.items.add(new File([bytes], file.name, { type: "application/pdf", lastModified: Date.now() }));
