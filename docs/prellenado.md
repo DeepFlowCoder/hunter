@@ -281,7 +281,8 @@ inside Hunter's own window (the button is hidden until the window's own message 
 never shows it). It opens the role's application page in a second Hunter window (WebKit, its own title bar with Back,
 Forward and **Abrir en Chrome**, which hands the page on screen to the default browser) and fills it on load with the same
 `extension/form.js` the extension uses. **Submit, captchas and every field prefill leaves stay yours**; Hunter never presses
-Enviar, and no model reads the page.
+Enviar. With the rules alone, no model reads the page; only if the person switched on the form agent (below) does a model they chose
+receive the questions the rules left, never the values of Mis datos. The extension never sends anything to a model.
 
 - **Which page opens.** `prefill.apply_url`: Lever `/apply`, Ashby `/application`, Workable `/apply`, Teamtailor
   `/applications/new`, Eightfold `/apply`; Greenhouse, Workday and BambooHR show the form from the posting itself. Any other
@@ -352,14 +353,20 @@ load's fill; the answer is plain `fill`/`file` decisions the page applies with `
 and the same guards as any fill. The panel then says what the agent filled and why (`Agente · de <source>`).
 
 - **Fixed tools** (`agente_formulario.TOOLS`): `leer_formulario` (an outline of labels and options, never a value),
-  `llenar(ref, fuente)` with `dato:<key>`, `elegir(ref, opcion, fuente)` with `respuesta:<id>` or `dato:<key>`,
+  `llenar(ref, fuente)` with `dato:<key>`, `elegir(ref, fuente)` with `respuesta:<id>` or `dato:<key>` (Hunter resolves the option),
   `subir(cv|nota)`, `pedir_ayuda(motivo)` from a closed list, `terminar`. There is no tool to open a page, type text,
   advance a step or submit, and the model's own text is discarded.
 - **Guards, in code**: Hunter assigns each control and each source a topic (`TOPICS`, exactly one); a source works only
   for a control of its own topic; the server writes the value; a choice must name an option on the page that agrees with
-  the saved answer. The rules' never-fill categories (demographic, salary, consent, «¿usaste IA?»), legal terms and
-  controls with many options never reach the model. Ceilings: 40 tool calls, 20 actions, 40 controls, 30 sources.
-- **What leaves, what it costs**: see `docs/llm-safety.md` «The form agent». No `avanzar` tool exists because the step
+  the saved answer, names the same places and has no condition after its yes or no. The rules' never-fill categories
+  (demographic, salary, consent, «¿usaste IA?»), consent or signature wording in a label or an option, legal terms and controls
+  with many options never reach the model. Only the controls the page reports inside the identified application form are
+  described, and on a page nobody listed only the data `prefill.ANY_KEYS` gives and no saved answer. Ceilings: 40 tool calls,
+  6 reads, 20 actions, 40 controls, 30 sources, and an outline of whole lines that keeps every source.
+- **Taking control**: a trusted click, key or typing outside the panel while the model works drops the turn, so a late answer
+  never writes; the page re-describes the controls and skips any whose label, name or options changed. The server hands
+  nothing back if the pass, Mis datos, the role or the CV file changed meanwhile, and asks the pass before each request.
+- **What leaves, what it costs**: see `docs/llm-safety.md` «The form agent». The cost shown is an unmeasured estimate beside the reserved maximum. No `avanzar` tool exists because the step
   advance table of the plan was not built (the window only checks on request); readiness stays «Comprobar ahora».
 - **Mac only, unverified here**: the Swift side (`pedir(... espera:)` and the `agent` message) was written on a Linux
   computer and compiles only in CI and on the maker's Mac.

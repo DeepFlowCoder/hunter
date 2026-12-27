@@ -11,12 +11,21 @@
   // A page that changes under the agent (another fill describes the controls again) ends its turn: its references would
   // point at other controls.
   let epoch = 0;
+  // The person's own click, key or typing outside the panel takes the page back at once: a turn still waiting for the model
+  // is dropped, so a late answer never writes under their hands.
+  for (const type of ["pointerdown", "keydown", "input"]) {
+    document.addEventListener(type, (event) => {
+      if (event.isTrusted && !event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) epoch += 1;
+    }, true);
+  }
+  const identity = (f) => JSON.stringify([f.kind, f.name, f.label, f.options]);
 
   async function fill(onlyEmpty = false) {
     const page = location.href;
     epoch += 1;
     const asked = epoch;
-    const answer = await native.postMessage({ type: "fill", fields: form.describe() });
+    const described = form.describe();
+    const answer = await native.postMessage({ type: "fill", fields: described });
     if (!answer || answer.quiet) return { ok: false, quiet: true };
     if (!answer.ok) {
       form.panel({ error: answer.error || "Hunter no respondió." });
@@ -29,33 +38,43 @@
       .map((r) => (r.action === "leave" ? r : { ...r, note: "No pude llenarlo: hazlo tú." }));
     results.forEach((r) => form.mark(r.id, r.action !== "leave" && r.done));
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
-    const summary = { company: answer.company, title: answer.title, filled, left,
+    const summary = { company: answer.company, title: answer.title, vacancy: answer.vacancy, filled, left,
                       upload: sent("resume") ? answer.file : null, noteUpload: sent("note") ? answer.note_file : null,
                       warnings: answer.warnings || [], check: window === window.top ? form.inspect : undefined };
     form.panel(summary);
-    if (answer.agente && window === window.top) agent(summary, asked, page).catch(() => null);
+    if (answer.agente && window === window.top) {
+      agent(summary, asked, page, described).catch(() => { if (form.panelOpen()) form.panel(summary); });
+    }
     return { ok: true };
   }
 
   // The form agent's one turn: what the plan left, answered only from the person's own data by code. Its decisions go
   // through form.apply onto controls still empty, like every fill; nothing here presses or sends.
-  async function agent(summary, asked, page) {
-    form.panel({ ...summary, working: "El agente de Hunter está revisando lo que falta…" });
-    const answer = await native.postMessage({ type: "agent" });
-    if (epoch !== asked || !answer || answer.quiet) return;
+  async function agent(summary, asked, page, described) {
+    // Nothing below draws a panel the person closed, and every way out leaves the panel without the waiting line.
+    const show = (extra) => { if (form.panelOpen()) form.panel({ ...summary, ...extra }); };
+    show({ working: "El agente de Hunter está revisando lo que falta…" });
+    const answer = await native.postMessage({ type: "agent", scope: form.scopeIds() });
+    if (!answer || answer.quiet) return show({});
+    if (epoch !== asked) return show({ agent: { filled: [], helps: ["Tomaste el control de la página: el agente se detuvo y no escribió nada."] } });
     if (answer.agente_error || !answer.ok) {
-      form.panel({ ...summary, agent: { filled: [], helps: [], error: answer.agente_error || answer.error || "El agente no respondió." } });
-      return;
+      return show({ agent: { filled: [], helps: [], error: answer.agente_error || answer.error || "El agente no respondió." } });
     }
-    const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
-      { onlyEmpty: true, track: false, page });
+    // The same controls the model was shown: a page that changed under the turn keeps its own, and a reused id is skipped.
+    const now = form.describe();
+    const kept = new Map(described.map((f) => [f.id, identity(f)]));
+    const fields = location.href === page ? answer.fields.filter((d) => {
+      const f = now.find((x) => x.id === d.id);
+      return f && kept.get(d.id) === identity(f);
+    }) : [];
+    const results = await form.apply(fields, { resume: answer.file, note: answer.note_file },
+      { onlyEmpty: true, track: true, vacancy: summary.vacancy, page });
     const done = results.filter((r) => r.done);
     done.forEach((r) => form.mark(r.id, true));
     const ids = new Set(done.map((r) => r.id));
     const helps = [...answer.helps];
-    if (results.length > done.length) helps.push("Hay algo que el agente no pudo escribir: revísalo tú.");
-    form.panel({ ...summary, left: summary.left.filter((item) => !ids.has(item.id)),
-                 agent: { filled: done, helps } });
+    if (results.length > done.length || fields.length < answer.fields.length) helps.push("Hay algo que el agente no pudo escribir: revísalo tú.");
+    show({ left: summary.left.filter((item) => !ids.has(item.id)), agent: { filled: done, helps } });
   }
 
   // A page asking for a password is a sign-in or an account page: the pass waits for the form behind it.

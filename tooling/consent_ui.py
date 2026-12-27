@@ -29,7 +29,7 @@ def is_on(use):
     if use == "correo":
         return mail_llm.any_activated()
     if use == "formulario":
-        return agente_formulario.any_activated()
+        return agente_formulario.on_for_selection()
     return None
 
 

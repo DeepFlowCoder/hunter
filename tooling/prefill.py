@@ -792,6 +792,10 @@ def never(field):
     return None
 
 
+# Words of a file question that asks for a cover letter; the form agent reads the same words to name the file.
+NOTE_FILE_WORDS = r"cover|carta|motivation|motivacion|presentacion|statement"
+
+
 def asks_cover_file(field, system):
     """A file input that asks for the cover letter as a file."""
     return field["kind"] == "file" and not never(field) and (

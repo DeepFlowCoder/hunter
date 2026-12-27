@@ -1,9 +1,10 @@
 """Helpers and fixtures of the form agent's tests that several files share; imported from here, never from a test file."""
 import json
+from types import SimpleNamespace
 
 import pytest
 
-from tooling import agente, agente_formulario as agent, datos, prefill, second_reader as sr
+from tooling import agente_formulario as agent, datos, linkedin_connections, prefill, second_reader as sr
 from tests.support_prefill import ANA
 from tests.support_providers import KEY, Store
 
@@ -87,7 +88,8 @@ def form_world(monkeypatch):
     """Mis datos as ANA, no contact names known, the form agent switched on with Haiku 5.5."""
     monkeypatch.setattr(prefill, "load_data", lambda path=None: DATA)
     monkeypatch.setattr(datos, "current", lambda: {k: v for k, v in DATA.items() if isinstance(v, str)})
-    monkeypatch.setattr(agent, "names_pattern", lambda targets_path=None: agente.name_pattern(["Zorbina Veldráez"], ["Ana Ficticia"]))
+    contacts = SimpleNamespace(by_company={"Example Co": [{"name": "Zorbina Veldráez"}]})
+    monkeypatch.setattr(linkedin_connections, "load", lambda targets_path=None: contacts)
     agent.RUNS.clear()
     on()
     return DATA

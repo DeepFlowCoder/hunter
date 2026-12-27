@@ -34,11 +34,17 @@
   const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
   const norm = (text) => clean(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-  function ownText(node) {
+  // A node's text with notices, typed values and controls removed at the source, so it can never carry what the person
+  // typed or what the page said about it.
+  function quietText(node) {
+    if (node.closest(PAGE_ERRORS)) return ""; // a label that is itself the page's notice carries what the person typed
     const copy = node.cloneNode(true);
-    copy.querySelectorAll("input, select, textarea, option, button, script, style").forEach((n) => n.remove());
+    copy.querySelectorAll(`${PAGE_ERRORS}, input, select, textarea, option, button, script, style`).forEach((n) => n.remove());
     return clean(copy.textContent);
   }
+
+  // Every label the page's own words give goes through quietText: a label the agent is shown never carries a notice or typed text.
+  const ownText = quietText;
 
   function visible(el) {
     const style = getComputedStyle(el);
@@ -56,15 +62,6 @@
     let node = items[0].parentElement;
     while (node && !items.every((el) => node.contains(el))) node = node.parentElement;
     return node || document.body;
-  }
-
-  // A node's text with notices, typed values and controls removed at the source, so it can never carry what the person
-  // typed or what the page said about it.
-  function quietText(node) {
-    if (node.closest(PAGE_ERRORS)) return ""; // a label that is itself the page's notice carries what the person typed
-    const copy = node.cloneNode(true);
-    copy.querySelectorAll(`${PAGE_ERRORS}, input, select, textarea, option, button, script, style`).forEach((n) => n.remove());
-    return clean(copy.textContent);
   }
 
   function nearby(start, inside, quiet = false) {
@@ -715,5 +712,15 @@
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
-  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect });
+  // The ids of the controls inside the form identified as the vacancy's application (see inspect), as the last describe()
+  // numbered them: what the form agent may be shown. Empty while the application is not identified.
+  function scopeIds() {
+    const form = applicationForm && applicationForm.deref();
+    if (!form || !form.isConnected || location.href !== applicationPage || !ofThisVacancy(form)) return [];
+    return [...controls].filter(([, target]) => [].concat(target).every((node) => form.contains(node))).map(([id]) => id);
+  }
+
+  const panelOpen = () => Boolean(document.getElementById("mi-busqueda-panel"));
+
+  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, panelOpen, hasForm, press, watchSteps, inspect, scopeIds });
 })();

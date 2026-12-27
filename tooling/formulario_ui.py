@@ -15,6 +15,7 @@ controls still empty, with its own guards.
 import base64
 import hashlib
 import json
+import re
 import threading
 import time
 import urllib.parse
@@ -38,7 +39,9 @@ class Views:
 
     def __init__(self, app, prefill_views):
         self.app, self.prefill = app, prefill_views
-        self.waiting, self.lock = {}, threading.Lock()  # (role, load) -> (what the fill kept, until): one agent turn each
+        # (role, load) -> {"kept", "until", "used"}: the one agent turn of a load. The entry stays after its turn, so a later
+        # fill of the same load (Workday's next step) cannot open a second billable turn.
+        self.waiting, self.lock = {}, threading.Lock()
 
     def _json(self, h, status, **data):
         h._send(status, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8")
@@ -139,8 +142,8 @@ class Views:
         if body.get("main") is True and kept and (row["key"], load) not in self.waiting:
             if agent.controls(kept["fields"], kept["decisions"]) and agent.ready():
                 with self.lock:
-                    self.waiting = {k: v for k, v in self.waiting.items() if v[1] > time.time()}
-                    self.waiting[(row["key"], load)] = (kept, time.time() + AGENT_TTL)
+                    self.waiting = {k: v for k, v in self.waiting.items() if v["until"] > time.time()}
+                    self.waiting[(row["key"], load)] = {"kept": kept, "until": time.time() + AGENT_TTL, "used": False}
                 result["agente"] = True
         return result
 
@@ -150,29 +153,53 @@ class Views:
 
     def agente(self, body):
         """The form agent's one turn for a load, after its fill: -> the decisions to apply, the files they need and the
-        fixed help sentences. A refusal to run (not activated, no budget, no key) answers with `agente_error`."""
+        fixed help sentences. A refusal to run (not activated, no budget, no key) answers with `agente_error`. `scope` is
+        the ids of the controls the page found inside the application form; nothing outside it is described to the model."""
         key, load = str(body.get("key") or ""), str(body.get("load") or "")
+        scope = body.get("scope")
         with self.app.lock:
             row = self._preparing(key)
             with self.lock:
-                held = self.waiting.pop((row["key"], load), None)
-            if body.get("main") is not True or held is None or held[1] <= time.time() or not self.app.passes.again(row["key"], load):
+                held = self.waiting.get((row["key"], load))
+                usable = (body.get("main") is True and held is not None and not held["used"] and held["until"] > time.time()
+                          and self.app.passes.again(row["key"], load))
+                if held is not None and usable:
+                    held["used"] = True
+            if held is None or not usable:
                 raise PermissionError("El agente solo trabaja una vez, después de llenar esta página.")
-            kept = held[0]
+            kept = held["kept"]
             if str(body.get("url") or "").split("#")[0] != kept["url"].split("#")[0]:
                 raise PermissionError("La página cambió: el agente no trabaja sobre otra.")
-            ctx = agent.Context(row, kept["fields"], kept["decisions"], kept["data"], self._files(kept), self.prefill.today())
+            ids = {i for i in scope if isinstance(i, str) and re.fullmatch(r"f\d{1,4}", i)} if isinstance(scope, list) else set()
+            fields = [f for f in kept["fields"] if f["id"] in ids]
+            if not fields:
+                return {"agente_error": "No pude identificar con seguridad el formulario de la solicitud: el agente no actúa."}
+            decisions = [d for d in kept["decisions"] if d["id"] in ids]
+            files = self._files(kept)
+            ctx = agent.Context(row, fields, decisions, kept["data"], files, self.prefill.today(),
+                                restricted=kept["system"] == prefill.ANY_SYSTEM)
+            raw_cv = kept["pdf"].read_bytes() if "cv" in files else b""
+            digest = hashlib.sha256(raw_cv).hexdigest()
+
+        def alive():
+            with self.app.lock:
+                return self.app.passes.again(row["key"], load)
         try:
-            run = agent.run(ctx, lock=self.app.lock)
+            run = agent.run(ctx, lock=self.app.lock, alive=alive)
         except agent.Unavailable as exc:
             return {"agente_error": str(exc)}
         out = {"fields": run["actions"], "helps": [agent.HELP[m] for m in run["helps"]], "model": run["short"]}
         with self.app.lock:
+            # What the person allowed can change while the model works: nothing is handed back unless it still holds.
+            changed = (not self.app.passes.again(row["key"], load) or not agent.ready() or prefill.load_data() != kept["data"]
+                       or self._preparing(key).get("status") != row.get("status")
+                       or ("cv" in files and (not kept["pdf"].is_file() or hashlib.sha256(kept["pdf"].read_bytes()).hexdigest() != digest)))
+            if changed:
+                return {"agente_error": "Algo cambió mientras el agente trabajaba (el pase, tus datos o un archivo): no apliqué nada."}
             for action in run["actions"]:
                 if action["action"] == "file" and action["which"] == "resume" and "file" not in out:
-                    raw = kept["pdf"].read_bytes()
-                    out["file"] = {"name": prefill.upload_name(kept["data"]), "sha256": hashlib.sha256(raw).hexdigest(),
-                                   "source": "Agente del formulario", "data": base64.b64encode(raw).decode("ascii")}
+                    out["file"] = {"name": prefill.upload_name(kept["data"]), "sha256": digest,
+                                   "source": "Agente del formulario", "data": base64.b64encode(raw_cv).decode("ascii")}
                 if action["action"] == "file" and action["which"] == "note" and "note_file" not in out:
                     name, raw = kept["note"]
                     out["note_file"] = {"name": name, "sha256": hashlib.sha256(raw).hexdigest(), "source": "Nota aprobada",

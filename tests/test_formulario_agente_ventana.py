@@ -5,11 +5,12 @@ the person switched it on; its answer is plain `fill`/`file` decisions the page 
 does leaves the app lock held and nothing it receives holds a value of Mis datos. The app runs for real over HTTP with a
 made-up person; the model is a scripted stand-in and the key a stub, so nothing reaches the network.
 """
+import base64
 import json
 
 import pytest
 
-from tooling import agente_formulario as agent, providers, second_reader as sr
+from tooling import agente_formulario as agent, prefill, providers, second_reader as sr
 from tests.support_agente_formulario import FIELDS, script
 from tests.support_formulario_ui import credential, win
 from tests.support_prefill import ANA, FORM_URL
@@ -19,8 +20,12 @@ from tests.test_formulario_ui import RAW
 QUESTIONS = [{**f, "id": "f10" + f["id"][1:], "name": "agent_" + f["name"]} for f in FIELDS if f["id"] in ("f2", "f3", "f4", "f5")]
 
 
-def ask(running, key, load="load-1", url=FORM_URL, main=True, cred=None):
-    return win(running.app, "/llenar/ventana/agente", {"key": key, "load": load, "url": url, "main": main},
+SCOPE = [q["id"] for q in QUESTIONS]  # what the page reports as inside the application form
+
+
+def ask(running, key, load="load-1", url=FORM_URL, main=True, cred=None, scope=None):
+    return win(running.app, "/llenar/ventana/agente", {"key": key, "load": load, "url": url, "main": main,
+                                                         "scope": SCOPE if scope is None else scope},
                cred=cred or credential(running))
 
 
@@ -71,11 +76,15 @@ def test_the_agent_gets_one_turn_per_load_after_its_fill_and_its_decisions_are_p
 ])
 def test_a_turn_for_another_load_frame_page_or_role_is_refused_and_spends_nothing(agent_on, role, monkeypatch, change, status):
     running = agent_on
-    monkeypatch.setattr(providers, "call_tools", script([("terminar", {})]))
+    sent = []
+    monkeypatch.setattr(providers, "call_tools", script([("terminar", {})], sent=sent))
     running.app.passes.grant(role)
     assert filled(running, role)[0] == 200
-    body = {"key": role, "load": "load-1", "url": FORM_URL, "main": True, **change}
+    body = {"key": role, "load": "load-1", "url": FORM_URL, "main": True, "scope": SCOPE, **change}
     assert win(running.app, "/llenar/ventana/agente", body, cred=credential(running))[0] == status
+    assert sent == []
+    if "key" not in change and "url" not in change:  # another page ends the turn; the other refusals leave it
+        assert ask(running, role)[0] == 200  # the refused ask left the load's one turn unspent
 
 
 def test_the_door_answers_only_the_window_with_its_credential(agent_on, role):
@@ -104,7 +113,7 @@ def test_the_activation_screen_names_the_company_the_model_what_it_reads_and_the
     monkeypatch.setattr(agent, "has_key", lambda provider: True)
     page = running.browser.get("/formulario/activar")[2]
     assert "Anthropic" in page and "Haiku 5.5" in page and "Lee" in page and "Nunca sale" in page
-    assert "Cada formulario cuesta menos de 1 centavo" in page and "Activar el agente del formulario" in page
+    assert "stimación sin medir" in page and "Activar el agente del formulario" in page
     assert agent.any_activated() is False
 
 
@@ -135,3 +144,61 @@ def test_a_pass_the_person_took_back_after_the_fill_ends_the_agents_turn(agent_o
     assert filled(running, role)[1]["agente"] is True
     running.app.passes.revoke(role)
     assert ask(running, role)[0] == 403
+
+
+def test_a_page_that_names_no_application_form_gets_no_model_call(agent_on, role, monkeypatch):
+    running = agent_on
+    monkeypatch.setattr(providers, "call_tools", lambda *a, **k: pytest.fail("a model call outside the application form"))
+    running.app.passes.grant(role)
+    assert filled(running, role)[1]["agente"] is True
+    assert "no actúa" in ask(running, role, scope=[])[1]["agente_error"]
+
+
+def test_only_the_controls_the_page_put_inside_the_application_form_reach_the_model(agent_on, role, monkeypatch):
+    running = agent_on
+    sent = []
+    monkeypatch.setattr(providers, "call_tools", script([("leer_formulario", {})], [("terminar", {})], sent=sent))
+    running.app.passes.grant(role)
+    assert filled(running, role)[1]["agente"] is True
+    assert ask(running, role, scope=[SCOPE[0]])[0] == 200
+    outline = sent[1]["history"][-1]["results"][0]["text"]
+    assert SCOPE[0] in outline and not any(f"{other} |" in outline for other in SCOPE[1:])
+
+
+def test_the_one_turn_of_a_load_is_not_reopened_by_a_second_fill_of_it(agent_on, role, monkeypatch):
+    running = agent_on
+    monkeypatch.setattr(providers, "call_tools", script([("terminar", {})]))
+    running.app.passes.grant(role)
+    assert filled(running, role)[1]["agente"] is True
+    assert ask(running, role)[0] == 200
+    assert not filled(running, role).__getitem__(1).get("agente")
+    assert ask(running, role)[0] == 403
+
+
+def test_data_changed_while_the_model_works_hands_back_nothing(agent_on, role, monkeypatch):
+    running = agent_on
+    calls = script([("llenar", {"ref": "f102", "fuente": "dato:phone"}), ("terminar", {})])
+
+    def edits_mis_datos(*args, **kwargs):
+        reply = calls(*args, **kwargs)
+        assert running.browser.post("/prellenado/datos", {"csrf": running.browser.csrf(), **ANA, "city": "Puebla"})[0] == 303
+        return reply
+    monkeypatch.setattr(providers, "call_tools", edits_mis_datos)
+    running.app.passes.grant(role)
+    assert filled(running, role)[1]["agente"] is True
+    answer = ask(running, role)[1]
+    assert "Algo cambió" in answer["agente_error"] and "fields" not in answer
+
+
+def test_the_agent_can_attach_the_approved_note_to_a_file_question_the_rules_do_not_know(agent_on, role, monkeypatch):
+    running = agent_on
+    monkeypatch.setattr(prefill, "approved_note", lambda row, result: ("Nota aprobada para Example Co.", None))
+    monkeypatch.setattr(prefill, "note_pdf", lambda text, data: ("CoverLetter_Ana_Ficticia.pdf", b"%PDF-1.4 synthetic note"))
+    motivation = {"id": "f200", "kind": "file", "type": "file", "name": "agent_motivation", "label": "Statement of motivation (PDF)",
+                  "options": []}
+    monkeypatch.setattr(providers, "call_tools", script([("subir", {"ref": "f200", "archivo": "nota"}), ("terminar", {})]))
+    running.app.passes.grant(role)
+    assert filled(running, role, fields=[f for f in RAW if "cover" not in f["label"].lower()] + [motivation])[1]["agente"] is True
+    status, answer = ask(running, role, scope=["f200"])
+    assert status == 200 and [f["which"] for f in answer["fields"]] == ["note"]
+    assert base64.b64decode(answer["note_file"]["data"]) == b"%PDF-1.4 synthetic note"

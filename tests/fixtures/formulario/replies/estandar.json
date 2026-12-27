@@ -53,7 +53,6 @@
      "name": "elegir",
      "input": {
       "ref": "f3",
-      "opcion": "Yes",
       "fuente": "respuesta:{RIGHT}"
      }
     },
@@ -63,7 +62,6 @@
      "name": "elegir",
      "input": {
       "ref": "f5",
-      "opcion": "No",
       "fuente": "respuesta:{SPONSOR}"
      }
     },

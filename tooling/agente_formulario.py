@@ -25,7 +25,7 @@ import contextlib
 import re
 import time
 
-from tooling import agente, agente_key, bank, claude_code, datos, interview_coach as coach, linkedin_connections, llm_send, prefill, providers, second_reader as sr
+from tooling import agente, agente_key, bank, claude_code, geography, interview_coach as coach, llm_send, prefill, providers, second_reader as sr
 
 USE = "formulario"
 MAX_TOOL_CALLS = 40
@@ -34,6 +34,8 @@ MAX_CONTROLS = 40       # controls in the outline
 MAX_SOURCES = 30
 MAX_OPTIONS = 12        # a control with more options is never offered
 MAX_LABEL = 160
+MAX_READS = 6           # leer_formulario calls: with MAX_TOOL_CALLS short answers they stay under agente_key's reserved lookups
+MAX_RESULT = 160        # characters of any tool answer other than leer_formulario
 MAX_OPTION = 60
 CALL_TIMEOUT = 60
 LOOP_TIMEOUT = 120      # seconds for the whole run; the window waits a little longer
@@ -71,10 +73,11 @@ TOPICS = (
 DATO_TOPIC = {"first_name": "nombre_pila", "last_name": "apellido", "preferred_name": "preferido", "full_name": "nombre_completo",
               "email": "correo", "phone": "telefono", "city": "ciudad", "linkedin": "linkedin", "portfolio": "portafolio",
               "github": "github", "work_authorization": "autorizacion", "notice_period": "preaviso"}
-FILE_TOPICS = (("cv", r"cv|resume|curricul\w*|vitae|hoja de vida"), ("nota", r"cover|carta|motivation|motivacion|presentacion|statement"))
+FILE_TOPICS = (("cv", r"cv|resume|curricul\w*|vitae|hoja de vida"), ("nota", prefill.NOTE_FILE_WORDS))
 # Legal and background questions are never offered, whatever else their words say.
 LEGAL = re.compile(r"\b(?:background|antecedentes|drug|criminal|convict\w*|arbitration|arbitraje|non ?compete|clearance|"
-                   r"felony|fingerprint\w*|credit check)\b")
+                   r"felony|fingerprint\w*|credit check|consent\w*|consiento|acept\w*|agree\w*|acknowledg\w*|certif\w*|"
+                   r"signature|sign here|firma\w*|declar\w*|privacy|privacidad|terms|terminos|gdpr)\b")
 YES, NO = {"yes", "si", "true", "y", "s"}, {"no", "false", "n"}
 
 
@@ -105,8 +108,8 @@ TOOLS = (
     _tool("llenar", "Escribe en un control de texto el valor de una fuente de tu lista. El valor lo pone Hunter; tú solo "
           "nombras la fuente.", ref={"type": "string", "description": "Referencia del control, por ejemplo f12."},
           fuente={"type": "string", "description": "dato:<clave> o respuesta:<id>, de la lista."}),
-    _tool("elegir", "Elige una opción de un control con opciones, apoyada en una fuente de tu lista. La opción debe estar "
-          "tal cual entre las opciones del control.", ref={"type": "string"}, opcion={"type": "string"},
+    _tool("elegir", "Elige en un control con opciones la que corresponde a una fuente de tu lista. La opción la resuelve "
+          "Hunter con lo que la persona guardó; si ninguna corresponde sin duda, la rechaza.", ref={"type": "string"},
           fuente={"type": "string", "description": "dato:<clave> o respuesta:<id>, de la lista."}),
     _tool("subir", "Sube un archivo preparado de la persona a un control de archivo.", ref={"type": "string"},
           archivo={"type": "string", "enum": ["cv", "nota"]}),
@@ -148,6 +151,12 @@ def activate(provider, model, today):
 
 def any_activated():
     return bool(sr._shown_state().get(SLOT_KEY))
+
+
+def on_for_selection():
+    """Whether the model chosen now is the one switched on: an activation of another model leaves this one off."""
+    sel = shown_selection()
+    return providers.accepts(sel["provider"], USE) and activated(sel["provider"], sel["model"])
 
 
 def deactivate():
@@ -198,17 +207,7 @@ def has_key(provider):
     return bool(sr.key_saved_at(provider)) or sr.key_status(provider)[0] == "ok"
 
 
-def names_pattern(targets_path=None):
-    """One pattern for the names of the person's contacts and their own name, or None when there are none."""
-    try:
-        contacts = linkedin_connections.load(targets_path=targets_path)
-        people = [c["name"] for group in contacts.by_company.values() for c in group]
-    except (OSError, ValueError, AttributeError):
-        people = []
-    values = datos.current() or {}
-    own = [values.get(k) for k in ("first_name", "last_name", "preferred_name", "name") if values.get(k)]
-    own += [f"{values['first_name']} {values['last_name']}"] if values.get("first_name") and values.get("last_name") else []
-    return agente.name_pattern(people, own)
+names_pattern = agente.names_pattern
 
 
 def ready():
@@ -224,16 +223,18 @@ def ready():
 class Control:
     """One offered control: its page reference, kind, label, options and code-assigned topic."""
 
-    def __init__(self, field, decision, tag):
-        self.id, self.kind, self.label = field["id"], field["kind"], field["label"]
-        self.options, self.topic, self.reason = field["options"], tag, decision["reason"]
+    def __init__(self, field, decision, tag, names=None):
+        # Masked before any cut: a ceiling that splits an email or a number would leave a piece the mask no longer finds.
+        mask = lambda text: agente.scrub(text, names, prefill.load_data())  # noqa: E731
+        self.id, self.kind, self.label = field["id"], field["kind"], mask(field["label"])
+        self.options, self.topic, self.reason = [mask(o) for o in field["options"]], tag, decision["reason"]
 
 
 def offered(field, decision):
     """The topic of a control the agent may be shown, or None when it must not see it at all."""
     if decision["action"] != "leave" or decision["reason"] not in OFFERED or not field["label"].strip():
         return None
-    if prefill.never(field) or LEGAL.search(prefill._clean(field["label"])):
+    if prefill.never(field) or LEGAL.search(prefill._clean(" ".join([field["label"], *field["options"]]))):
         return None
     if field["kind"] == "file":
         return topic(field["label"], FILE_TOPICS)
@@ -244,13 +245,13 @@ def offered(field, decision):
     return None
 
 
-def controls(fields, decisions):
+def controls(fields, decisions, names=None):
     by_id = {d["id"]: d for d in decisions}
     found = []
     for field in fields:
         tag = offered(field, by_id[field["id"]]) if field["id"] in by_id else None
         if tag:
-            found.append(Control(field, by_id[field["id"]], tag))
+            found.append(Control(field, by_id[field["id"]], tag, names))
     return found[:MAX_CONTROLS]
 
 
@@ -261,17 +262,19 @@ class Source:
         self.shown = "tu respuesta guardada" if ident.startswith("respuesta:") else label
 
 
-def sources(data, key):
+def sources(data, key, *, restricted=False, topics=None):
     """The person's data the agent may name: Mis datos fields with a value and saved answers of this role or all, each under
-    its own topic. A saved question that is sensitive, legal or of no single topic is not offered."""
+    its own topic and only for a topic some offered control has (`topics`). A saved question that is sensitive, legal or of
+    no single topic is not offered. On a page nobody listed (`restricted`) only what `prefill.ANY_KEYS` gives and no saved
+    answer is offered, as for the rules' own fill."""
     out = []
     for field, label, _ in prefill.FIELDS:
         value = data.get(field, "")
-        if value:
+        if value and (not restricted or field in prefill.ANY_KEYS):
             out.append(Source("dato:" + field, DATO_TOPIC[field], label, value=value))
     if data.get("first_name") and data.get("last_name"):
         out.append(Source("dato:full_name", "nombre_completo", "Nombre completo", value=prefill._value("full_name", data)))
-    for item in data.get("answers") or []:
+    for item in [] if restricted else data.get("answers") or []:
         if item.get("scope") not in {"all", key}:
             continue
         probe = {"label": item["question"], "name": "", "kind": "radio" if item.get("kind") == "choice" else "text"}
@@ -279,7 +282,7 @@ def sources(data, key):
         if tag:
             out.append(Source("respuesta:" + prefill.answer_id(item), tag, item["question"], item.get("kind", "text"),
                               item["answer"], item["answer"]))
-    return out[:MAX_SOURCES]
+    return [s for s in out if topics is None or s.topic in topics][:MAX_SOURCES]
 
 
 def _short(text, limit):
@@ -287,20 +290,35 @@ def _short(text, limit):
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
-def outline(items, available, files):
-    """The text leer_formulario returns: labels, options and sources, never a value of the person (a saved choice answer,
-    short and chosen from options, is the only answer text shown: the model needs it to match an option)."""
-    lines = ["CONTROLES (referencia | tipo | tema | pregunta | opciones)"]
+def _lines(items, available, files):
+    head = "CONTROLES (referencia | tipo | tema | pregunta | opciones)"
+    tail = ["FUENTES (fuente | tema | descripción)"] + [f"{s.id} | {s.topic} | {s.shown}" for s in available]
+    tail += ["ARCHIVOS: " + ", ".join(files)] if files else []
+    rows = []
     for c in items:
         opts = " / ".join(_short(o, MAX_OPTION) for o in c.options)
-        lines.append(f"{c.id} | {c.kind} | {c.topic} | {_short(c.label, MAX_LABEL)}" + (f" | {opts}" if opts else ""))
-    lines.append("FUENTES (fuente | tema | descripción)")
-    for s in available:
-        shown = f" → {_short(s.answer, MAX_OPTION)}" if s.kind == "choice" else ""
-        lines.append(f"{s.id} | {s.topic} | {_short(s.label, MAX_LABEL)}{shown}")
-    if files:
-        lines.append("ARCHIVOS: " + ", ".join(files))
-    return "\n".join(lines)[:agente_key.MAX_TEXT]
+        rows.append((c, f"{c.id} | {c.kind} | {c.topic} | {_short(c.label, MAX_LABEL)}" + (f" | {opts}" if opts else "")))
+    return head, rows, tail
+
+
+def shown_controls(items, available, files):
+    """The controls whose whole line fits the outline's ceiling beside every source line: a control the text cut off could not
+    be named, so it is not offered either."""
+    head, rows, tail = _lines(items, available, files)
+    room, kept = agente_key.MAX_TEXT - len(head) - sum(len(t) + 1 for t in tail), []
+    for control, line in rows:
+        room -= len(line) + 1
+        if room < 0:
+            break
+        kept.append(control)
+    return kept
+
+
+def outline(items, available, files):
+    """The text leer_formulario returns: labels, options and source names with their topic, never a value or the words of a
+    saved answer: Hunter matches the option itself."""
+    head, rows, tail = _lines(items, available, files)
+    return "\n".join([head, *[line for _, line in rows], *tail])[:agente_key.MAX_TEXT]
 
 
 def _polarity(text):
@@ -309,9 +327,26 @@ def _polarity(text):
 
 
 def option_fits(answer, option):
-    """An option stands for a saved answer only when they are the same words, or both open with the same yes or no."""
+    """An option stands for a saved answer only when they are the same words, or the option is a bare yes or no and the
+    answer opens with the same one: a condition after the yes or no (a place, a date) is a different declaration."""
     one, two = prefill._clean(answer), prefill._clean(option)
-    return bool(one) and (one == two or (_polarity(answer) != "" and _polarity(answer) == _polarity(option)))
+    return bool(one) and (one == two or (_polarity(answer) != "" and _polarity(answer) == _polarity(option)
+                                          and two in YES | NO))
+
+
+def _places(text):
+    folded = geography.fold(text)
+    return {code for code in geography.COUNTRIES if geography.has(folded, geography.country_words(code))}
+
+
+def _negated(text):
+    return bool(re.search(r"\b(?:not|no|never|nunca|without|sin)\b", prefill._clean(text)))
+
+
+def same_declaration(question, label):
+    """A saved answer to `question` may answer the page's `label` only when both name the same places and neither is
+    negated alone: «can you work in Mexico?» says nothing about Spain."""
+    return _places(question) == _places(label) and _negated(question) == _negated(label)
 
 
 class Tools:
@@ -321,7 +356,7 @@ class Tools:
         self.items = {c.id: c for c in items}
         self.available = {s.id: s for s in available}
         self.files, self.names, self.data = files, names, data
-        self.actions, self.helps, self.calls, self.received, self.done = [], [], [], [], False
+        self.actions, self.helps, self.calls, self.received, self.done, self.reads = [], [], [], [], False, 0
 
     def call(self, name, args):
         if name not in NAMES:
@@ -333,6 +368,14 @@ class Tools:
         if set(args) != set(spec["properties"]) or any(not isinstance(v, str) for v in args.values()):
             raise Refusal("Los argumentos no son los de la herramienta: " + (", ".join(spec["properties"]) or "ninguno") + ".")
         return getattr(self, "_" + name)(**args)
+
+    def answer(self, name, args):
+        """What goes back to the model: a refusal or the tool's result, short enough that the loop stays inside the budget
+        reserved before the key was read."""
+        try:
+            return self.call(name, args), False
+        except Refusal as refusal:
+            return _short(str(refusal), MAX_RESULT), True
 
     def _control(self, ref):
         control = self.items.get(ref)
@@ -353,6 +396,9 @@ class Tools:
         return source
 
     def _leer_formulario(self):
+        if self.reads >= MAX_READS:
+            raise Refusal("Ya leíste el formulario las veces permitidas; usa lo que ya tienes o termina.")
+        self.reads += 1
         text = clean(outline(list(self.items.values()), list(self.available.values()), self.files), self.names)
         self.received.append(("leer_formulario", text))
         return text
@@ -368,20 +414,23 @@ class Tools:
                              "origin": "agente", "note": f"Agente · de {source.shown}"})
         return f"Listo: {ref} queda llenado con {source.id} para que la persona lo revise."
 
-    def _elegir(self, ref, opcion, fuente):
+    def _elegir(self, ref, fuente):
         control = self._control(ref)
         if control.kind not in CHOICE_KINDS:
             raise Refusal("Ese control no tiene opciones: usa llenar.")
         source = self._source(control, fuente)
-        option = next((o for o in control.options if bank.norm(o) == bank.norm(opcion)), None)
-        if option is None:
-            raise Refusal("Esa opción no está entre las del control; copia una tal cual.")
-        fits = option_fits(source.answer, option) if source.kind == "choice" else bank.norm(source.value) == bank.norm(option)
-        if not fits:
-            raise Refusal("Esa opción no coincide con lo que la persona guardó; elige otra o pide ayuda.")
+        if source.kind == "choice":
+            if not same_declaration(source.label, control.label):
+                raise Refusal("Esa respuesta guardada no es de la misma pregunta (otro lugar o una negación): pide ayuda.")
+            fits = [o for o in control.options if option_fits(source.answer, o)]
+        else:
+            fits = [o for o in control.options if bank.norm(source.value) == bank.norm(o)]
+        if len(fits) != 1:
+            raise Refusal("Ninguna opción corresponde sin duda a lo que la persona guardó; pide ayuda.")
+        option = fits[0]
         self.actions.append({"id": ref, "label": control.label, "action": "fill", "value": option, "source": source.id,
                              "origin": "agente", "note": f"Agente · de {source.shown}"})
-        return f"Listo: {ref} queda con la opción elegida para que la persona la revise."
+        return f"Listo: {ref} queda con la opción que corresponde para que la persona la revise."
 
     def _subir(self, ref, archivo):
         control = self._control(ref)
@@ -417,10 +466,11 @@ def clean(text, names):
 # ---------- the run ----------
 class Context:
     """What one run needs from the fill that just happened: the descriptors the page sent, the plan's decisions, the
-    person's data and which files are prepared and unused."""
+    person's data and which files are prepared and unused. `restricted` is a page nobody listed."""
 
-    def __init__(self, row, fields, decisions, data, files, today):
+    def __init__(self, row, fields, decisions, data, files, today, restricted=False):
         self.row, self.fields, self.decisions, self.data, self.files, self.today = row, fields, decisions, data, files, today
+        self.restricted = restricted
 
 
 def _log(usage, model, provider, ok, error, started, reservation, lock):
@@ -429,37 +479,50 @@ def _log(usage, model, provider, ok, error, started, reservation, lock):
                       elapsed_ms=round((time.monotonic() - started) * 1000), budget_day=reservation[:10])
 
 
-RUNS = {}  # role key -> the last runs' wire, newest first: what «Ver lo que recibió el modelo» shows
+RUNS = {}  # role key -> the last sends' wire, newest first: what «Ver lo que recibió el modelo» shows
 
 
 def remember(key, record):
     RUNS[key] = ([record] + RUNS.get(key, []))[:KEPT_RUNS]
 
 
-def prompt(ctx, count):
-    row = ctx.row
-    return (f"FORMULARIO DE: {row.get('title') or '(sin puesto)'} en {row.get('company') or '(sin empresa)'}\n"
-            f"Controles que las reglas dejaron y puedes mirar: {count}.")
+def prompt(count):
+    return f"Controles que las reglas dejaron y puedes mirar: {count}."
 
 
-def run(ctx, *, lock=None, keychain=None, api=None, names=None):
+def _transcript(history):
+    """Every text one request carries beyond the fixed instructions, in order: what Hunter wrote and what each tool returned."""
+    parts = []
+    for m in history:
+        if m["role"] == "user":
+            parts.append(m["text"])
+        elif m["role"] == "tool":
+            parts += [r["text"] for r in m["results"]]
+    return "\n\n".join(parts)
+
+
+def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
     """One run -> {"actions", "helps", "tools", "sent", "company", "short", "model"}. Raises Unavailable with what to do;
     nothing is applied then. The key is read only after `check` and the loop's worst case are settled; the network runs
-    outside `lock`."""
+    outside `lock`. `alive` is asked before every request and ends the run when the person's pass is gone."""
     lock = lock if lock is not None else contextlib.nullcontext()
     sel = check()
-    items = controls(ctx.fields, ctx.decisions)
-    available = sources(ctx.data, ctx.row["key"])
+    names = names_pattern() if names is None else names
+    items = controls(ctx.fields, ctx.decisions, names)
+    topics = {c.topic for c in items}
+    available = sources(ctx.data, ctx.row["key"], restricted=ctx.restricted, topics=topics)
+    items = shown_controls(items, available, ctx.files)
     if not items or not available and not ctx.files:
         raise Unavailable("No hay nada que el agente pueda llenar aquí.")
-    names = names_pattern() if names is None else names
     tools = Tools(items, available, ctx.files, names, ctx.data)
-    text = clean(prompt(ctx, len(items)), names)
+    text = clean(prompt(len(items)), names)
     try:
         reservation = agente_key.reserve(text, sel["model"], lock, system=SYSTEM, tools=TOOLS)
     except claude_code.Failed as exc:
         raise Unavailable(str(exc)) from None
-    wire = [("Instrucciones fijas de Hunter", SYSTEM), ("Lo que se le pidió", text)]
+    wire = [("Instrucciones fijas de Hunter", SYSTEM)]
+    result = {"actions": tools.actions, "helps": tools.helps, "sent": wire, "company": sel["company"], "short": sel["short"],
+              "model": sel["model"]}
     try:
         try:
             key = providers.api_key(sel["provider"], keychain)
@@ -473,7 +536,10 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None):
             left = deadline - time.monotonic()
             if left <= 0:
                 raise Unavailable("Se acabó el tiempo del agente; lo ya llenado queda para tu revisión.")
+            if alive is not None and not alive():
+                raise Unavailable("El pase de esta página terminó: el agente se detuvo.")
             usage, started = {}, time.monotonic()
+            wire.append((f"Envío {step + 1} a {sel['company']}", _transcript(history)))  # kept before the send, so a failed one shows too
             try:
                 reply = send(history, list(TOOLS), key, provider=sel["provider"], model=sel["model"], system=SYSTEM,
                              max_tokens=agente_key.MAX_OUTPUT, timeout=max(1, int(min(CALL_TIMEOUT, left))), usage=usage,
@@ -487,20 +553,15 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None):
             history.append({"role": "assistant", "raw": reply["raw"]})
             results = []
             for call in reply["calls"]:
-                try:
-                    out, failed = tools.call(call["name"], call["args"]), False
-                except Refusal as refusal:
-                    out, failed = str(refusal), True
+                out, failed = tools.answer(call["name"], call["args"])
                 results.append({"id": call["id"], "text": out, "error": failed})
             if tools.done:
-                break  # the answers of the closing round are never sent back, so «lo que recibió» does not list them
-            wire += [(f"Lo que devolvió {c['name']}", r["text"]) for c, r in zip(reply["calls"], results)]
+                break  # the answers of the closing round are never sent back
             history.append({"role": "tool", "results": results})
     finally:
         with lock, sr._budget_lock():
             sr._release_call(reservation)
-    result = {"actions": tools.actions, "helps": tools.helps, "tools": [n for n, _ in tools.calls], "sent": wire,
-              "company": sel["company"], "short": sel["short"], "model": sel["model"]}
-    remember(ctx.row["key"], {"at": ctx.today, "sent": wire, "company": sel["company"], "short": sel["short"],
-                              "model": sel["model"], "filled": len(tools.actions)})
+        remember(ctx.row["key"], {"at": ctx.today, "sent": wire, "company": sel["company"], "short": sel["short"],
+                                  "model": sel["model"], "filled": len(tools.actions)})
+    result["tools"] = [n for n, _ in tools.calls]
     return result

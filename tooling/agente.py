@@ -7,7 +7,7 @@ card (`agente_tarjeta`).
 """
 import re
 
-from tooling import copiloto, datos, vocabulario
+from tooling import copiloto, datos, linkedin_connections, vocabulario
 
 USE = copiloto.USE
 
@@ -21,6 +21,19 @@ def name_pattern(names, own=()):
     found |= {" ".join(n.split()) for n in own if n and len(n.strip()) >= 3}
     found = sorted(found, key=len, reverse=True)
     return re.compile(r"\b(?:" + "|".join(map(re.escape, found)) + r")\b", re.I) if found else None
+
+
+def names_pattern(targets_path=None):
+    """One pattern for the names of the person's contacts and their own name, or None when there are none."""
+    try:
+        contacts = linkedin_connections.load(targets_path=targets_path)
+        people = [c["name"] for group in contacts.by_company.values() for c in group]
+    except (OSError, ValueError, AttributeError):
+        people = []
+    values = datos.current() or {}
+    own = [values.get(k) for k in ("first_name", "last_name", "preferred_name", "name") if values.get(k)]
+    own += [f"{values['first_name']} {values['last_name']}"] if values.get("first_name") and values.get("last_name") else []
+    return name_pattern(people, own)
 
 
 def scrub(text, names=None, data=None):

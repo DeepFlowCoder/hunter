@@ -306,11 +306,11 @@ Tests: `tests/test_agente_tarjeta.py`, `tests/test_caso_peticiones.py`.
 One tool loop per filled page (`providers.call_tools`, the same engine and reservation as the card agent), asked by the form
 window after its rule fill. Safety rules; the screens are in `docs/prellenado.md`.
 
-- **What leaves**: the fixed prompt, the company and title, and an outline of the controls the rules left (label, options,
-  the topic Hunter assigned) with the names of the saved sources (`dato:phone`, `respuesta:<id>`; a choice answer also shows
-  its short text). Never the value of Mis datos, the CV, mail or contacts, and never a control the rules classify as
+- **What leaves**: the fixed prompt and an outline of the controls the rules left inside the application form (label, options,
+  the topic Hunter assigned) with the names of the saved sources of those topics (`dato:phone`, `respuesta:<id>`, never their
+  words). No company or title. Never the value of Mis datos, the CV, mail or contacts, and never a control the rules classify as
   demographic, salary, consent or «¿usaste IA?», nor a legal term. Everything goes through `datos.scrub` and `agente.scrub`.
-  «Ver lo que recibió el modelo» on `/formulario/activar` is the exact text of each send of this visit.
+  «Ver lo que recibió el modelo» on `/formulario/activar` is the exact text of each request of this visit, failed ones included.
 - **The reply is never trusted**: the model names a control and a source; code checks the control was offered, the source
   is of the same topic, the option exists on the page and agrees with the saved answer, then writes the value itself. Any
   other call is refused with a fixed sentence and adds no action. There is no navigation, free text, advance or submit tool.

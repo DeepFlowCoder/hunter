@@ -61,7 +61,6 @@
      "name": "elegir",
      "input": {
       "ref": "f6",
-      "opcion": "Male",
       "fuente": "dato:first_name"
      }
     },

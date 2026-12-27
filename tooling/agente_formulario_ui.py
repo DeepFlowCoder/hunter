@@ -17,7 +17,8 @@ def _run_html(record):
     n = record["filled"]
     return (f"<details class=ver><summary>Ver lo que recibió {_e(record['short'])} · {_e(record['at'])} · "
             f"{n} {'control' if n == 1 else 'controles'}</summary>{seen}"
-            f"<p class=hint>Esto salió a {_e(record['company'])} ({_e(providers.model_name(record['model']))}) con tu clave. Nada más.</p></details>")
+            f"<p class=hint>Cada envío de arriba salió a {_e(record['company'])} ({_e(providers.model_name(record['model']))}) con tu clave, "
+            "con las instrucciones fijas y el texto que se ve.</p></details>")
 
 
 class Views:
@@ -39,7 +40,9 @@ class Views:
             return h.page("/perfil", "Agente del formulario", body)
         each = agent.per_run(sel["provider"], sel["model"])
         cost = ("la app no tiene precio para este modelo y no lo usa" if each is None else
-                f"cada formulario cuesta {_usd(each)} (hasta {agent.MAX_TOOL_CALLS} herramientas y seis llamadas, dentro de tu presupuesto diario)")
+                f"estimación sin medir: {_usd(each)} por formulario, con un tamaño típico supuesto. Antes de cada uso Hunter reserva "
+                f"el máximo de {agent.MAX_TOOL_CALLS} herramientas y seis llamadas dentro de tu presupuesto diario, y el gasto real queda "
+                "en Claude y gastos")
         on = agent.activated(sel["provider"], sel["model"])
         if on:
             action = "<p class=hint>Activado con este modelo. Lo apagas en Ajustes → Claude y gastos.</p>"
@@ -53,7 +56,7 @@ class Views:
                       f"<label><input style=\"width:auto\" type=checkbox name=confirmo value=si required> "
                       f"Revisé lo que se enviará a {_e(provider['short'])}.</label>"
                       "<div class=row><button class=\"btn p\">Activar el agente del formulario</button></div></form>")
-        runs = "".join(_run_html(r) for key in agent.RUNS for r in agent.RUNS[key][:1])
+        runs = "".join(_run_html(r) for key in agent.RUNS for r in agent.RUNS[key])
         body = ("<h1>Agente del formulario</h1><p class=sub>Llena las preguntas que las reglas de «Llenar en Hunter» no "
                 "reconocen, solo con lo que ya guardaste. No envía nada: tú revisas y pulsas Enviar.</p>"
                 "<div class=\"box act-box\"><dl class=act-rows>"

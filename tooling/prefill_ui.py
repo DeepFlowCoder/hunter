@@ -472,7 +472,11 @@ class Views:
         fields = prefill.descriptors(body.get("fields"))
         note, note_reason = prefill.approved_note(row, result)
         note_file = None
-        if note and any(prefill.asks_cover_file(f, system) for f in fields):
+        # The form agent may attach the note to a file question the rules do not know, so with a kept record it is prepared for those too.
+        wants_note = any(prefill.asks_cover_file(f, system) or (keep is not None and f["kind"] == "file"
+                                                                 and re.search(r"\b(?:" + prefill.NOTE_FILE_WORDS + r")\b", prefill._clean(f["label"])))
+                         for f in fields)
+        if note and wants_note:
             try:
                 note_file = prefill.note_pdf(note, data)
             except (ValueError, OSError) as exc:
