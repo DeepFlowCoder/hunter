@@ -82,7 +82,8 @@ def test_a_consent_is_recognised_only_by_its_whole_statement_and_never_when_it_a
                   "I consent to the use of my personal information for other jobs by subscribing to marketing emails",
                   "Receive marketing emails (we may use your personal information for other jobs)",  # an aside adds a second authorisation
                   "Receive marketing emails: we may keep your data for other jobs",
-                  "Receive marketing emails - we may keep your data for other jobs"):  # a second statement after a separator
+                  "Receive marketing emails - we may keep your data for other jobs",
+                  "Contact me about marketing roles"):  # marketing names the job area, not the messages  # a second statement after a separator
         assert one(label, standing={"consents": {"marketing": "yes"}})["action"] == "leave", label
     assert one("I certify that the information in this application is true and complete.", standing=yes)["action"] == "tick"
     assert one("Certifico que la información de esta solicitud es verdadera y completa", standing=yes)["action"] == "tick"
@@ -94,6 +95,7 @@ def test_a_required_consent_is_the_whole_statement_and_the_control_says_it_is_re
     assert one("I agree to the Privacy Policy and that I hold a valid licence*", standing=yes)["action"] == "leave"
     assert one(both, standing=yes)["action"] == "leave"
     assert one("I accept the Privacy Policy and the Terms of Use (required to continue)", standing=yes)["action"] == "leave"
+    assert one("I accept the Terms of Use and Data Processing Policy*", standing=yes)["action"] == "tick"  # «Use and Data» is a title, not a use of the person's data
     assert one("I have read and accept the Privacy Policy", standing=yes)["action"] == "leave"  # nothing marks it required
     raw = [{"id": "f0", "kind": "checkbox", "type": "checkbox", "name": "q", "label": "I have read and accept the Privacy Policy",
             "options": [], "required": True}]

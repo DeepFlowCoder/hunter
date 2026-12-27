@@ -27,6 +27,7 @@
   let writingNow = [];  // the real controls of the question this script is writing: only their events are its own
   const [handled, byPerson] = [new Set(), new Set()];  // questions corrected after a rule (by identity, so a replaced node cannot lose it); byPerson: by a real user action
   const whose = (key) => (byPerson.has(key) ? "Lo cambiaste tú: ya no es tu regla." : "La página cambió esta respuesta: revísala tú.");
+  const ruled = new Set();  // question identity -> a rule's answer stood there once, so a later change of it is told in its row
   const applied = new Map();  // question identity -> the rule answer this script put there, kept in the panel while it stands
   let [guards, watching] = [0, false];
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
@@ -263,8 +264,9 @@
           const key = readings.get(id).key;
           handled.add(key);
           byPerson[event.isTrusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
-          // Only a row that held a rule's answer is moved or re-noted: a question the rules never answered keeps its own explanation.
-          if (applied.delete(key) || drawn?.left.some((item) => item.key === key && item.origin === "regla")) correct(key, target);
+          // Only a row that held a rule's answer is re-noted: an unanswered question or a refused proposal keeps its explanation.
+          const held = applied.delete(key) && (ruled.add(key), true);
+          if (held || (ruled.has(key) && drawn?.left.some((item) => item.key === key))) correct(key, target);
         }
       }
     }
@@ -559,8 +561,8 @@
     && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && readable(target) && shownAnswer(target) === d.value);
 
   // A rule's mark is an attribute drawn by one style rule of this script, never an inline style: taking it off removes the
-  // attribute and touches nothing the page drew, and a node the page rebuilds from a marked one carries no outline of ours.
-  const [MARK, markedAt] = ["data-mi-busqueda-regla", new WeakMap()];
+  // attribute and touches nothing the page drew. A rebuilt copy may carry the attribute, so it shows the mark until the next pass; an inline !important outline of the page wins over it.
+  const [MARK, markedAt, inlineMark] = ["data-mi-busqueda-regla", new WeakMap(), new WeakSet()];
   function unmark(target) {
     for (const node of new Set([markedAt.get(target), shown(target, true), Array.isArray(target) ? common(target) : target])) node?.removeAttribute(MARK);
   }
@@ -692,10 +694,12 @@
         style.id = "mi-busqueda-marca";
         document.head.append(style);
       }
-      node.setAttribute(MARK, ok ? "verde" : "ambar");
-      markedAt.set(controls.get(id), node);
+      if (inlineMark.delete(node)) for (const css of ["outline", "outline-offset"]) node.style.removeProperty(css);  // earlier inline amber would hide the mark
+      node.setAttribute(MARK, ok ? "verde" : "ambar"); markedAt.set(controls.get(id), node);
       return;
     }
+    node.removeAttribute(MARK);
+    inlineMark.add(node);
     node.style.setProperty("outline", `3px solid ${ok ? "#1a7f37" : "#c47f00"}`, "important");
     node.style.setProperty("outline-offset", "2px", "important");
   }

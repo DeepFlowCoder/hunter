@@ -75,3 +75,21 @@ def left_rows(page, context):
 
 def checked(page, name):
     return page.eval(f"document.getElementsByName({json.dumps(name)})[0].checked")
+
+
+SHOWN = "(() => { const s = getComputedStyle(document.getElementById('question_15')); return [s.outlineStyle, s.outlineColor, s.outlineWidth].join(' '); })()"
+HIDE_OPTION = "[...document.getElementById('question_15').options].find((o) => o.text === 'MXN 90,000 per month')"
+
+
+def door(running, role, raw, load):
+    assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
+    status, answer = win(running.app, "/llenar/ventana/llenar", {"key": role, "load": load, "url": FORM_URL, "main": True, "fields": raw},
+                         cred=credential(running))
+    assert status == 200
+    return {d["label"]: d for d in answer["fields"]}
+
+
+def press_arrow_down(page):
+    """A real key press on the focused menu: the browser itself sends the trusted input and change events of a person's choice."""
+    for kind in ("keyDown", "keyUp"):
+        page.chrome.send("Input.dispatchKeyEvent", {"type": kind, "key": "ArrowDown", "code": "ArrowDown", "windowsVirtualKeyCode": 40}, page.session)

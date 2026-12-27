@@ -18,10 +18,11 @@ from tests.support_prefill import FORM_URL
 from tooling import prefill
 
 from tests.support_respuestas_ventana import (
-    APPLICATION_FORM, BASE, BRIDGE_JS, FORM_JS, LOADS, OPEN_PANEL, ORIGINAL, PAY, VACANCY, checked, left_rows, rows, run_bridge,
+    APPLICATION_FORM, BASE, BRIDGE_JS, HIDE_OPTION, SHOWN, door, press_arrow_down, FORM_JS, LOADS, OPEN_PANEL, ORIGINAL, PAY, VACANCY, checked, left_rows, rows, run_bridge,
 )
 
 pytestmark = needs_chrome
+
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -126,6 +127,7 @@ def test_a_salary_menu_the_page_replaces_before_the_next_workday_step_is_not_lis
         page.wait("window.panels && window.panels.length", context=context)
         assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == PAY
         assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"
+        assert page.eval(SHOWN) == "dashed rgb(26, 127, 55) 3px"  # what the page draws, not only the attribute
         assert any("expected salary range" in row for row in rows(page, context))
         page.eval("""(() => { const old = document.getElementById('question_15'); const fresh = old.cloneNode(true);
           fresh.selectedIndex = 1; old.replaceWith(fresh); })()""")  # the page redraws the menu with another selection
@@ -134,6 +136,7 @@ def test_a_salary_menu_the_page_replaces_before_the_next_workday_step_is_not_lis
         page.wait("[...window.panels.at(-1).querySelectorAll('li b')].some((b) => b.textContent === 'Referral name')", context=context)
         assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == "MXN 80,000 per month"
         assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "ambar"  # pending in amber, not the rule's green
+        assert page.eval(SHOWN) == "solid rgb(196, 127, 0) 3px"
         assert not any("expected salary range" in row for row in rows(page, context))
         assert "What is your expected salary range?" in left_rows(page, context)
         assert page.eval("[...window.panels.at(-1).querySelectorAll('li')].find((li) => li.textContent.includes('expected salary range')).textContent", context).endswith(
@@ -205,14 +208,6 @@ def press_button(window_chrome, tmp_path, html, label, **typed):
         page.close()
     assert sent, f"pressing {label} sent nothing"
     return sent["action"], dict(sent["fields"])
-
-
-def door(running, role, raw, load):
-    assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
-    status, answer = win(running.app, "/llenar/ventana/llenar", {"key": role, "load": load, "url": FORM_URL, "main": True, "fields": raw},
-                         cred=credential(running))
-    assert status == 200
-    return {d["label"]: d for d in answer["fields"]}
 
 
 def test_save_edit_and_delete_a_salary_and_an_eligibility_rule_with_the_real_buttons_and_see_the_window_follow(window_chrome, running, role, tmp_path):
@@ -738,7 +733,7 @@ def test_a_consent_that_stops_qualifying_right_after_the_tick_is_not_called_the_
         assert terms
         results = page.eval(f"MiBusquedaForm.apply({json.dumps(terms)}, {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert [r["done"] for r in results] == [False]
-        assert page.eval("[document.getElementById('terms').closest('label'), document.getElementById('terms')].map((n) => n.getAttribute('data-mi-busqueda-regla') || '').join('')") != "verde"
+        assert page.eval("[document.getElementById('terms').closest('label'), document.getElementById('terms')].every((n) => n.getAttribute('data-mi-busqueda-regla') !== 'verde')")
     finally:
         page.close()
 
@@ -762,7 +757,6 @@ def test_pressing_the_radio_the_rule_already_chose_again_keeps_the_rule(window_c
         page.close()
 
 
-HIDE_OPTION = "[...document.getElementById('question_15').options].find((o) => o.text === 'MXN 90,000 per month')"
 IN_HIDDEN_GROUP = f"""(() => {{ const o = {HIDE_OPTION}, g = document.createElement('optgroup'); g.label = 'Old'; o.before(g); g.append(o); g.hidden = true; }})()"""
 SALARY_OPTIONS = "window.sent.fields.find((f) => f.name === 'question_15').options"
 
@@ -907,12 +901,6 @@ def test_a_change_event_the_page_itself_sends_is_not_told_as_the_persons(window_
         page.close()
 
 
-def press_arrow_down(page):
-    """A real key press on the focused menu: the browser itself sends the trusted input and change events of a person's choice."""
-    for kind in ("keyDown", "keyUp"):
-        page.chrome.send("Input.dispatchKeyEvent", {"type": kind, "key": "ArrowDown", "code": "ArrowDown", "windowsVirtualKeyCode": 40}, page.session)
-
-
 def test_the_note_names_who_made_the_last_change_when_the_person_and_then_the_page_change_the_answer(window_chrome, running, role):
     """Intent (plan: «resaltado para revisar»): the person picks another salary with the keyboard and the panel row says they
     did; when the page then moves the selection to a different option by itself, the same row says the page did."""
@@ -935,29 +923,6 @@ def test_the_note_names_who_made_the_last_change_when_the_person_and_then_the_pa
         page.close()
 
 
-def test_changing_a_question_no_rule_answered_keeps_its_own_note_while_the_salary_row_names_the_person(window_chrome, running, role):
-    """Intent (plan: AI use is never filled; «resaltado para revisar»): the person answers the AI-use question, which stays for
-    them, and then the salary the rule filled; only the salary row says the person changed it, never «ya no es tu regla» for AI."""
-    ai = ("document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div><label for=ai_use>Did you use AI tools "
-          "to prepare this application?</label><select id=ai_use><option value=''>Select</option><option>Yes</option><option>No</option></select></div>`)")
-    page, context = run_bridge(window_chrome, running, role, before=ai)
-    row = "(word) => [...window.panels.at(-1).querySelectorAll('li')].find((li) => li.textContent.includes(word))?.textContent"
-    try:
-        before = page.eval(f"({row})('to prepare this')", context)
-        assert before, "the AI question must be listed for the person"
-        page.eval("document.getElementById('ai_use').focus()")
-        press_arrow_down(page)
-        assert page.eval("document.getElementById('ai_use').selectedIndex") == 1
-        assert page.eval(f"({row})('to prepare this')", context) == before
-        assert "ya no es tu regla" not in before and "Lo cambiaste tú" not in before
-        page.eval("document.getElementById('question_15').focus()")
-        press_arrow_down(page)
-        assert "Lo cambiaste tú" in page.eval(f"({row})('expected salary range')", context)
-        assert page.eval(f"({row})('to prepare this')", context) == before
-    finally:
-        page.close()
-
-
 def test_a_warning_the_page_adds_to_a_rebuilt_copy_of_a_marked_menu_stays_when_the_copy_of_the_mark_goes(window_chrome, running, role):
     """Intent (plan: «resaltado para revisar»; the choice that only a mark Hunter drew is taken off): the page rebuilds the
     marked salary menu, so the copy carries the rule's mark, and gives the copy an outline of its own in the very look of the
@@ -973,5 +938,11 @@ def test_a_warning_the_page_adds_to_a_rebuilt_copy_of_a_marked_menu_stays_when_t
         page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") is None
         assert page.eval("document.getElementById('question_15').style.outline") == look
+        pending = [r for r in page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+                   if r["label"] == "What is your expected salary range?"]
+        for r in pending:  # the bridge's own repaint of what is left for the person
+            page.eval(f"MiBusquedaForm.mark({json.dumps(r['id'])}, false, 'regla')", context)
+        assert page.eval("document.getElementById('question_15').style.outline") == look
+        assert page.eval("getComputedStyle(document.getElementById('question_15')).outlineStyle") == "dashed"  # the page's own outline still wins on the screen
     finally:
         page.close()

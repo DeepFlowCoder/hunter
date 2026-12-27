@@ -451,7 +451,7 @@ passes `standing=True` for a known system's main frame; `fill_plan` then applies
   so a replaced node changes nothing, apart from Hunter's own writes to that same question), the consent is still marked
   required by its own control or group, the question is still visible to you, and the planned option is still offered (enabled, and not hidden by the page in a menu, by attribute or style), compared by the label the menu shows (its label attribute when it has one). A Yes/No pair that shows its choice only by a class cannot be read back, so it stays with you. A box is only ticked, never unticked. A
   field filled from your rule is outlined dashed green, on the question or its own visible label only (never on a page area that holds other questions), and when a rule's mark goes the page's own outline on that node is untouched; the panel adds a «Con tu regla (n)» list with their labels, and a
-  later step's panel keeps the rules that still show the saved option, and an answer that changed loses the outline and is listed among what is left for you, saying you changed it only when the change was a real action of yours (a change a page script made says so instead); the rule's mark is an attribute drawn by one style rule of the window script, never an inline style, so taking it off (including the copy a rebuilt node carries) removes only that attribute and every outline the page drew stays as it set it. Hunter still never presses Enviar.
+  later step's panel keeps the rules that still show the saved option, and an answer that changed loses the outline and is listed among what is left for you, saying you changed it only when the change was a real action of yours (a change a page script made says so instead); the rule's mark is an attribute drawn by one style rule of the window script, never an inline style, so taking it off (including the copy a rebuilt node carries) removes only that attribute and every outline the page drew stays as it set it; the attribute is what is kept or removed, not always what is seen: while the node carries the attribute, an inline `!important` outline of the page still wins on screen, and Hunter never overrides it. The amber Hunter itself drew on a question left to you is taken off when a later step offers the saved option, so the green shows. Hunter still never presses Enviar.
 - **The receipt.** `.prellenado.json` keeps, as always, labels and never values, and adds `rules`: each question or consent
   text a rule *proposed*, exactly as the page asked it, with its type (`consent_required`, `certify_truth`, `sms`, `marketing`,
   `talent_pool`, `demografica`, `sueldo`, `elegibilidad`), «keep it off» included. It is a proposal, not a result: only the
@@ -461,7 +461,7 @@ passes `standing=True` for a known system's main frame; `fill_plan` then applies
 
 Tests: `tests/test_respuestas_fijas.py` (each category on the Greenhouse and Lever fixtures and `greenhouse-reglas`: an unknown
 consent stays left, AI use never fills, salary for all roles refused), `tests/test_respuestas_fijas_ui.py` (the screen, the
-window's door, the receipt, the extension's door unchanged) and `tests/test_respuestas_fijas_browser.py` and `tests/test_respuestas_fijas_window_browser.py` (the shipped
+window's door, the receipt, the extension's door unchanged) and `tests/test_respuestas_fijas_browser.py`, `tests/test_respuestas_fijas_window_browser.py` and `tests/test_respuestas_fijas_marcas_browser.py` (the shipped
 `form.js` and `puente_ventana.js` in Chrome).
 
 ## Fases siguientes (no incluidas)
