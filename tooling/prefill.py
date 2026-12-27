@@ -25,7 +25,7 @@ from typing import Any
 
 import yaml
 
-from tooling import applications as a, bank, capture, career_sites, claims, discover, documents
+from tooling import applications as a, bank, capture, career_sites, claims, discover, documents, respuestas_datos
 
 DATA_PATH = Path(os.environ.get("PREFILL_DATA") or Path(discover.ROOT) / "data" / "postular.yaml")
 STATE_DIR = Path(os.environ.get("PREFILL_DIR") or Path(discover.ROOT) / "data" / "prellenado")
@@ -173,16 +173,23 @@ def load_data(path=None):
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except FileNotFoundError:
         data = {}
+    except yaml.YAMLError:
+        data = None
     if not isinstance(data, dict):
         raise ValueError("data/postular.yaml no es válido; corrígelo o bórralo y guárdalo desde la app.")
     out: dict[str, Any] = {key: str(data.get(key) or "").strip() for key, _, _ in FIELDS}
     out["answers"] = [x for x in data.get("answers") or [] if isinstance(x, dict) and x.get("question")]
+    if "standing" in data and data["standing"] not in (None, {}):
+        out["standing"] = data["standing"]  # tooling/respuestas_datos.py owns its shape; an empty list is damage, not absence
     return out
 
 
 def _write_data(data, path=None):
     keep = {key: data.get(key, "") for key, _, _ in FIELDS}
     keep["answers"] = data.get("answers") or []
+    if data.get("standing") not in (None, {}):
+        respuestas_datos.clean(data["standing"])  # a damaged block is refused, never rewritten (the file's bytes stay)
+        keep["standing"] = data["standing"]
     text = ("# Mis datos: privado (data/ está en .gitignore). La app lo reescribe al guardar.\n"
             + yaml.safe_dump(keep, allow_unicode=True, sort_keys=False))
     bank.private_write(Path(path or DATA_PATH), text)
@@ -206,17 +213,19 @@ def save_data(form, path=None):
 
 
 def answer_id(answer):
-    return hashlib.sha256(f"{_clean(answer['question'])}|{answer.get('scope', 'all')}".encode()).hexdigest()[:12]
+    origin = f"|{answer['origin']}" if answer.get("origin") else ""  # a rule and an ordinary answer to one question coexist
+    return hashlib.sha256(f"{_clean(answer['question'])}|{answer.get('scope', 'all')}{origin}".encode()).hexdigest()[:12]
 
 
-def save_answer(question, answer, scope, kind, path=None):
+def save_answer(question, answer, scope, kind, path=None, origin=None):
+    """`origin` «regla» marks an answer saved from Mis respuestas fijas: only the form window's post-pass reads it."""
     question, answer = str(question or "").strip()[:300], str(answer or "").strip()
     if not question or not answer or len(answer) > 2500:
         raise ValueError("Escribe una respuesta de hasta 2500 caracteres.")
     if scope == "all" and kind == "text" and MOTIVATION.search(_clean(question)):
         raise ValueError("Las respuestas de motivación son solo para esta vacante; nunca se reutilizan entre empresas.")
     data = load_data(path)
-    record = {"question": question, "answer": answer, "scope": scope, "kind": kind}
+    record = {"question": question, "answer": answer, "scope": scope, "kind": kind, **({"origin": origin} if origin else {})}
     data["answers"] = [x for x in data["answers"] if answer_id(x) != answer_id(record)] + [record]
     _write_data(data, path)
     return record
@@ -322,8 +331,8 @@ def identities(row, source=None, deep=False):
 def vacancy(row, url):
     """{"destinations": [...]} (the application address Hunter builds for the chosen role) when `url` is that role's own
     posting or application page, else None: a recognised page of another role, or another page of this role (a contact
-    path), identifies nothing for the form window. The role's own file is read here after the plan was recorded, so a
-    failed read only withholds the identity."""
+    path), identifies nothing for the form window. The role's own file is read here, so a failed read only
+    withholds the identity (and, for the window, its standing answers)."""
     try:
         found = route(url)
         known = identities(row, deep=True)
@@ -760,9 +769,13 @@ def descriptors(raw):
             raise ValueError("Descripción de campo no válida.")
         options = item.get("options") or []
         kind = _text(item.get("kind"), 20)
+        label = re.sub(r"\s+", " ", str(item.get("label") or "")).strip()
         out.append({"id": item["id"], "kind": kind if kind in KINDS else "other", "type": _text(item.get("type"), 20).lower(),
-                    "name": _text(item.get("name"), 200), "label": _text(item.get("label"), MAX_LABEL_READ),
-                    "options": [_text(o, MAX_OPTION_READ) for o in options[:100]] if isinstance(options, list) else []})
+                    "name": _text(item.get("name"), 200), "label": label[:MAX_LABEL_READ],
+                    "options": [_text(o, MAX_OPTION_READ) for o in options[:100]] if isinstance(options, list) else [],
+                    **({"required": True} if item.get("required") is True else {}),
+                    **({"cut": True} if len(label) > MAX_LABEL_READ or (isinstance(options, list) and (
+                        len(options) > 100 or any(len(str(o)) > MAX_OPTION_READ for o in options))) else {})})  # a cut label or option list is never matched as if whole
     return out
 
 
@@ -814,8 +827,9 @@ def _saved(field, answers):
 
 
 def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", pdf=False, pdf_reason="", note_pdf=False):
-    """One decision per field: fill (value/option/file) or leave (reason). Pure and deterministic."""
-    answers = [x for x in data.get("answers") or [] if x.get("scope") in {"all", key}]
+    """One decision per field: fill (value/option/file) or leave (reason). Pure and deterministic. An answer saved from
+    Mis respuestas fijas (it has an `origin`) is never read here: tooling/respuestas_fijas.py applies it for the window."""
+    answers = [x for x in data.get("answers") or [] if x.get("scope") in {"all", key} and not x.get("origin")]
     out, resume_used = [], False
     for field in fields:
         kind, decision = field["kind"], None
@@ -880,15 +894,21 @@ def receipts(row):
 
 
 def record(row, url, system, decisions, upload, today, note_upload=None):
-    """Append what was handed to the browser: field labels, never the values, plus the file hash."""
+    """Append what was handed to the browser: field labels, never the values, plus the file hash. A field the person's
+    own standing answer proposes (tooling/respuestas_fijas.py) is listed apart under `rules`, never under `filled`: its
+    label is the question or consent text exactly as the page asked it, with its category. It is what the window was told
+    to do, not what the page took; the window's panel shows the result."""
     root = documents.role_root(row)
     previous = receipts(row)
     parts = urllib.parse.urlsplit(url)  # tracking or referral query strings stay out of the receipt
     url = urllib.parse.urlunsplit(parts._replace(query=parts.query if "/embed/" in parts.path else "", fragment=""))
     entry = {"date": today, "at": dt.datetime.now().isoformat(timespec="seconds"), "url": url, "system": system,
-             "filled": [d["label"] for d in decisions if d["action"] != "leave"],
+             "filled": [d["label"] for d in decisions if d["action"] != "leave" and d.get("origin") != "regla"],
              "left": [[d["label"], d["reason"]] for d in decisions if d["action"] == "leave"],
              "file": upload, "note_file": note_upload}
+    rules = [[d["label"], d["category"]] for d in decisions if d.get("origin") == "regla"]
+    if rules:
+        entry["rules"] = rules
     bank.private_write(a._inside(root / ".prellenado.json", root),
                        json.dumps(previous + [entry], ensure_ascii=False, indent=2))
     if not any(r.get("date") == today and r.get("url") == url for r in previous):

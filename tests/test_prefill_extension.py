@@ -27,7 +27,8 @@ from tests.support_app import _key
 from tests.support_prefill import ANA, FORM_URL, fields
 
 pytestmark = needs_chrome
-FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")
+FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")  # all the extension loads
+WINDOW_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
 PDF = b"%PDF-1.4 synthetic cv for tests\n"
 FILE = {"name": "CV_Ana_Ficticia.pdf", "data": base64.b64encode(PDF).decode()}
 NOTE_PDF = b"%PDF-1.4 synthetic cover note\n"
@@ -44,21 +45,37 @@ def chrome(tmp_path_factory):
     browser.close()
 
 
-def load(chrome, system, world):
+def load(chrome, system, world, script=FORM_JS):
     page = chrome.open((FIXTURES / f"{system}.html").as_uri())
     context = page.isolated() if world == "content-script" else None
-    page.eval(FORM_JS, context)
+    page.eval(script, context)
     return page, context
 
 
-@pytest.mark.parametrize("system", ["greenhouse", "lever", "ashby", "greenhouse-menus", "workday", *NEW_SYSTEMS])
+@pytest.mark.parametrize("system", ["greenhouse", "lever", "ashby", "greenhouse-menus", "greenhouse-reglas", "workday", *NEW_SYSTEMS])
 def test_describe_reads_labels_and_options_never_values(chrome, system):
-    page, context = load(chrome, system, "content-script")
+    page, context = load(chrome, system, "content-script", WINDOW_JS if system == "greenhouse-reglas" else FORM_JS)
     try:
         recorded = json.loads((FIXTURES / f"{system}.fields.json").read_text(encoding="utf-8"))
-        assert page.eval("MiBusquedaForm.describe()", context) == recorded
+        # greenhouse-reglas is the window's reading, which also records which questions the page marks required
+        assert page.eval("MiBusquedaForm.describe(%s)" % ("{windowOnly: true}" if system == "greenhouse-reglas" else ""), context) == recorded
         names = {f["name"] for f in recorded}
         assert not names & {"g-recaptcha-response", "h-captcha-response", "linkedInData"}
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("world", ["page", "content-script"])
+def test_a_page_element_named_like_the_windows_script_does_not_stop_the_extension_script_loading(chrome, world):
+    """Intent (the extension loads form.js alone, manifest.json): a page element with the id of the window's optional script
+    reaches the window by its name; it must not be taken for that script, and the extension's reading must still work."""
+    page = chrome.open((FIXTURES / "greenhouse.html").as_uri())
+    context = page.isolated() if world == "content-script" else None
+    try:
+        page.eval("document.body.insertAdjacentHTML('beforeend', '<div id=MiBusquedaWindow></div><img name=MiBusquedaWindow>')")
+        page.eval(FORM_JS, context)
+        assert page.eval("MiBusquedaForm.describe().length > 0", context)
+        assert page.eval("typeof MiBusquedaForm.inspect", context) == "undefined"
     finally:
         page.close()
 

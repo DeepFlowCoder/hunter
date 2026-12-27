@@ -117,6 +117,8 @@ GET_EXPECTED = {
     '/postulacion/archivo?k': (404, 'No lo encuentro'),
     '/prellenado': (200, 'Mis datos'),
     '/prellenado?k': (200, 'Mis datos'),
+    '/prellenado/respuestas': (200, 'Mis respuestas fijas'),
+    '/prellenado/respuestas?k': (200, 'Mis respuestas fijas'),
     '/oferta': (404, 'No lo encuentro'),
     '/oferta?k': (200, 'Oferta · Example Co'),
     '/preparar': (404, 'No lo encuentro'),

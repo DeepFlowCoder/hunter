@@ -191,8 +191,13 @@ class Views:
             last = None
         if last:
             left = len(last.get('left') or [])
+            # `rules` are what the person's saved answers proposed: only the window's panel says which of them were written.
+            proposed = len(last.get('rules') or [])
+            pending = ([f'te faltan {left}'] if left else []) + (
+                [ui_text.n(proposed, 'respuesta fija propuesta por comprobar en la ventana',
+                           'respuestas fijas propuestas por comprobar en la ventana')] if proposed else [])
             return (f'{name} · lleno {len(last.get("filled") or [])} campos'
-                    + (f', te faltan {left}' if left else ', nada pendiente') + '. Lo envías tú.')
+                    + (', ' + ', '.join(pending) if pending else ', nada pendiente') + '. Lo envías tú.')
         if end is not None:
             return (f'{name} · abierto en Hunter: se llena solo al cargar (pase hasta las '
                     f'{datetime.datetime.fromtimestamp(end):%H:%M}). Lo envías tú.')
