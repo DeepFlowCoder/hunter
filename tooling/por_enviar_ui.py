@@ -9,7 +9,7 @@ never reach a request.
 
 A batch (`?elegir=1`) applies to several roles at once through decision.decide, the one gate every door
 uses, and then prepares only those roles. Sending stays the person's: the page opens one company form at a
-time in Hunter's window, never presses its Submit, and moves on only when the person says it was sent.
+time in Hunter's window, presses its Submit only under the person's permit for that role (envio_ui), and moves on only when the person says it was sent.
 """
 import datetime
 import re
@@ -359,7 +359,7 @@ class Views:
         rows = self.candidates(h)
         tick = h.q.get('marcar') == 'poco'
         out = ['<h1>Preparar varias en tanda</h1><p class=sub>Elige las vacantes a las que quieres postular de una vez. '
-               'Hunter las prepara y redacta sus borradores; cada borrador lo apruebas tú y cada formulario lo envías tú.</p>'
+               'Hunter las prepara y redacta sus borradores; cada borrador lo apruebas tú y cada formulario lo envías tú: el permiso de la ventana de Hunter por ahora solo deja la página lista.</p>'
                '<p><a href="/por-enviar">Volver a Por enviar</a></p>']
         if not rows:
             out.append('<div class=box>No hay vacantes por decidir que pasen tu puntaje mínimo y tengan su descripción.</div>')

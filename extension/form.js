@@ -31,6 +31,24 @@
   // The CV field the window's prefill filled is the one positive sign of the application's form; "many" is sticky (a later partial fill cannot tell which of two is the vacancy's).
   let application, applicationForm;
   let entries = new Map();  // the last describe(): what scopeIds judges only when the form agent asks
+  const decided = new Map(); // control -> the value it read right after the fill wrote it (only for the window, `track`)
+  // What the fill decided for one control, bound to where it goes: the name it is sent under, the option value it chose and
+  // (for the CV) the very File it attached.
+  // `written` and `nameBefore` are taken before the page is notified, so a page that renames the control, swaps the option or
+  // replaces the file in its own handler is seen as having changed it, never taken as what Hunter wrote.
+  let written = null;
+  const remember = (el, d, question, was, nameBefore, typeBefore) => ({
+    kind: typeBefore ?? (el.type || "").toLowerCase(),
+    question: clean(question || ""),
+    wrote: d.action === "file" ? null : String(d.value ?? ""), name: nameBefore ?? (el.name || ""),
+    option: el instanceof HTMLSelectElement ? (was && was.option !== undefined ? [was.option] : [...el.selectedOptions].map((o) => o.value)) : null,
+    text: el instanceof HTMLSelectElement ? (was && was.text !== undefined ? [was.text] : [...el.selectedOptions].map((o) => clean(o.text))) : null,
+    menu: el instanceof HTMLSelectElement ? [...el.options].map((o) => `${o.value}\u0000${clean(o.text)}`) : null, // value and meaning of every option when it was filled
+    file: d.action === "file" ? (was && was.file) || null : null });
+  const typedIn = new Set();  // decided controls the person typed in afterwards, even if they put the old value back
+  const digests = new WeakMap(); // File -> SHA-256 of its bytes, read by `hashFiles`
+  addEventListener("input", (event) => { if (event.isTrusted && decided.has(event.target)) typedIn.add(event.target); }, true);
+  addEventListener("change", (event) => { if (event.isTrusted && decided.has(event.target)) typedIn.add(event.target); }, true);
   let applicationPage; // the document address when the application was identified: a same-document navigation ends the reading
   let vacancy; // {destinations}: the application addresses the app recognises for the chosen vacancy, sent with the answer
 
@@ -517,6 +535,7 @@
       // A rule's choice must be that very option: another one sharing its value would be taken instead.
       if ((rule || strict) && [...target.options].filter((o) => o.value === option.value).length > 1) return false;
       native.select.call(target, option.value);
+      written = { option: option.value, text: clean(option.text) };
       notify(target);
       return (rule || strict) ? target.selectedOptions[0] === option : target.value === option.value;
     }
@@ -535,16 +554,18 @@
 
   // handOff: the form window's own way in (puente_ventana.js), which says whether the field took the PDF (or that the person chose a file there instead); WebKit then told
   // the page itself, as for a file the person picks. Without it, or when it fails, the file is made here.
-  async function attach(input, file, which, handOff) {
+  async function attach(input, file, which, handOff) {  // handOff(input, file, which, noted): `noted` takes the File the window's delivery put in the field
     if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.isConnected || !file) return false;
-    const handed = handOff ? await handOff(input, file, which) : false;
-    if (handed === true) return true;
+    let delivered = null;  // the first File the window's own picker put in; kept only once the window confirms the delivery
+    const handed = handOff ? await handOff(input, file, which, (first) => { delivered = delivered || first; }) : false;
+    if (handed === true) { written = { file: delivered }; return true; }
     if (handed === "held") return false;  // the person acted on the field and no file arrived: nothing is written over it, and it stays for them
     if (handed === "manual") return "manual";  // the person chose another file in that field: it stays, and is reported apart
     const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
     const transfer = new DataTransfer();
     transfer.items.add(new File([bytes], file.name, { type: "application/pdf", lastModified: Date.now() }));
     input.files = transfer.files;
+    written = { file: input.files[0] || null };
     const ok = input.files.length === 1 && input.files[0].name === file.name;
     notify(input);  // Lever uploads on change; dropzones read the files then
     return ok;
@@ -630,6 +651,9 @@
         }
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
+        written = null;
+        const nameBefore = target && !Array.isArray(target) ? target.name || "" : "";
+        const typeBefore = target && !Array.isArray(target) ? (target.type || "").toLowerCase() : "";
         const stale = rule && !(windowOnly && current(d, target, page, given));  // a rule never writes into a question that changed
         writingNow = target ? realControls(target) : [];  // this script's own events for this question are not the person's edits
         let done;
@@ -642,6 +666,7 @@
           writingNow = [];
           if (windowOnly && target) of(key).last = stateOf(target);  // the answer after this script's own write, so a person's change back to the earlier state still counts
         }
+        if (done && target && track) decided.set(target, remember(target, d, labels.get(d.id), written, nameBefore, typeBefore));
         results.push({ ...d, key, done });
         if (candidate && done === true && owner) attached.set(target, owner);
       }
@@ -843,9 +868,13 @@
       box.append(el("p", summary.error, "color:#a33a2a"));
     } else {
       unmarkChosen(summary);
-      box.append(el("div", `${summary.company} · ${summary.title}`, "color:#6d6c66;margin-bottom:6px"));
-      countLine = el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0");
-      box.append(countLine);
+      // A page that only says thanks has no fill behind it: the lists are then empty and the line about them is left out.
+      summary = { ...summary, filled: summary.filled || [], left: summary.left || [], warnings: summary.warnings || [] };
+      if (summary.company) box.append(el("div", `${summary.company} · ${summary.title}`, "color:#6d6c66;margin-bottom:6px"));
+      if (summary.company || summary.filled.length || summary.left.length) {
+        countLine = el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0");
+        box.append(countLine);
+      }
       const rules = summary.filled.filter((item) => item.origin === "regla");
       if (rules.length) {
         const own = el("details", "", "margin:4px 0");
@@ -868,11 +897,13 @@
         if (summary.agent.error) box.append(el("p", summary.agent.error, "color:#a33a2a;margin:4px 0"));
       }
       for (const warning of summary.warnings) box.append(el("p", `⚠ ${warning}`, "color:#a35f00;margin:4px 0"));
+      if (summary.notice) box.append(el("p", summary.notice, "font-weight:600;margin:6px 0"));
       leftList = el("ul", "", "padding-left:16px;margin:6px 0");
       fillLeft(summary);
       box.append(leftList);
     }
-    const note = el("p", "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. Hunter no envió la solicitud.",
+    const note = el("p", summary.after || (summary.sending ? "Hunter está enviando esta vacante con el permiso que le diste."
+      : "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. Hunter no envió la solicitud."),
       "font-weight:600;color:#1f5f8b;margin:8px 0 0");
     // Only the form window passes `check`: a reading on the person's own press, never on a timer, that presses nothing.
     if (typeof summary.check === "function") {
@@ -892,7 +923,7 @@
       });
       box.append(again, out);
     }
-    box.append(note);
+    if (!summary.notice && !summary.error) box.append(note); // the normal fill instructions must not read like a retry
     root.append(box);
     document.documentElement.append(host);
   }
@@ -945,7 +976,7 @@
   const win = typeof globalThis.MiBusquedaWindow === "function" ? globalThis.MiBusquedaWindow({
     get controls() { return controls; }, get labels() { return labels; }, get application() { return application; }, get entries() { return entries; }, get guards() { return guards; },
     get applicationForm() { return applicationForm; }, get applicationPage() { return applicationPage; }, get vacancy() { return vacancy; },
-    EDITABLE, IGNORE, PAGE_ERRORS, SKIP, YES_NO, agentSafe, alone, answered, clean, common, nearby, norm, optionLabel, ownLabelText, quietText, seen, usable, visible }) : { expose: {} };
+    get decided() { return decided; }, typedIn, digests, labelOf, EDITABLE, IGNORE, PAGE_ERRORS, SKIP, YES_NO, agentSafe, alone, answered, clean, common, nearby, norm, optionLabel, ownLabelText, quietText, seen, usable, visible }) : { expose: {} };
 
   globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, describe, apply, mark, panel, panelOpen, hasForm, press, watchSteps, update, targetOf: (id) => controls.get(id) });
 })();

@@ -32,6 +32,7 @@ window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
       vacancy: {destinations: [action]}, fields: [{id: "f0", label: "", action: "file", which: "resume"}, ...(window.leaveCity ? [{id: MiBusquedaForm.describe().find((f) => f.name === "q_city").id, label: "Where are you currently based?", action: "leave", note: "tuya"}] : [])],
       file: {name: "CV.pdf", data: "%s"}});
   }
+  if (message.type === "enviar") return Promise.resolve({ok: false, quiet: true});  // no permit for this role: sending is never in play
   if (message.type === "attach") return Promise.resolve({handed: false});  // the window hands no file: form.js makes it
   if (message.stop) return Promise.resolve({stopped: true});  // the server's stop is answered at once, apart from the pending turn
   return new Promise((resolve) => { window.release = () => resolve(window.agentReply); });

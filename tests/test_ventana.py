@@ -240,6 +240,7 @@ def test_a_chosen_folder_with_a_link_in_its_data_is_refused_but_code_and_links_e
         os.symlink("/etc/hosts", limpia / "data" / name)
     (limpia / "data" / "prellenado").mkdir()
     for rel in datos_zip.MACHINE_FILES:
+        (limpia / rel).parent.mkdir(parents=True, exist_ok=True)
         os.symlink("/etc/hosts", limpia / rel)
     got, _ = run_harness(harness, "carpeta-con-enlace", site.servidor(STAYS_ALIVE), site.tmp)
     assert got["enlaceEnElegida"] == "data/enlace" and got["enlaceEnLimpia"] == ""

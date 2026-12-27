@@ -46,6 +46,10 @@ def freeze_html(row, csrf):
     """After «Sí, hoy»: offer to keep the exact PDF prefill uploaded as the sent copy."""
     if row.get("status") not in SENT:
         return ""
+    return _freeze_offer(row, csrf)
+
+
+def _freeze_offer(row, csrf):
     try:
         uploads = [r["file"] for r in prefill.receipts(row) if r.get("file")]
         sent = {r["sha256"] for r in documents.receipts(row)}
@@ -445,11 +449,12 @@ class Views:
                     raise
         return self.fill_plan(path, row, system, url, body, version)
 
-    def fill_plan(self, path, row, system, url, body, version="", keep=None, standing=False):
+    def fill_plan(self, path, row, system, url, body, version="", keep=None, read=None, standing=False):
         """What the extension and the form window both get for one page of one role: the values the plan allows
         and the files to upload, with the receipt written. `version` is the extension's own; the window passes None.
         `keep`, when given, receives what the form agent needs to continue from this plan and never leaves the server:
         the descriptors, the decisions and Mis datos.
+        `read`, when given, receives the exact inputs this plan was made from, so a send is bound to them and not to a second reading.
         `standing` is the form window's alone: the person's saved answers by type (respuestas_fijas) fill what the plan left."""
         result = self.score(row)
         saved = applications.packet(row)
@@ -478,6 +483,9 @@ class Views:
                 note_file = prefill.note_pdf(note, data)
             except (ValueError, OSError) as exc:
                 note_reason = f"No pude imprimir la nota aprobada como PDF, así que no la subí: {exc}"
+        raw_pdf = pdf.read_bytes() if pdf and read is not None else None
+        if read is not None:
+            read.update(pdf=raw_pdf or b"", note=note, data=data)
         decisions = prefill.plan(fields, data, row["key"], system, note=note, note_reason=note_reason,
                                  pdf=bool(pdf), pdf_reason=pdf_reason, note_pdf=bool(note_file))
         if system == prefill.ANY_SYSTEM:
@@ -497,7 +505,7 @@ class Views:
             note_upload = {"name": name, "sha256": hashlib.sha256(raw).hexdigest(), "source": "Nota aprobada"}
             out["note_file"] = {**note_upload, "data": base64.b64encode(raw).decode("ascii")}
         if pdf and any(d["action"] == "file" and d.get("which") == "resume" for d in decisions):
-            raw = pdf.read_bytes()
+            raw = raw_pdf if raw_pdf is not None else pdf.read_bytes()
             upload = {"name": prefill.upload_name(data), "sha256": hashlib.sha256(raw).hexdigest(),
                       "source": pdf_reason}
             out["file"] = {**upload, "data": base64.b64encode(raw).decode("ascii")}
@@ -524,7 +532,7 @@ class Views:
             + (' type=email' if k == "email" else ' type=url' if k in prefill.URL_FIELDS else '') + '>'
             for k, label, limit in prefill.FIELDS)
         out = ['<h1>Mis datos</h1><p class=sub>Hunter los pone en tu CV al imprimirlo (donde escribiste [phone], [email]…) y llenan con ellos los formularios la ventana de Hunter («Llenar en Hunter») y la extensión de Chrome: '
-               'Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR y Eightfold de las vacantes que pasaron tu puntaje mínimo. <b>Nunca pulsa Enviar</b>: revisas y '
+               'Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR y Eightfold de las vacantes que pasaron tu puntaje mínimo. <b>Ni la ventana de Hunter ni la extensión de Chrome pulsan Enviar por ahora (la ventana lo hará solo con tu permiso para esa vacante cuando pueda retirarlo hasta el último instante)</b>; si no, revisas y '
                'envías tú. Se guarda solo en esta Mac.</p>',
                f'<form method=post action=/prellenado/datos class=box>{hidden(h)}<h3>Tus datos</h3>'
                f'<div class=two><div>{inputs}</div><div><p class=hint>Nombre completo = nombre legal + apellidos. '

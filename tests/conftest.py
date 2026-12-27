@@ -55,7 +55,8 @@ pytest_plugins = [
 # The pull-request gate's budget for the pytest step, in seconds; AGENTS.md states the same number.
 PR_BUDGET_SECONDS = 300
 # Tests skipped on the Linux CI runner. Shrink-only: a run that skips more fails; lower it when fewer are skipped.
-LINUX_SKIP_BASELINE = 116
+# 116 before the five native send cases of tests/test_formulario_ventana.py, which need macOS and swiftc and run in `pruebas-mac`.
+LINUX_SKIP_BASELINE = 121
 MACOS_SKIP_BASELINE = 1
 _STARTED = time.monotonic()
 

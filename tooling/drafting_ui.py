@@ -139,7 +139,7 @@ class Views:
                        f'<label for=borrador>Nota</label><textarea id=borrador readonly>{e(state["note_text"])}</textarea>')
             if href:
                 out.append(f'<p><button type=button data-copy-open="{e(href)}">Copiar la nota y abrir la página oficial ↗</button></p>'
-                           '<p id=copy-status class=hint role=status>Tú envías la postulación; la app nunca envía por ti.</p>')
+                           '<p id=copy-status class=hint role=status>Tú envías la postulación: el permiso de la ventana de Hunter por ahora solo la deja lista.</p>')
             else:
                 out.append('<p class=hint id=copy-status>Falta una página oficial resuelta: copia la nota y ábrela tú. No se adivina la URL.</p>')
             if row.get('status') in SENT_STAGES:

@@ -7,6 +7,7 @@
 // Prints one JSON object on stdout when the scenario ends (or the app quits itself).
 import AppKit
 import ObjectiveC
+import PDFKit
 import Vision
 import WebKit
 
@@ -959,13 +960,16 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         exit(9)  // the way out did not end the app
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
          "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono",
-         "formulario-cv", "formulario-cv-salir", "formulario-cv-ocupado":
+         "formulario-cv", "formulario-cv-salir", "formulario-cv-ocupado",
+         "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo", "envio-manual":
         // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
         // so the window's address rule lets loopback through and reports the employer address the server knows the role by.
         let entorno = ProcessInfo.processInfo.environment
         let base = URL(string: entorno["HUNTER_FORM_BASE"]!)!
         let pagina = entorno["HUNTER_FORM_PAGE"] ?? "greenhouse.html"
         let logica = URL(string: entorno["HUNTER_FORM_LOGICAL"]!)!
+        let esEnvio = escenario.hasPrefix("envio-")
+        let confirmationPath = logica.appendingPathComponent("confirmacion").path
         _ = await esperar(20) { v.web?.url?.path == "/" && v.servidorDeFormularios != nil }
         registro["credencial"] = v.servidorDeFormularios != nil
         v.almacenDeFormularios = .nonPersistent()
@@ -990,7 +994,8 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
                 f.web.uiDelegate = espia
                 f.window.appearance = NSAppearance(named: .aqua)  // the same light field on every Mac, whatever its own setting
             }
-            f.permitir = { $0.host == "127.0.0.1" || DestinoFormulario.permite($0) }
+            // The sending scenarios reach loopback only: the page's form posts to a receiver of the test, never to a real site.
+            f.permitir = { $0.host == "127.0.0.1" || (!esEnvio && DestinoFormulario.permite($0)) }
             // The person's answer to «¿Llenar tus datos en …?», and every host it was asked about.
             f.confirmarSitio = { sitio, _ in
                 registro["preguntoPor"] = (registro["preguntoPor"] as? [String] ?? []) + [sitio]
@@ -1000,13 +1005,19 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             f.direccionAlServidor = { u in
                 guard u.host == "127.0.0.1" else { return u }
                 if u.path.hasSuffix(pagina) { return logica }
+                // The receiver's answer to a send stands for the employer's own confirmation page.
+                if esEnvio && u.path == confirmationPath { return logica.appendingPathComponent("confirmation") }
                 // formulario-marcos: the page frames a third party's widget and the role's own known-system form.
                 if u.path.hasSuffix("/widget.html") { return URL(string: "https://widget.fictional.example/chat")! }
                 if u.path.hasSuffix("/greenhouse.html"), let i = incrustada { return i }
                 return u
             }
         }
-        v.abrirFormulario(clave: entorno["HUNTER_FORM_KEY"]!)
+        if let path = entorno["HUNTER_FORM_GRANT_PATH"] {
+            v.web.load(URLRequest(url: URL(string: path, relativeTo: v.web.url)!.absoluteURL))
+        } else {
+            v.abrirFormulario(clave: entorno["HUNTER_FORM_KEY"]!)
+        }
         let abierta = await esperar(15) { v.formularios.last != nil }
         registro["abierta"] = abierta
         guard abierta, let f = v.formularios.last else { imprimirYSalir() }
@@ -1037,6 +1048,85 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
                 registro["intentoDeLaPagina"] = await jsF("(() => { try { webkit.messageHandlers.hunter.postMessage({type: 'fill', fields: []}); return 'enviado'; } catch (e) { return 'sin-puente'; } })()")
                 registro["avisoDeLaPagina"] = await jsF("typeof window.webkit")
             }
+        case "envio-manual":
+            let ready = await esperar(15) {
+                await jsF("MiBusquedaForm.inspect().state === 'ready'", mundo: VentanaFormulario.mundo) == "1"
+            }
+            guard ready else { registro["error"] = "Form not ready"; imprimirYSalir() }
+            // The site renames a question after the fill: the measure that reaches Hunter must say it is incomplete.
+            if entorno["HUNTER_FORM_RENAME"] == "1" { _ = await jsF("document.querySelector('input[name=first_name]').name = 'nombre'") }
+            let center = await jsF("(() => {const r = document.querySelector('[type=submit]').getBoundingClientRect(); return [r.x+r.width/2, r.y+r.height/2].join(',')})()")
+            let xy = center.split(separator: ",").compactMap { Double($0) }
+            guard xy.count == 2 else { registro["error"] = "Submit not found"; imprimirYSalir() }
+            // An AppKit click delivered only to this offscreen WebKit view is trusted; a page-world click is not.
+            let point = f.web.convert(NSPoint(x: xy[0], y: f.web.isFlipped ? xy[1] : f.web.bounds.height - xy[1]), to: nil)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: f.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                if type == .leftMouseDown { f.web.mouseDown(with: event) } else { f.web.mouseUp(with: event) }
+            }
+            func readPanel(_ stage: String, _ words: String) async {
+                _ = await esperar(10, cada: 300_000_000) {
+                    guard let pdf = try? await f.web.pdf(), let text = PDFDocument(data: pdf)?.string else { return false }
+                    let shown = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                    registro[stage] = shown
+                    return shown.contains(words)
+                }
+            }
+            await readPanel("afterClick", "Resultado desconocido")
+            registro["manualSubmit"] = await jsF("sessionStorage.observed")
+            v.abrirFormulario(clave: f.clave)
+            await readPanel("afterResume", "Ya pulsaste Enviar")
+            let before = f.carga
+            f.web.reload()
+            registro["newLoad"] = await esperar { f.carga != before && !f.web.isLoading }
+            await readPanel("afterReload", "Ya pulsaste Enviar")
+        case "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo":
+            // Whether Hunter presses the one final button is decided by the server from the person's permit: with a live
+            // one the bridge asks, the press script comes back and runs here; with none the server stays silent. The page
+            // counts its submits and every click that reaches it; its form posts to the test's loopback receiver, which counts
+            // what arrives. The employer fixture keeps its click counters across navigation in session storage.
+            let senal = entorno["HUNTER_FORM_SENAL"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+            func llegoAlReceptor() async -> Bool { f.web.url?.path == confirmationPath }
+            registro["lleno"] = await esperar(15) { await panel() }
+            if escenario == "envio-reanuda" {
+                // The window is open without a permit. The test's side gives the real permit once the window has been quiet
+                // for a while (it counts what the bridge asked meanwhile); the person's next press of «Llenar en Hunter»
+                // brings this window forward, and that alone makes the bridge ask again.
+                try? Data().write(to: senal!.appendingPathComponent("lleno"))
+                registro["permisoDado"] = await esperar(40) { FileManager.default.fileExists(atPath: senal!.appendingPathComponent("permiso").path) }
+                v.abrirFormulario(clave: entorno["HUNTER_FORM_KEY"]!)
+            }
+            if escenario == "envio-permiso" || escenario == "envio-reanuda" {
+                registro["presiono"] = await esperar(40) { await llegoAlReceptor() }
+                try? await Task.sleep(nanoseconds: 6_000_000_000)  // time enough for a second press and for the outcome report
+                func estado() async -> [String] { [f.web.url?.path ?? "", await jsF("document.body.innerText.includes('Thank you for applying')")] }
+                registro["trasEnviar"] = await estado()
+                // Reload and Back on the page the send answered with must not send the application again, and the answer stays.
+                let antes = f.carga
+                f.web.reload()
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                registro["trasRecargar"] = await estado()
+                registro["cargaIgual"] = f.carga == antes
+                f.web.load(URLRequest(url: base.appendingPathComponent("bien.html")))
+                _ = await esperar(10) { f.web.url?.path == "/bien.html" && !f.web.isLoading }
+                registro["observed"] = await jsF("sessionStorage.observed")
+                f.web.goBack()
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                registro["trasVolver"] = await estado()
+                f.web.goForward()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                registro["trasAdelante"] = await estado()
+            } else {
+                try? await Task.sleep(nanoseconds: 8_000_000_000)  // time enough for a bridge that were going to ask and press
+                await mirar("alFinal")
+                // Read what WebKit draws, including the closed shadow panel, not the bridge's last message.
+                if let data = try? await f.web.pdf(), let text = PDFDocument(data: data)?.string {
+                    registro["panelTexto"] = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                }
+            }
+            registro["envioNativo"] = await jsF("typeof HunterEnviar", mundo: VentanaFormulario.mundo)
+            registro["envioEnLaPagina"] = await jsF("typeof HunterEnviar")
         case "formulario-dos-veces":
             registro["lleno"] = await esperar(15) { await panel() }
             registro["flechasAlAbrir"] = [f.botonAtras?.isEnabled ?? true, f.botonAdelante?.isEnabled ?? true]

@@ -6,7 +6,8 @@ or the phone has none. «Llenar en Hunter» (`abrir`) grants a pass, and `llenar
 same stage rules and `prefill.plan` as the extension's /llenar/valores, with `prefill.restrict` on a page outside
 the known systems. Such a page takes the pass only on the site of the role's own posting (`prefill.sites`); any other
 host answers 409 naming it, and the window fills there only after the person says yes to that host in a native dialog
-the page cannot press (`confirm`). The person's standing answers (`respuestas_fijas`) apply only here, never to the extension. Nothing here submits a form or reads one.
+the page cannot press (`confirm`). The person's standing answers (`respuestas_fijas`) apply only here, never to the extension. Nothing here submits a form or reads one;
+the three doors about sending (`enviar`, `medida`, `resultado`) belong to `envio_ui`, which this module only hands the window's checked request.
 
 `agente` is the form agent's turn (`agente_formulario`): once per load, only after that load's own fill and only while its
 pass lasts, for the main frame. The model runs outside the app lock; what comes back are decisions the page applies onto
@@ -18,6 +19,7 @@ import secrets
 import threading
 import time
 import urllib.parse
+from typing import Any
 from pathlib import Path
 
 from tooling import agente_formulario as agent, prefill, uploads
@@ -42,6 +44,7 @@ class Views:
 
     def __init__(self, app, prefill_views):
         self.app, self.prefill = app, prefill_views
+        self.sending: Any = None  # envio_ui.Views, set by app.make_handler: the doors that decide a send
         # (role, load) -> {"kept", "until", "used"}: the one agent turn of a load. The entry stays after its turn, so a later
         # fill of the same load (Workday's next step) cannot open a second billable turn.
         self.waiting, self.lock = {}, threading.Lock()
@@ -85,7 +88,12 @@ class Views:
         except ValueError:
             return self._json(h, 400, error="Petición no válida.")
         handler = {"/llenar/ventana/abrir": self.abrir, "/llenar/ventana/llenar": self.llenar,
-                   "/llenar/ventana/agente": self.agente}.get(path)
+                   "/llenar/ventana/agente": self.agente}
+        if self.sending:
+            handler.update({"/llenar/ventana/enviar": self.sending.enviar, "/llenar/ventana/medida": self.sending.medida,
+                            "/llenar/ventana/clic": self.sending.clic,
+                            "/llenar/ventana/resultado": self.sending.resultado})
+        handler = handler.get(path)
         if handler is None:
             return self._json(h, 404, error="No existe esa dirección.")
         try:
@@ -164,8 +172,11 @@ class Views:
         if not passed:
             raise PermissionError("No hay un pase de Hunter para llenar esta página: pulsa «Llenar en Hunter» en la vacante.")
         kept = {} if body.get("main") is True and agent.ready() else None  # nothing is kept for an agent that cannot act
-        result = self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None, keep=kept,
+        read: dict = {}
+        result = self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None, keep=kept, read=read,
                                        standing=system != prefill.ANY_SYSTEM and body.get("main") is True)
+        if self.sending:
+            self.sending.filled(row, load, read)  # a later send of this load is only of the case this fill was made from
         before = self.waiting.get((row["key"], load))
         if body.get("main") is True and kept and (before is None or not before["used"]):
             if agent.has_work(kept["fields"], kept["decisions"], kept["data"], row["key"], unlisted, capped=False) and agent.ready():

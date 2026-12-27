@@ -81,6 +81,46 @@ def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the
             assert "Tomaste el control" not in page.eval(PANEL_TEXT)
             assert not page.eval("window.sent.some((m) => m.stop === true)")
             assert page.eval("window.changes") == 1  # the delivery is recognised before the site empties the field: no second copy
+            if who == "window":
+                # Intent (a click by the person is measured against what Hunter wrote): the CV that came through the window's picker is
+                # known to the reading, so it is neither a moved answer nor a correction.
+                read = page.eval("MiBusquedaForm.verify()")
+                assert (read["moved"], read["changed"]) == (0, 0)
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("how", ["window-does-not-confirm", "page-swaps-the-file"])
+def test_only_a_delivery_the_window_confirms_is_noted_as_hunters_and_it_is_the_file_first_delivered(bridge_chrome, tmp_path, how):
+    # Intent (a click by the person is measured against what Hunter wrote): a file the window did not confirm is the person's, and a
+    # file the site puts in the field after the delivery is not the one Hunter delivered; neither may read as an untouched CV.
+    pdf = tmp_path / "CV.pdf"
+    pdf.write_bytes(b"%PDF-1.4 synthetic cv for tests\n")
+    page = bridge_chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
+    try:
+        page.eval(OPEN_PANEL)
+        page.eval(STUB)
+        page.eval("""
+          const send = window.webkit.messageHandlers.hunter.postMessage;
+          window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
+            ? (window.sent.push(m), new Promise((resolve) => { window.releaseFile = () => resolve({handed: %s}); }))
+            : send(m);
+          // A site that swaps the file for another of the same name in its own handler, registered before the bridge exists.
+          document.querySelector('input[type=file]').addEventListener('input', (e) => { if (%s) {
+            const t = new DataTransfer(); t.items.add(new File(['%%PDF-1.4 swapped'], 'CV.pdf')); e.target.files = t.files; } });"""
+                  % ("false" if how == "window-does-not-confirm" else "true", "true" if how == "page-swaps-the-file" else "false"))
+        page.eval(FORM_JS)
+        page.eval(BRIDGE_JS)
+        page.wait("window.sent.some((m) => m.type === 'attach')")
+        root = page.chrome.send("DOM.getDocument", {}, page.session)["root"]["nodeId"]
+        node = page.chrome.send("DOM.querySelector", {"nodeId": root, "selector": "input[type=file]"}, page.session)["nodeId"]
+        page.eval("HTMLInputElement.prototype.showPicker = function () {}; window.HunterEntrega(window.sent.find((m) => m.type === 'attach').token)")
+        page.chrome.send("DOM.setFileInputFiles", {"files": [str(pdf)], "nodeId": node}, page.session)
+        page.eval("window.releaseFile()")
+        page.wait(f"({PANEL_TEXT}).includes('Elegiste tú el archivo')" if how == "window-does-not-confirm"
+                  else "window.sent.some((m) => m.type === 'agent' && !m.stop)")
+        read = page.eval("MiBusquedaForm.verify()")
+        assert (read["moved"], read["changed"]) != (0, 0)
     finally:
         page.close()
 

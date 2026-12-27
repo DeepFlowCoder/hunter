@@ -515,17 +515,19 @@ def test_a_page_that_changes_its_address_without_a_new_document_is_no_longer_the
         page.close()
 
 
-def through_the_bridge(chrome, answer, edit=""):
+def through_the_bridge(chrome, answer, edit="", while_pending=""):
     """The window's own bridge, against a stand-in for the Mac program that replies with `answer` (what the real route
     returned for the chosen role). The person presses the «Comprobar ahora» the bridge drew, edits the page (`edit`) and
     presses it again: the two sentences shown, and what the first press read."""
     page, context = opened(chrome, "comprobar-base")
     try:
         page.eval("document.querySelector('form').setAttribute('action', %s)" % json.dumps(FORM_URL))
-        page.eval("""globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => ({
-          ok: true, company: 'X', title: 'Y', warnings: [], file: %s, vacancy: %s,
-          fields: [{id: m.fields.find((f) => f.type === 'file').id, action: 'file', which: 'resume'}]})}}}""" % (
-            json.dumps(CV["resume"]), json.dumps(answer) if answer else "undefined"), context)
+        page.eval("""globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
+          if (m.type === 'enviar') return {ok: false, quiet: true};
+          %s
+          return {ok: true, company: 'X', title: 'Y', warnings: [], file: %s, vacancy: %s,
+            fields: [{id: m.fields.find((f) => f.type === 'file').id, action: 'file', which: 'resume'}]}}}}}""" % (
+            while_pending, json.dumps(CV["resume"]), json.dumps(answer) if answer else "undefined"), context)
         page.eval(BRIDGE_JS, context)
         settle(page, context)
         page.eval(BASE_DONE)
@@ -554,23 +556,10 @@ def test_the_bridge_hands_the_servers_vacancy_to_the_check_and_without_it_nothin
 def test_a_page_that_moves_while_the_answer_is_pending_is_not_the_one_the_plan_was_for(chrome):
     """The address is the one the plan was requested at: a navigation inside the document before the answer returns ends
     the reading, though the page keeps its new address until the person presses."""
-    page, context = opened(chrome, "comprobar-base")
-    try:
-        page.eval("document.querySelector('form').setAttribute('action', %s)" % json.dumps(FORM_URL))
-        answer = prefill.vacancy({"url": FORM_URL, "key": "k"}, FORM_URL)
-        page.eval("""globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
-          history.pushState({}, '', '?step=2');
-          return {ok: true, company: 'X', title: 'Y', warnings: [], file: %s, vacancy: %s,
-            fields: [{id: m.fields.find((f) => f.type === 'file').id, action: 'file', which: 'resume'}]}}}}}""" % (
-            json.dumps(CV["resume"]), json.dumps(answer)), context)
-        page.eval(BRIDGE_JS, context)
-        settle(page, context)
-        page.eval(BASE_DONE)
-        got = shown_sentence(page)
-        assert "Necesito tu ayuda" in got, got
-        assert since(page, context) == []  # the page was not read to say so
-    finally:
-        page.close()
+    answer = prefill.vacancy({"url": FORM_URL, "key": "k"}, FORM_URL)
+    got, _, reads = through_the_bridge(chrome, answer, while_pending="history.pushState({}, '', '?step=2');")
+    assert "Necesito tu ayuda" in got, got
+    assert reads == []  # the page was not read to say so
 
 
 def test_two_forms_that_ask_for_a_file_leave_the_file_unread_when_only_one_took_the_cv(chrome):

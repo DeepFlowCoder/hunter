@@ -539,6 +539,7 @@ window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
     const file = window.fills === 2 ? {file: {name: "CV.pdf", data: "%s"}, fields: labelled("Resume/CV").map((id) => ({id, label: "", action: "file", which: "resume"}))} : {fields: []};
     return Promise.resolve({ok: true, company: "Example Co", title: "Role", agente: true, warnings: [], vacancy: {destinations: [action]}, ...file});
   }
+  if (message.type === "enviar") return Promise.resolve({ok: false, quiet: true});  // no permit for this role
   if (message.type === "attach") return Promise.resolve({handed: false});
   if (message.stop) return Promise.resolve({stopped: true});
   if (message.scope.length === 0) return Promise.resolve({ok: true, helps: [], fields: []});

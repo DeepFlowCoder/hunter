@@ -75,6 +75,7 @@ def test_a_correction_survives_the_next_workday_step_the_person_opens_with_their
         page.eval(OPEN_PANEL, context)
         page.eval(FORM_JS, context)
         page.eval("""globalThis.webkit = {messageHandlers: {hunter: {postMessage: (m) => new Promise((resolve) => {
+          if (m.type !== "fill") return resolve({quiet: true});  // the sending questions are not the fill this test answers
           (window.sent = window.sent || []).push({fields: m.fields, resolve}); })}}};""", context)
         page.eval(BRIDGE_JS, context)
         first = answer_next(page, context, running, role, 0)
@@ -121,6 +122,7 @@ def test_a_salary_menu_the_page_replaces_before_the_next_workday_step_is_not_lis
         page.eval(OPEN_PANEL, context)
         page.eval(FORM_JS, context)
         page.eval("""globalThis.webkit = {messageHandlers: {hunter: {postMessage: (m) => new Promise((resolve) => {
+          if (m.type !== "fill") return resolve({quiet: true});  // the sending questions are not the fill this test answers
           (window.sent = window.sent || []).push({fields: m.fields, resolve}); })}}};""", context)
         page.eval(BRIDGE_JS, context)
         answer_next(page, context, running, role, 0)

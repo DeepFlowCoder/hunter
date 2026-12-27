@@ -7,20 +7,27 @@ with a pass, once per page load; Submit and every field prefill leaves stay the 
 Chrome» hands the page on screen to the default browser. The employer's page is a loopback fixture: the harness maps it
 onto the employer address the server knows the role by, and nothing reaches the internet or the person's WebKit store.
 """
+import hashlib
 import http.server
 import json
+import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
+import time
+from email.parser import BytesParser
+from email.policy import default as email_policy
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from tests.support_formulario_ui import credential
+from tests.support_formulario_ui import PDF, credential
 from tests.support_prefill import FIXTURES, FORM_URL
 from tests.support_ventana import _remove_harness_plist, run_harness, write_vive
-from tooling import app_core, prefill, prefill_ui
+from tooling import app_core, documents, envio_auto, envio_ui, formulario_ui, prefill, prefill_ui
 
 pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc")
 
@@ -52,6 +59,20 @@ WIDGET = "<!doctype html><meta charset=utf-8><title>Chat</title>" + FIELDS.repla
 LATE = ("<!doctype html><meta charset=utf-8><title>Late</title><h1>Senior Program Manager</h1><span id=tick>0</span>"
         "<script>let n = 0; setInterval(() => { document.getElementById('tick').textContent = ++n; }, 100);"
         " setTimeout(() => { document.body.insertAdjacentHTML('beforeend', '" + FIELDS + "'); }, 2500);</script>")
+CONFIRMATION_PATH = urlsplit(FORM_URL).path + "/confirmacion"
+# The browser submits these named controls itself. Keep the page's click counters out of the application body.
+QUIET = """<!doctype html><meta charset=utf-8><title>Senior Program Manager, Operations</title>
+<form method="post" enctype="multipart/form-data" action="@RECEIVER@">
+<label>First Name<input name="first_name" required></label>
+<label>Email<input name="email" type="email" required></label>
+<label>Resume/CV<input name="resume" type="file" required></label>
+<button type="submit">Submit application</button></form>
+<script>
+window.submitted = 0; window.clickLog = []; window.uploads = []; window.clicked = 0;
+addEventListener('click', e => { window.clicked++; window.clickLog.push(e.target.textContent.trim()); }, true);
+addEventListener('change', e => { if (e.target.type === 'file') window.uploads.push(e.target.files.length); });
+addEventListener('submit', () => { sessionStorage.observed = JSON.stringify([++window.submitted, window.clickLog, typeof HunterEnviar]); });
+</script>"""
 # A Greenhouse form whose CV field is the browser's own control, wide enough that WebKit shortens no name, as an employer
 # page may show it (the known Greenhouse page hides it behind its own Attach button).
 CURRICULUM = ("<!doctype html><meta charset=utf-8><title>Apply</title><style>label, button { display: block; margin: 1.2em 0 .4em }</style>"
@@ -64,11 +85,61 @@ CURRICULUM = ("<!doctype html><meta charset=utf-8><title>Apply</title><style>lab
 OCCUPIED = CURRICULUM + ("<script>const t = new DataTransfer();"
                          " t.items.add(new File(['%PDF-1.4 restored by the page'], 'CV_Ana_Ficticia.pdf', {type: 'application/pdf'}));"
                          " const r = document.getElementById('resume'); r.files = t.files; r.dispatchEvent(new Event('change', {bubbles: true}));</script>")
-PAGES = {"/enlaces.html": LINKS, "/curriculum.html": CURRICULUM, "/curriculum-ocupado.html": OCCUPIED, "/marcos.html": frames_page(True), "/marcos-vacia.html": frames_page(False), "/widget.html": WIDGET, "/tarde.html": LATE}
+# A form that posts into another frame keeps the original page available for resume and a real GET reload.
+MANUAL = QUIET.replace('<form method=', '<iframe hidden name="answer"></iframe><form target="answer" method=')
+PAGES = {"/curriculum-ocupado.html": OCCUPIED, "/manual.html": MANUAL, "/silenciosa.html": QUIET, "/enlaces.html": LINKS, "/curriculum.html": CURRICULUM, "/marcos.html": frames_page(True), "/marcos-vacia.html": frames_page(False), "/widget.html": WIDGET, "/tarde.html": LATE}
+
+
+class Receiver:
+    """What the employer's server would receive, kept by the test: every POST with its fields, and any other request."""
+
+    def __init__(self):
+        self.posts, self.others = [], []
 
 
 @pytest.fixture
-def employer(tmp_path):
+def receiver():
+    """A server on loopback only that answers a send with a confirmation page and keeps what reached it. Nothing else of the
+    sending scenarios can leave the Mac: the window under test is told to reach loopback and nothing more."""
+    got = Receiver()
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            message = BytesParser(policy=email_policy).parsebytes(
+                b"Content-Type: " + self.headers["Content-Type"].encode() + b"\r\nMIME-Version: 1.0\r\n\r\n" + raw)
+            fields = []
+            for part in message.iter_parts():
+                name = part.get_param("name", header="content-disposition")
+                fields.append((name, (part.get_filename(), part.get_payload(decode=True)) if part.get_filename() else part.get_content()))
+            receipt = json.loads(got.receipt.read_text()) if got.receipt.is_file() else []
+            got.posts.append({"path": self.path, "fields": fields, "receipt": receipt})
+            body = b"<!doctype html><meta charset=utf-8><title>Gracias</title><p>Thank you for applying</p>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            got.others.append(self.path)
+            self.send_response(404)
+            self.end_headers()
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    got.base = f"http://127.0.0.1:{server.server_address[1]}"
+    assert server.server_address[0] == "127.0.0.1"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield got
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def employer(tmp_path, receiver):
     """The employer's site: the fixture pages, plus the links page, an attachment and a redirect to LinkedIn."""
     class H(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *a, **k):
@@ -79,7 +150,7 @@ def employer(tmp_path):
 
         def do_GET(self):
             if self.path in PAGES:
-                body = PAGES[self.path].encode()
+                body = PAGES[self.path].replace("@RECEIVER@", receiver.base + CONFIRMATION_PATH).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -111,7 +182,7 @@ def employer(tmp_path):
 
 
 def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, page="greenhouse.html", logical=FORM_URL,
-           confirm="si"):
+           confirm="si", receiver=None, grant_path=None, rename=False):
     """Run one scenario of the form window; -> (the harness record, the server's fill calls). `confirm` is the person's
     answer when the window asks whether to fill a page off the role's site."""
     calls = []
@@ -119,14 +190,26 @@ def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, pa
 
     def counted(self, path, row, system, url, body, version="", **kept):
         calls.append((row["key"], system, url))
-        return real(self, path, row, system, url, body, version, **kept)
+        plan = real(self, path, row, system, url, body, version, **kept)
+        # Translate just the recognized vacancy destination at the fixture boundary, never the form at submit time.
+        if receiver and plan.get("vacancy") == {"destinations": [FORM_URL]}:
+            plan["vacancy"] = {"destinations": [receiver.base + CONFIRMATION_PATH]}
+        return plan
     monkeypatch.setattr(prefill_ui.Views, "fill_plan", counted)
+    if receiver:
+        receiver.receipt = documents.role_root(app_core.find_row(role, running.targets)) / ".envio.json"
+    if grant_path:
+        monkeypatch.setenv("HUNTER_FORM_GRANT_PATH", grant_path)
+    if rename:
+        monkeypatch.setenv("HUNTER_FORM_RENAME", "1")
     monkeypatch.setenv("HUNTER_FORM_BASE", employer)
     monkeypatch.setenv("HUNTER_FORM_KEY", role)
     monkeypatch.setenv("HUNTER_FORM_PAGE", page)
     monkeypatch.setenv("HUNTER_FORM_LOGICAL", logical)
     monkeypatch.setenv("HUNTER_FORM_EMBEDDED", FORM_URL)
     monkeypatch.setenv("HUNTER_FORM_CONFIRM", confirm)
+    (tmp_path / "senal").mkdir(exist_ok=True)
+    monkeypatch.setenv("HUNTER_FORM_SENAL", str(tmp_path / "senal"))
     link = f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}&v={credential(running)}"
     servidor = tmp_path / "servidor"
     servidor.write_text(f'#!/bin/sh\n[ "$1" = "--log" ] && {{ echo "{tmp_path / "app.log"}"; exit 0; }}\n'
@@ -279,19 +362,51 @@ def test_closing_the_window_never_drops_text_typed_and_not_saved_in_the_main_win
     assert got["ventanas"] == 0 and got["despues"][0] == got["antes"], got  # the page stayed where it was
 
 
-def test_the_pass_is_spent_by_one_page_load_and_a_reload_fills_nothing(harness, running, role, employer, tmp_path, monkeypatch):
-    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-recarga")
+def test_reload_neither_refills_before_a_click_nor_retries_after_manual_submit(harness, running, role, employer, receiver, tmp_path, monkeypatch):
+    with monkeypatch.context() as local:
+        got, calls = window(harness, running, role, employer, tmp_path, local, "formulario-recarga")
     assert got["alCargarPanel"] and got["cargaNueva"], got
     values, _ = page_state(got, "trasRecargar")
     assert not got["trasRecargarPanel"] and all(v == "" for v in values.values()), got  # the reloaded page is as the employer sent it
     assert len(calls) == 1 and len(prefill.receipts(app_core.find_row(role, running.targets))) == 1
     assert running.app.passes.expires(role) is None
 
+    monkeypatch.setattr(envio_auto, "DIR", tmp_path / "envio")
+    assert not envio_auto.WITHDRAWAL_PROVEN and envio_auto.live(role, time.time()) is None
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-manual", "manual.html", receiver=receiver)
+    assert got.get("newLoad") and calls == [(role, "greenhouse", FORM_URL)], got
+    assert json.loads(got["manualSubmit"]) == [1, ["Submit application"], "undefined"], got
+    for stage, words in (("afterClick", "Resultado desconocido"), ("afterResume", "Ya pulsaste Enviar"), ("afterReload", "Ya pulsaste Enviar")):
+        text = got[stage]
+        assert words in text and "No lo repitas" in text, text
+        assert all(invite not in text for invite in ("No se envió nada", "pulsa Enviar", "lista para tu clic")), text
+    received_fields(got, receiver)  # the one POST reached the employer; Hunter keeps no copy of it
+    assert not receiver.others and not envio_auto.attempts() and envio_auto.live(role, time.time()) is None
+    entry, = envio_auto.registro()
+    assert entry["key"] == role and entry["by"] == "persona"
+    assert "sent" not in entry and "sent_click" not in entry
+    assert entry["unknown"] and not entry["confirmed"] and envio_auto.unlock_progress("greenhouse") == (0, 0)
+    assert entry["changed"] == 0  # a complete measure: no field of the person's was corrected
+    status, _, page = running.browser.get(f"/envio?k={role}")
+    assert status == 200 and "No pude saber si llegó" in page and "/envio/permitir" not in page
+    assert "Lo que el formulario tenía al preparar tu envío" not in page and "First Name: Ana" not in page
+    assert app_core.find_row(role, running.targets)["status"] == "To Apply"
+
+
+def test_a_question_the_site_renamed_reaches_hunter_through_the_window_as_an_unmeasured_click(harness, running, role, employer, receiver, tmp_path, monkeypatch):
+    """Intent: «zero fields the person changed»: a question the page renamed is no correction and no clean sample, also through the window program."""
+    monkeypatch.setattr(envio_auto, "DIR", tmp_path / "envio")
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-manual", "manual.html", receiver=receiver, rename=True)
+    assert got.get("newLoad"), got
+    entry, = envio_auto.registro()
+    assert entry["by"] == "persona" and entry["unknown"] and entry["changed"] is None
+    assert envio_auto.unlock_progress("greenhouse") == (0, 0)
+
 
 def test_the_page_cannot_reach_the_bridge_or_the_fill_scripts(harness, running, role, employer, tmp_path, monkeypatch):
     got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-mundos")
     assert got["mundoDeLaPagina"] == "undefined|undefined|undefined|undefined"  # no handler in the page's world: not even WebKit's `webkit` object
-    assert got["mundoPropio"] == "object|boolean|object"  # the named world has all three
+    assert got["mundoPropio"] == "object|object|object"  # the named world has all three: the fill script, the bridge (an interface) and the native handler
     assert got["intentoDeLaPagina"] == "sin-puente"
     assert len(calls) == 1  # the page's own attempt asked the server for nothing: only the bridge's one fill happened
 
@@ -345,3 +460,151 @@ def test_the_window_rule_is_https_only_and_never_linkedin(tmp_path):
     assert built.returncode == 0, built.stderr
     answers = subprocess.run([str(binary)], capture_output=True, text=True).stdout.split()
     assert answers == [str(allowed).lower() for _, allowed in RULE]
+
+
+def earn_sending(monkeypatch, tmp_path):
+    """A private permit store, and a system that already earned the right to send (20 applications of the person's own)."""
+    monkeypatch.setattr(envio_auto, "DIR", tmp_path / "envio")
+    monkeypatch.setattr(envio_auto, "WITHDRAWAL_PROVEN", True)  # exercise only the isolated press mechanics
+    for i in range(20):
+        key = f"https://example.test/greenhouse/{i}"
+        envio_auto.record_application(key, "greenhouse", "persona", 0, 1000.0 + i, load="form")
+        assert envio_auto.confirm_application(key, "thanks", 1001.0 + i)
+
+
+def grant(running, role):
+    """The person's own click on «Dar permiso» of the role's page, through the real door."""
+    b = running.browser
+    vista = re.search(r'name="vista" value="([0-9a-f]{64})"', b.get(f"/envio?k={role}")[2]).group(1)
+    status, headers, _ = b.post("/envio/permitir", {"csrf": b.csrf(), "k": role, "vista": vista})
+    location = urlsplit(headers["Location"])
+    assert status == 303 and location.path == "/envio" and parse_qs(location.query) == {"k": [role], "abrir": ["1"]}
+    return headers["Location"]
+
+
+def received_fields(got, receiver):
+    assert len(receiver.posts) == 1, json.dumps(got, default=str)
+    post, = receiver.posts
+    assert post["path"] == CONFIRMATION_PATH
+    assert post["fields"] == [("first_name", "Ana"), ("email", "ana@example.com"), ("resume", ("CV_Ana_Ficticia.pdf", PDF))]
+    name, raw = post["fields"][-1][1]
+    return [*post["fields"][:-1], ("resume", f"{name}|{len(raw)}|{hashlib.sha256(raw).hexdigest()}")]
+
+
+def assert_sent_once(got, receiver, role):
+    """One POST reached the receiver, from the press of the one final button alone, with the answers of the form."""
+    travelled = received_fields(got, receiver)
+    receipt, = receiver.posts[0]["receipt"]
+    assert [(field["name"], field["value"]) for field in receipt["sent"]] == travelled
+    assert json.loads(got["observed"]) == [1, ["Submit application"], "undefined"], got
+    assert receiver.others == [], receiver.others  # the page's own confirmation is the only thing the window asked of it
+    attempt, = envio_auto.attempts()
+    assert attempt["key"] == role and attempt["outcome"] == "desconocida", attempt  # the answer page is a later load: nothing ties it to the press
+    assert envio_auto.live(role, time.time()) is None  # single use
+    assert got["presiono"] and got["trasEnviar"] == [CONFIRMATION_PATH, "1"], got
+    # Reload and Back on the answer to a send never send it again, and the answer is still what the window shows.
+    assert got["trasRecargar"] == [CONFIRMATION_PATH, "1"] and got["cargaIgual"], got
+    assert got["trasVolver"] == [CONFIRMATION_PATH, "1"] and got["trasAdelante"][0] == "/bien.html", got  # Back shows the answer, never posts it again
+    assert got["avisos"] == ["Esta página es la respuesta a un envío. Hunter no repite la solicitud."], got
+
+
+def test_with_a_live_permit_the_window_asks_runs_the_script_and_presses_the_one_final_button_once(harness, running, role, employer, receiver, tmp_path, monkeypatch):
+    """Intent (the permit's whole path in the real window): the bridge asks once after the fill, the server answers with the
+    press script for this load, the window runs it in its own world, and exactly one click reaches the page's final button."""
+    earn_sending(monkeypatch, tmp_path)
+    redirect = grant(running, role)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-permiso", "silenciosa.html", receiver=receiver, grant_path=redirect)
+    assert got["lleno"], got
+    assert_sent_once(got, receiver, role)
+
+
+def test_with_no_permit_the_server_stays_silent_and_the_window_clicks_nothing(harness, running, role, employer, receiver, tmp_path, monkeypatch):
+    earn_sending(monkeypatch, tmp_path)
+    with monkeypatch.context() as local:
+        got, _ = window(harness, running, role, employer, tmp_path, local, "envio-sin-permiso", "silenciosa.html", receiver=receiver)
+    assert got["lleno"], got
+    values, (submitted, clicked, click_log, _) = page_state(got, "alFinal")
+    assert values["first_name"] == "Ana" and (submitted, clicked) == ("0", "0") and json.loads(click_log) == [], got
+    assert got["envioNativo"] == "undefined" and got["envioEnLaPagina"] == "undefined", got  # no script ever came back
+    assert envio_auto.attempts() == [] and receiver.posts == [] and receiver.others == []
+
+    # Now grant the permit but lose the response after the server has armed the attempt.
+    respond = formulario_ui.Views._json
+
+    def disconnect(self, h, status, **data):
+        if h.path == "/llenar/ventana/clic" and data.get("ok"):
+            h.close_connection = True
+            h.connection.shutdown(socket.SHUT_RDWR)
+            return
+        return respond(self, h, status, **data)
+
+    monkeypatch.setattr(formulario_ui.Views, "_json", disconnect)
+    redirect = grant(running, role)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-rechazo", "silenciosa.html", receiver=receiver, grant_path=redirect)
+    assert_unknown(got["panelTexto"])
+    attempt, = envio_auto.attempts()
+    assert attempt["armed"] and attempt["outcome"] == "desconocida" and not receiver.posts and not receiver.others
+
+
+def test_a_permit_given_while_the_window_is_open_is_found_when_the_window_comes_forward_without_any_timer(harness, running, role, employer, receiver, tmp_path, monkeypatch):
+    earn_sending(monkeypatch, tmp_path)
+    asked = []
+    real = envio_ui.Views.enviar
+
+    def counted(self, body):
+        asked.append(body.get("reading") is not None)
+        return real(self, body)
+    monkeypatch.setattr(envio_ui.Views, "enviar", counted)
+    quiet_asks = []
+
+    def give_it_after_a_quiet_while():
+        marker = tmp_path / "senal" / "lleno"
+        for _ in range(600):
+            if marker.exists():
+                break
+            time.sleep(0.1)
+        time.sleep(12)  # long enough for any timer of the bridge to have asked again
+        quiet_asks.extend(asked)
+        grant(running, role)
+        (tmp_path / "senal" / "permiso").write_bytes(b"")
+    giver = threading.Thread(target=give_it_after_a_quiet_while, daemon=True)
+    giver.start()
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-reanuda", "silenciosa.html", receiver=receiver)
+    giver.join(timeout=30)
+    assert quiet_asks == [False, False], quiet_asks  # the early ask that leaves with the fill, then the one after it; no permit, so silence and no timer asks again
+    assert got["lleno"] and got["permisoDado"], got
+    assert_sent_once(got, receiver, role)
+
+
+def assert_unknown(text):
+    assert "No pude saber si el envío llegó. No lo repitas" in text, text
+    assert all(line not in text for line in ("Hunter no envió", "No se envió nada", "Queda lista para tu clic", "pulsa Enviar")), text
+
+
+def test_a_refused_send_says_why_in_the_window_and_clicks_nothing(harness, running, role, employer, receiver, tmp_path, monkeypatch):
+    def panel(redirect=None):
+        with monkeypatch.context() as local:
+            got, _ = window(harness, running, role, employer, tmp_path, local, "envio-rechazo", "silenciosa.html", receiver=receiver, grant_path=redirect)
+        assert not receiver.posts and not receiver.others
+        return got["panelTexto"]
+
+    monkeypatch.setattr(envio_auto, "DIR", tmp_path / "envio")
+    redirect = grant(running, role)  # the shipped switch stays off: the window follows the real grant and still presses nothing
+    assert envio_auto.VERDICTS["retirada"] in panel(redirect)
+    assert envio_auto.live(role, time.time()) and not envio_auto.attempts()
+    monkeypatch.setattr(envio_auto, "WITHDRAWAL_PROVEN", True)
+    assert envio_auto.VERDICTS["sin_ganar"].format(mine=0, need=envio_auto.UNLOCK_SYSTEM) in panel()
+    earn_sending(monkeypatch, tmp_path)
+
+    def cannot_write(*args):
+        raise OSError("No space left")
+
+    with monkeypatch.context() as local:
+        local.setattr(envio_auto, "write_receipt", cannot_write)
+        text = panel()
+        assert "Hunter no envió: No pude guardar el recibo del envío." in text and text.count("Queda lista para tu clic.") == 1, text
+    grant(running, role)
+    script = tmp_path / "invalid.js"
+    script.write_text("throw new Error('test');")
+    monkeypatch.setattr(envio_ui, "ENVIAR_JS", script)
+    assert_unknown(panel())

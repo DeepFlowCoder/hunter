@@ -3,6 +3,26 @@
 The page cannot tell a window from a browser on the server: the window adds `html.ventana` at document start and is the
 only one with the `llenar` message handler, so everything here switches on those two on the client.
 """
+import time
+
+from tooling import envio_auto, state_file
+
+
+def permit_line(key):
+    """The role's permit as the vacancy shows it: what the link to /envio leads to says whether Hunter may send."""
+    try:
+        if envio_auto.attempt_of(key):
+            return "Hunter ya intentó enviarla: ver cómo quedó"
+        if envio_auto.applied(key):  # your own click, confirmed or left uncertain: no new permit, a stored one can still be taken back
+            return "Resultado de tu clic: ver cómo quedó" + (" o quitar el permiso guardado" if envio_auto.live(key, time.time()) else "")
+        if envio_auto.live(key, time.time()):
+            return "Permiso guardado (enviar todavía te toca a ti): ver o quitarlo" if not envio_auto.WITHDRAWAL_PROVEN \
+                else "Permiso para enviar: ver si sigue vigente o quitarlo"
+    except state_file.Unreadable:  # the vacancy stays; the screen of the permit says why Hunter will not send
+        return "Permiso para enviar: no pude leer tus registros"
+    return "Permiso para que Hunter la envíe" if envio_auto.WITHDRAWAL_PROVEN else "Dar permiso (Hunter la deja lista; enviar te toca a ti)"
+
+
 CSS = """
 /* Inside the window, which fills forms itself: the Chrome-extension text goes, and the «sent» card leads with continuing. */
 [data-solo-ventana]{display:none}html.ventana [data-solo-ventana]{display:revert}html.ventana [data-solo-navegador]{display:none}
