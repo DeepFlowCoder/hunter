@@ -73,7 +73,7 @@ class Views:
             + '</div><div class=box><h3>Preguntas demográficas</h3><p class=hint>Se llena la opción del formulario que sea igual a tu respuesta; '
             '«Prefiero no decir» elige la opción de rechazo que ofrezca la página. Si no hay una opción igual, queda para ti.</p>'
             + "".join(demo)
-            + '</div><div class=box><h3>Sueldo esperado</h3><p class=hint>Solo para una vacante: nunca se reutiliza en otra.</p>' + salary
+            + '</div><div class=box><h3>Sueldo esperado</h3><p class=hint>Solo para una vacante: nunca se reutiliza en otra.</p>'
             + '<div class=row>' + self._select("salary_scope", "", options)
             + f'<input name=salary maxlength={fijas.MAX_TEXT} placeholder="Sueldo esperado" aria-label="Sueldo esperado"></div>'
             '<div class=row><button class=p>Guardar mis respuestas</button></div></div></form>'

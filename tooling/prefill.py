@@ -173,12 +173,14 @@ def load_data(path=None):
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except FileNotFoundError:
         data = {}
+    except yaml.YAMLError:
+        data = None
     if not isinstance(data, dict):
         raise ValueError("data/postular.yaml no es válido; corrígelo o bórralo y guárdalo desde la app.")
     out: dict[str, Any] = {key: str(data.get(key) or "").strip() for key, _, _ in FIELDS}
     out["answers"] = [x for x in data.get("answers") or [] if isinstance(x, dict) and x.get("question")]
-    if isinstance(data.get("standing"), dict) and data["standing"]:
-        out["standing"] = data["standing"]  # tooling/respuestas_fijas.py owns its shape
+    if data.get("standing"):
+        out["standing"] = data["standing"]  # tooling/respuestas_fijas.py owns its shape and refuses a damaged one
     return out
 
 
@@ -210,7 +212,8 @@ def save_data(form, path=None):
 
 
 def answer_id(answer):
-    return hashlib.sha256(f"{_clean(answer['question'])}|{answer.get('scope', 'all')}".encode()).hexdigest()[:12]
+    origin = f"|{answer['origin']}" if answer.get("origin") else ""  # a rule and an ordinary answer to one question coexist
+    return hashlib.sha256(f"{_clean(answer['question'])}|{answer.get('scope', 'all')}{origin}".encode()).hexdigest()[:12]
 
 
 def save_answer(question, answer, scope, kind, path=None, origin=None):
@@ -769,7 +772,9 @@ def descriptors(raw):
         out.append({"id": item["id"], "kind": kind if kind in KINDS else "other", "type": _text(item.get("type"), 20).lower(),
                     "name": _text(item.get("name"), 200), "label": label[:500],
                     "options": [_text(o, 200) for o in options[:100]] if isinstance(options, list) else [],
-                    **({"cut": True} if len(label) > 500 else {})})  # a cut label is never matched or recorded as if whole
+                    **({"required": True} if item.get("required") is True else {}),
+                    **({"cut": True} if len(label) > 500 or (isinstance(options, list) and (
+                        len(options) > 100 or any(len(str(o)) > 200 for o in options))) else {})})  # a cut label or option list is never matched as if whole
     return out
 
 
@@ -820,14 +825,13 @@ def _saved(field, answers):
     return next((x for x in reversed(answers) if _clean(x["question"]) == label and x.get("kind", group) == group), None)
 
 
-def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", pdf=False, pdf_reason="", note_pdf=False,
-         standing=False):
-    """One decision per field: fill (value/option/file) or leave (reason). Pure and deterministic. `standing` (the form
-    window's) also reads the answers saved from Mis respuestas fijas, which it marks «regla»."""
-    answers = [x for x in data.get("answers") or [] if x.get("scope") in {"all", key} and (standing or not x.get("origin"))]
+def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", pdf=False, pdf_reason="", note_pdf=False):
+    """One decision per field: fill (value/option/file) or leave (reason). Pure and deterministic. An answer saved from
+    Mis respuestas fijas (it has an `origin`) is never read here: tooling/respuestas_fijas.py applies it for the window."""
+    answers = [x for x in data.get("answers") or [] if x.get("scope") in {"all", key} and not x.get("origin")]
     out, resume_used = [], False
     for field in fields:
-        kind, decision, by_rule = field["kind"], None, False
+        kind, decision = field["kind"], None
         reason = never(field)
         known = None if reason else _known(field, system)
         if reason:
@@ -853,7 +857,6 @@ def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", 
             reason = None if value else "sin_dato"
         if decision is None and reason is None:
             saved = _saved(field, answers) if kind in {"text", "textarea"} | CHOICE_KINDS else None
-            by_rule = bool(saved and saved.get("origin") == "regla")
             if saved and kind == "menu":
                 decision = {"action": "fill", "value": saved["answer"]}  # the page's own options are checked in the browser
             elif saved and kind in CHOICE_KINDS:
@@ -868,8 +871,6 @@ def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", 
                 reason = "desconocida" if kind in {"text", "textarea", "checkbox"} | CHOICE_KINDS else "control"
         if decision:
             decision.update(id=field["id"], label=field["label"])
-            if by_rule and decision["action"] == "fill":
-                decision.update(origin="regla", category="elegibilidad")
             if kind == "combobox":
                 decision["note"] = "Si aparece una lista, elige tu opción."
             out.append(decision)
@@ -900,10 +901,10 @@ def record(row, url, system, decisions, upload, today, note_upload=None):
     parts = urllib.parse.urlsplit(url)  # tracking or referral query strings stay out of the receipt
     url = urllib.parse.urlunsplit(parts._replace(query=parts.query if "/embed/" in parts.path else "", fragment=""))
     entry = {"date": today, "at": dt.datetime.now().isoformat(timespec="seconds"), "url": url, "system": system,
-             "filled": [d["label"] for d in decisions if d["action"] != "leave"],
+             "filled": [d["label"] for d in decisions if d["action"] not in {"leave", "off"}],
              "left": [[d["label"], d["reason"]] for d in decisions if d["action"] == "leave"],
              "file": upload, "note_file": note_upload}
-    rules = [[d["label"], d["category"]] for d in decisions if d.get("origin") == "regla"]
+    rules = [[d["label"], d["category"]] for d in decisions if d.get("origin") == "regla" and d["action"] != "off"]
     if rules:
         entry["rules"] = rules
     bank.private_write(a._inside(root / ".prellenado.json", root),

@@ -5,6 +5,8 @@ window's /llenar/ventana/llenar applies it, marked «regla» and written to the 
 the extension's /llenar/valores is unchanged; a salary for all roles is refused.
 """
 import json
+from pathlib import Path
+import re
 
 from tooling import app_core, prefill
 from tests.support_formulario_ui import credential, win
@@ -123,7 +125,7 @@ def test_the_extensions_own_door_never_applies_the_saved_answers(running, role, 
     assert {d["action"] for d in answer["fields"]} <= {"fill", "leave", "file"} and not any("origin" in d for d in answer["fields"])
     left = {d["label"]: d["reason"] for d in answer["fields"] if d["action"] == "leave"}
     assert left[TERMS] == "consentimiento" and left["What are your expected salary and compensation?"] == "sueldo"
-    assert SALARY not in left or left[SALARY] == "sueldo"
+    assert left[SALARY] == "sueldo" and SALARY not in {d["label"] for d in answer["fields"] if d["action"] == "fill"}
     assert "rules" not in prefill.receipts(app_core.find_row(role, running.targets))[-1]
 
 
@@ -135,6 +137,53 @@ def test_another_recognised_ad_of_the_same_site_gets_no_standing_answer(running,
                          {"key": role, "load": "l8", "url": "https://job-boards.greenhouse.io/exampleco/jobs/9999999",
                           "main": True, "fields": REGLAS}, cred=credential(running))
     assert status == 200 and not any(d.get("origin") for d in answer["fields"])
+    left = {d["label"]: d["reason"] for d in answer["fields"] if d["action"] == "leave"}
+    assert left[TERMS] == "consentimiento" and left[SALARY] == "sueldo"  # still the person's, with nothing typed for them
+    assert PAY not in json.dumps(answer["fields"])
+
+
+def test_an_application_sub_page_of_the_same_posting_gets_no_standing_answer(running, role):
+    b = running.browser
+    assert save(b, consent_consent_required="yes", salary=PAY, salary_scope=role)[0] == 303
+    assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
+    status, answer = win(running.app, "/llenar/ventana/llenar",
+                         {"key": role, "load": "l7", "url": FORM_URL + "/contact", "main": True, "fields": REGLAS},
+                         cred=credential(running))
+    assert status == 200 and not any(d.get("origin") for d in answer["fields"]) and PAY not in json.dumps(answer["fields"])
+
+
+def test_a_saved_no_is_never_recorded_in_the_receipt_as_done(running, role):
+    b = running.browser
+    assert save(b, consent_marketing="no", consent_certify_truth="yes")[0] == 303
+    assert window_fill(running, role)[0] == 200
+    receipt, = prefill.receipts(app_core.find_row(role, running.targets))
+    news = "Send me the marketing newsletter"
+    assert news not in receipt["filled"] and [news, "marketing"] not in receipt["rules"]
+    assert ["I certify that the information in this application is true and complete", "certify_truth"] in receipt["rules"]
+
+
+def test_the_screen_has_no_form_inside_another_and_the_buttons_belong_to_their_own(running, role):
+    b = running.browser
+    assert save(b, salary=PAY, salary_scope=role)[0] == 303
+    page = b.get(BASE)[2]
+    depth, deepest = 0, 0
+    for tag in re.findall(r"</?form\b", page):
+        depth += -1 if tag.startswith("</") else 1
+        deepest = max(deepest, depth)
+    assert deepest == 1 and page.count("<form") == page.count("</form>")
+    main = page[page.index("<form"):page.index("</form>")]
+    assert "Guardar mis respuestas" in main and "sueldo/borrar" not in main
+
+
+def test_a_damaged_file_is_said_and_never_overwritten_by_any_writer_of_mis_datos(running, role):
+    raw = "standing: [1, 2]\nfirst_name: [unclosed\n"
+    Path(prefill.DATA_PATH).write_text(raw, encoding="utf-8")
+    b = running.browser
+    assert b.get(BASE)[0] == 200 and b.get("/prellenado")[0] == 200
+    for path, form in ((BASE, {"consent_certify_truth": "yes"}), ("/prellenado/datos", ANA),
+                       (BASE + "/elegibilidad", {"pregunta": "Q?", "respuesta": "Yes"}), (BASE + "/sueldo/borrar", {"k": "x"})):
+        assert b.post(path, {"csrf": b.csrf(), **form})[0] == 303
+    assert Path(prefill.DATA_PATH).read_text(encoding="utf-8") == raw
 
 
 def test_a_page_nobody_listed_gets_no_standing_answer(running, role):

@@ -413,7 +413,7 @@ Some questions `prefill.plan` always leaves to you: consents, voluntary demograp
 Mis datos → **Mis respuestas fijas** (`/prellenado/respuestas`, `tooling/respuestas_fijas_ui.py`) you decide once, by type,
 what the form window puts there. Nothing is saved for a type you leave on «Sin decidir», and nothing changes for the
 extension: `/llenar/valores` never applies them (`fill_plan(standing=False)` is its default; only `formulario_ui.llenar`
-passes `standing=True`, and only when the loaded page is positively the chosen role's own form in the window's main frame).
+passes `standing=True` for a known system's main frame; `fill_plan` then applies them only when `prefill.vacancy` says the page is the role's own posting or application page, the same strict check that gives the window its vacancy).
 
 - **What you can save.** Required consents (terms, privacy, data processing) and the truth certification: Sí or No.
   Marketing, SMS/WhatsApp and talent-pool opt-ins: No unless you say otherwise. Each demographic question (gender,
@@ -421,14 +421,17 @@ passes `standing=True`, and only when the loaded page is positively the chosen r
   wording. Expected salary: for **one role** only, deleted with its own Borrar button; a salary for all roles is refused, and a
   hand-edited file cannot widen it. A damaged `standing` block is never overwritten: the screen and the fill say so.
   Eligibility questions (work authorization, sponsorship) go through `prefill.save_answer` for all roles, stored with
-  `origin: regla`: unlike a plain saved answer, only the window uses them, and Mis datos shows them as «tu regla, solo la ventana».
+  `origin: regla` (a separate answer id, so it never replaces a plain answer to the same question). `prefill.plan`, drafting and the
+  LinkedIn copy never read them; the post-pass applies one to the page's same question when exactly one option equals it, and
+  Mis datos shows it as «tu regla, solo la ventana».
 - **How a leave becomes a fill.** `respuestas_fijas.apply` runs after `prefill.plan` and, for a field left with reason
   `consentimiento`, `demografica` or `sueldo` (or `desconocida` for the truth certification), converts it only when the
-  whole label states one saved type (a required consent needs its required mark; negated, combined or legal sentences stay
-  yours) and the saved answer **equals exactly one of the page's own options** after normalising case, accents and spacing
+  whole label states one saved type (a required consent must be nothing but its own consent words and the control must be
+  required: its `required` or `aria-required` attribute, or a trailing `*`; negated, combined, certifying or legal sentences, and a
+  demographic or salary question that asks about anything else, stay yours) and the saved answer **equals exactly one of the page's own options** after normalising case, accents and spacing
   («Prefiero no decir» matches the page's own decline option). A salary is chosen only from a menu or radio group's options
-  that ask for the expected pay (never «current salary», never typed into free text). A label the page cut at 500 characters is
-  never converted. Menus (react-select) list their options only when opened, so they stay yours.
+  that ask for the expected pay (never «current salary», never typed into free text). A label or option list the page cut
+  (500 characters, 100 options of 200) is never converted. Menus (react-select) list their options only when opened, so they stay yours.
 - **Checkboxes.** A lone checkbox gets `action: tick` for a saved Sí and `action: off` for a saved No (kept off; a box already
   ticked is reported as yours to fix).
 - **What never converts.** «¿Usaste IA?» and any label that mentions AI use; a legal text outside the saved types
@@ -436,11 +439,13 @@ passes `standing=True`, and only when the loaded page is positively the chosen r
   accommodations question when you saved a disability answer; and any page outside the known systems.
 - **In the window.** `form.js` ticks through its own `tick()` helper, only when `puente_ventana.js` passes `windowOnly` (the
   extension never does): the same owner and label `describe()` read, connected, enabled, no link or refused word. It never
-  unticks a box and never ticks again one a person unticked. A field filled from your rule is outlined dashed in the ordinary
+  unticks a box and never ticks again one a person unticked (remembered by question, so a replaced node changes nothing). A
+  box in a disabled fieldset counts as unusable. A rule writes only into a question still on the same page with the same
+  label it was planned for. A field filled from your rule is outlined dashed in the ordinary
   green; the panel adds a «Con tu regla (n)» list with their labels. Hunter still never presses Enviar.
 - **The receipt.** `.prellenado.json` keeps, as always, labels and never values, and adds `rules`: each filled question or
   consent text exactly as the page asked it, with its type (`consent_required`, `certify_truth`, `sms`, `marketing`,
-  `talent_pool`, `demografica`, `sueldo`, `elegibilidad`). The answer itself, the salary included, is not in the receipt.
+  `talent_pool`, `demografica`, `sueldo`, `elegibilidad`). The answer itself, the salary included, is not in the receipt, and a «keep it off» is never recorded: the page may have ticked the box, which only the window sees.
 - **Where it lives.** A `standing` block of `data/postular.yaml` (so Tus datos exports it with the rest of Mis datos).
 
 Tests: `tests/test_respuestas_fijas.py` (each category on the Greenhouse and Lever fixtures and `greenhouse-reglas`: an unknown

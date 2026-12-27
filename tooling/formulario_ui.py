@@ -158,15 +158,4 @@ class Views:
         if not passed:
             raise PermissionError("No hay un pase de Hunter para llenar esta página: pulsa «Llenar en Hunter» en la vacante.")
         return self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None,
-                                      standing=self._is_the_roles_form(url, row, system, body.get("main") is True))
-
-    def _is_the_roles_form(self, url, row, system, main):
-        """Whether this load is positively the chosen role's own form, in the window's top frame: only then do the person's
-        standing answers (a salary is saved for one role) reach the page. A known system's form that matches no saved
-        role still fills as the extension would, without them."""
-        if system == prefill.ANY_SYSTEM or not main:
-            return False
-        try:
-            return self.prefill._row(url)["key"] == row["key"]
-        except LookupError:
-            return False
+                                      standing=system != prefill.ANY_SYSTEM and body.get("main") is True)

@@ -24,7 +24,7 @@
   let controls = new Map();
   let labels = new Map();
   let boxes = new Map();  // id -> {owner, label} of each lone checkbox as describe() read it
-  const handled = new WeakSet();  // boxes a standing answer already settled: a later step never undoes the person's correction
+  const handled = new Set();  // questions (by label) a standing answer already settled: a later step never undoes the person's correction, even if the page replaces the node
   let guards = 0;
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
@@ -168,6 +168,7 @@
         continue;
       }
       const entry = { id: `f${out.length}`, kind: kindOf(el, type), type, name, label: labelOf(el), options: [] };
+      if (el.required || el.getAttribute("aria-required") === "true") entry.required = true;
       if (el instanceof HTMLSelectElement) {
         entry.options = [...el.options].filter((o) => o.value !== "" && !o.disabled).map((o) => clean(o.text));
       }
@@ -240,14 +241,19 @@
   }
 
   // The window's standing answers (apply's `windowOnly`; the extension never passes it): a lone checkbox they say to tick, or
-  // to keep off. The checkbox must still sit in the label it had when describe() read it, with the same question text,
-  // and clear press()'s other refusals (connected, enabled, not a link). It ticks only an unticked box, never unticks one.
-  function tick(id, box) {
+  // to keep off. One check serves both: the checkbox must still sit in the label it had when describe() read it, with the
+  // same question text, be connected and effectively enabled (a disabled fieldset counts), and not be a link or refused.
+  function boxIsUsable(id, box) {
     const seen = boxes.get(id);
-    if (!seen || !(box instanceof HTMLInputElement) || box.type !== "checkbox" || !box.isConnected || box.disabled) return false;
+    if (!seen || !(box instanceof HTMLInputElement) || box.type !== "checkbox" || !box.isConnected || box.matches(":disabled")) return false;
     const owner = box.closest("label") || box.parentElement;
-    if (owner !== seen.owner || !owner.contains(box) || labelOf(box) !== seen.label || !clean(seen.label)
-        || box.closest("a[href]") || REFUSED.test(box.getAttribute("aria-label") || "")) return false;
+    return owner === seen.owner && owner.contains(box) && labelOf(box) === seen.label && Boolean(clean(seen.label))
+      && !box.closest("a[href]") && !REFUSED.test(box.getAttribute("aria-label") || "");
+  }
+
+  // Ticks only an unticked box; a box already on is the person's or the page's, and a click would turn it off.
+  function tick(id, box) {
+    if (!boxIsUsable(id, box)) return false;
     if (box.checked) return true;
     for (const type of ["mousedown", "mouseup", "click"]) {
       box.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
@@ -257,7 +263,15 @@
 
   // «Keep it off»: true only while the box is still unticked; a box the page already ticked is a conflict for the person.
   function stayOff(id, box) {
-    return boxes.has(id) && box instanceof HTMLInputElement && box.type === "checkbox" && box.isConnected && !box.checked;
+    return boxIsUsable(id, box) && !box.checked;
+  }
+
+  // A rule's write is only for the question describe() read, still on the page the plan was asked for.
+  function current(d, target, page) {
+    const label = labels.get(d.id);
+    const items = Array.isArray(target) ? target : [target];
+    return page === location.href && label === d.label && items.length > 0 && items.every((el) => el && el.isConnected)
+      && (Array.isArray(target) ? groupLabel(target) : labelOf(target)) === label;
   }
 
   function pressedState(button) {
@@ -430,14 +444,15 @@
       for (const d of decisions) {
         if (stop(d)) break; // the person took the page back, or the control is no longer the one asked about: not one more write
         const target = controls.get(d.id);
-        if (onlyEmpty && (answered(target) || (target && handled.has(target)))) continue;
+        if (onlyEmpty && d.action !== "off" && (answered(target) || handled.has(labels.get(d.id)))) continue;
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
-        const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
+        const stale = d.origin === "regla" && !(windowOnly && current(d, target, page));  // a rule never writes into a question that changed
+        const done = stale ? false : d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
           : d.action === "tick" ? windowOnly && tick(d.id, target)
           : d.action === "off" ? windowOnly && stayOff(d.id, target)
           : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
-        if (done && (d.action === "tick" || d.action === "off")) handled.add(target);
+        if (done && (d.action === "tick" || d.action === "off")) handled.add(labels.get(d.id));
         results.push({ ...d, done });
         if (candidate && done === true && owner) attached.set(target, owner);
       }

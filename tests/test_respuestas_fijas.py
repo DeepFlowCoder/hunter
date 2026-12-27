@@ -82,6 +82,45 @@ def test_a_consent_is_recognised_only_by_its_whole_statement_and_never_when_it_a
     assert one("Certifico que la información de esta solicitud es verdadera y completa", standing=yes)["action"] == "tick"
 
 
+def test_a_required_consent_is_the_whole_statement_and_the_control_says_it_is_required():
+    yes = {"consents": {"consent_required": "yes"}}
+    both = "I agree to the Privacy Policy and certify that I hold a valid licence*"  # one «yes» would swear to the licence too
+    assert one(both, standing=yes)["action"] == "leave"
+    assert one("I accept the Privacy Policy and the Terms of Use (required to continue)", standing=yes)["action"] == "leave"
+    assert one("I have read and accept the Privacy Policy", standing=yes)["action"] == "leave"  # nothing marks it required
+    raw = [{"id": "f0", "kind": "checkbox", "type": "checkbox", "name": "q", "label": "I have read and accept the Privacy Policy",
+            "options": [], "required": True}]
+    form = prefill.descriptors(raw)  # the control's own required attribute, as describe() reads it
+    assert fijas.apply(form, prefill.plan(form, {**ANA, "answers": []}, "k", "greenhouse"), yes, "k")[0]["action"] == "tick"
+
+
+def test_a_question_about_something_else_than_the_persons_own_status_stays_left():
+    options = ["Yes", "No", "Prefer not to say"]
+    assert one("Do you work with veterans?", "select", options, {"demographic": {"veteran": "yes"}})["action"] == "leave"
+    assert one("Veteran Status", "select", options, {"demographic": {"veteran": "yes"}})["value"] == "Yes"
+    menu = ["MXN 90,000 per month"]
+    standing = {"salary": {"k": menu[0]}}
+    assert one("What is your expected salary for a future role?", "select", menu, standing)["action"] == "leave"
+    assert one("What is your expected salary?", "select", menu, standing)["value"] == menu[0]
+
+
+def test_an_option_list_the_page_cut_is_never_matched_as_if_it_were_whole():
+    standing = {"demographic": {"gender": "Woman"}}
+    options = [f"Option {n}" for n in range(100)] + ["Woman"]  # the 101st option is outside what is described
+    assert one("Gender", "select", options, standing)["action"] == "leave"
+    assert one("Gender", "select", ["x" * 201, "Woman"], standing)["action"] == "leave"
+
+
+def test_a_rule_and_an_ordinary_answer_to_the_same_question_live_side_by_side(tmp_path):
+    path = tmp_path / "postular.yaml"
+    question = "Are you legally authorized to work in Mexico?"
+    prefill.save_answer(question, "Yes", "all", "choice", path=path)
+    prefill.save_answer(question, "No", "all", "choice", path=path, origin="regla")
+    saved = prefill.load_data(path)["answers"]
+    assert [(a["answer"], a.get("origin")) for a in saved] == [("Yes", None), ("No", "regla")]
+    assert prefill.answer_id(saved[0]) != prefill.answer_id(saved[1])
+
+
 def test_the_ai_and_legal_veto_covers_a_demographic_label_too():
     standing = {"demographic": {"gender": fijas.PREFER_NOT}}
     options = ["Man", "Woman", "Prefer not to say"]
@@ -108,7 +147,9 @@ def test_disability_never_answers_the_accommodation_question_and_a_second_type_s
 def test_an_option_must_be_the_one_equal_option_never_an_ambiguous_or_empty_one():
     standing = {"demographic": {"gender": "Woman"}}
     assert one("Gender", "select", ["Woman", "woman ", "Man"], standing)["action"] == "leave"  # two options read equal
-    assert one("Gender", "select", ["—", "Man"], {"demographic": {"gender": "—"}})["action"] == "leave"  # empty once normalised
+    assert one("Gender", "select", ["?", "Man"], {"demographic": {"gender": "?"}})["action"] == "leave"  # empty once normalised
+    pay = ["- 10,000 MXN", "10,000 MXN"]  # a leading minus is a different amount, not a space
+    assert one("What is your expected salary range?", "select", pay, {"salary": {"k": "10,000 MXN"}})["value"] == "10,000 MXN"
     assert one("Gender", "select", ["Woman", "Man"], standing)["value"] == "Woman"
 
 
@@ -126,15 +167,23 @@ def test_a_saved_no_never_unticks_a_box_and_a_box_found_ticked_is_a_conflict():
     assert (off["action"], off["origin"]) == ("off", "regla")
 
 
-def test_eligibility_answers_keep_their_origin_and_a_plain_answer_has_none():
+def test_eligibility_answers_apply_only_in_the_post_pass_and_only_for_the_same_question_with_one_equal_option():
     question = "Are you legally authorized to work in Mexico?"
     form = prefill.descriptors([{"id": "f0", "kind": "select", "type": "select", "name": "q", "label": question,
                                  "options": ["Yes", "No"]}])
-    plain = {**ANA, "answers": [{"question": question, "answer": "Yes", "scope": "all", "kind": "choice"}]}
-    saved = {**ANA, "answers": [{**plain["answers"][0], "origin": "regla"}]}
-    assert "origin" not in prefill.plan(form, plain, "k", "greenhouse")[0]
-    assert prefill.plan(form, saved, "k", "greenhouse", standing=True)[0]["origin"] == "regla"
-    assert prefill.plan(form, saved, "k", "greenhouse")[0]["action"] == "leave"  # the extension never reads a rule's answer
+    rule = {"question": question, "answer": "Yes", "scope": "all", "kind": "choice", "origin": "regla"}
+    data = {**ANA, "answers": [rule]}
+    plan = prefill.plan(form, data, "k", "greenhouse")
+    assert plan[0]["action"] == "leave"  # prefill.plan never reads a rule's answer: the extension cannot get it
+    got = fijas.apply(form, plan, {}, "k", [rule])[0]
+    assert (got["action"], got["value"], got["origin"], got["category"]) == ("fill", "Yes", "regla", "elegibilidad")
+    other = prefill.descriptors([{**form[0], "label": "Do you need sponsorship to work in Mexico?"}])
+    assert fijas.apply(other, prefill.plan(other, data, "k", "greenhouse"), {}, "k", [rule])[0]["action"] == "leave"
+    twice = prefill.descriptors([{**form[0], "options": ["Yes", "yes", "No"]}])
+    assert fijas.apply(twice, prefill.plan(twice, data, "k", "greenhouse"), {}, "k", [rule])[0]["action"] == "leave"
+    legal = prefill.descriptors([{**form[0], "label": question + " Includes a background check"}])
+    saved = {**rule, "question": legal[0]["label"]}
+    assert fijas.apply(legal, prefill.plan(legal, {**ANA, "answers": [saved]}, "k", "greenhouse"), {}, "k", [saved])[0]["action"] == "leave"
 
 
 def test_the_ai_question_is_never_filled_not_even_inside_a_consent():

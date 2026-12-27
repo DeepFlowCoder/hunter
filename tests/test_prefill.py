@@ -751,7 +751,7 @@ def test_extension_code_never_submits_opens_linkedin_or_clicks_outside_the_one_h
             assert "MouseEvent" not in text and "dispatchEvent" not in text, name
     form = sources["form.js"]
     helper = form[form.index("  function press("):form.index("  function chooseRadio")]
-    ticker = form[form.index("  function tick("):form.index("  function stayOff(")]  # the window's own box helper
+    ticker = form[form.index("  function boxIsUsable("):form.index("  function stayOff(")]  # the window's own box helper
     assert form.count("new MouseEvent(") == 2 and "new MouseEvent(" in helper and "new MouseEvent(" in ticker
     assert "windowOnly &&" in form  # the extension's apply never reaches tick
     outside = form.replace(helper, "").replace(ticker, "")

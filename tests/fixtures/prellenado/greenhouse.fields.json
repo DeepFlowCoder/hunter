@@ -5,7 +5,8 @@
   "type": "text",
   "name": "first_name",
   "label": "First Name*",
-  "options": []
+  "options": [],
+  "required": true
  },
  {
   "id": "f1",
@@ -13,7 +14,8 @@
   "type": "text",
   "name": "last_name",
   "label": "Last Name*",
-  "options": []
+  "options": [],
+  "required": true
  },
  {
   "id": "f2",
@@ -29,7 +31,8 @@
   "type": "email",
   "name": "email",
   "label": "Email*",
-  "options": []
+  "options": [],
+  "required": true
  },
  {
   "id": "f4",

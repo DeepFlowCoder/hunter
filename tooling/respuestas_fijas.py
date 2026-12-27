@@ -44,7 +44,7 @@ def _N(text):
         if unicodedata.category(char) != "Mn":
             base = unicodedata.name(char, "")
         out.append(char)
-    text = re.sub(r"[\u2010-\u2015-]", " ", unicodedata.normalize("NFC", "".join(out)))
+    text = re.sub(r"(?<=\w)[\u2010-\u2015-](?=\w)", " ", unicodedata.normalize("NFC", "".join(out)))
     return re.sub(r"\s+", " ", text).strip(" .,:;!?\u00bf\u00a1*\"'")
 
 
@@ -58,7 +58,22 @@ LEGAL = _rx(r"arbitrat\w*", r"arbitraje", r"background", r"antecedentes", r"non 
             r"biometric\w*", r"biometri\w*", r"employment agreement", r"at will", r"intellectual property")
 NEGATED = _rx(r"do not", r"don't", r"dont", r"not", r"never", r"no", r"opt out", r"unsubscribe", r"decline",
               r"no quiero", r"no deseo", r"no acepto", r"sin")
-REQUIRED = re.compile(r"\*|\brequired\b|\bobligatori\w*", re.I)
+CERTIFY = _rx(r"certif\w*", r"declar\w*", r"attest\w*", r"affirm\w*", r"warrant\w*", r"represent\w*", r"swear")
+# Every word of a required consent's own statement: anything else in the label is a further obligation the person decides.
+CONSENT_WORDS = _rx(r"i", r"we", r"have", r"read", r"and", r"accept", r"agree", r"acknowledge", r"consent", r"to", r"the", r"of",
+                    r"use", r"my", r"our", r"that", r"understand", r"policy", r"policies", r"notice", r"statement", r"conditions",
+                    r"data", r"processing", r"personal", r"information", r"terms", r"privacy", r"gdpr", r"he", r"leido", r"acepto",
+                    r"la", r"el", r"los", r"las", r"de", r"y", r"politica", r"privacidad", r"terminos", r"condiciones", r"aviso",
+                    r"mis", r"doy", r"consentimiento", r"tratamiento", r"datos", r"del", r"a", r"e", r"reconozco", r"entiendo")
+DEMOGRAPHIC_WORDS = _rx(r"what", r"which", r"how", r"is", r"are", r"am", r"your", r"you", r"do", r"have", r"a", r"an", r"the", r"of",
+                        r"please", r"select", r"choose", r"identify", r"yourself", r"as", r"self", r"identification", r"identity",
+                        r"status", r"voluntary", r"optional", r"protected", r"and", r"or", r"i", r"one", r"best", r"describes?",
+                        r"cual", r"es", r"tu", r"eres", r"tienes", r"una", r"un", r"de", r"la", r"el", r"por", r"favor", r"selecciona",
+                        r"estado", r"identidad", r"voluntario", r"opcional", r"y", r"o")
+SALARY_WORDS = _rx(r"what", r"is", r"are", r"your", r"you", r"the", r"a", r"an", r"and", r"or", r"please", r"select", r"enter",
+                   r"choose", r"range", r"ranges", r"annual", r"yearly", r"monthly", r"per", r"month", r"year", r"gross", r"base",
+                   r"total", r"in", r"mxn", r"usd", r"currency", r"bracket", r"level", r"for", r"this", r"role", r"position",
+                   r"job", r"cual", r"es", r"tu", r"rango", r"mensual", r"anual", r"bruto", r"neto", r"net")
 TRUTH = re.compile(
     r"^(?:(?:i|we) )?(?:hereby )?(?:certify|declare|confirm|attest|affirm)(?: that)?(?: all)?(?: the)? "
     r"(?:information|answers|statements|details)(?: (?:(?:i|you) have )?(?:provided|given|entered|submitted))?"
@@ -171,6 +186,13 @@ def delete_salary(current, role):
     return out
 
 
+def _only(text, *vocab):
+    """Whether every word of the comparison form is covered by the vocabularies: the whole statement, nothing more."""
+    for rx in vocab:
+        text = rx.sub(" ", text)
+    return not re.search(r"\w", text)
+
+
 def consent_kind(label, *, required=True):
     """Which saved type a consent's text belongs to, or None: the person decides a legal text, a negated sentence, one
     naming two types, an unknown one, and a required-consent box the page does not mark required."""
@@ -179,17 +201,23 @@ def consent_kind(label, *, required=True):
         return None
     if TRUTH.match(text):
         return "certify_truth"
+    if CERTIFY.search(text):
+        return None
     kinds = {kind for kind, rx in CONSENT_TYPES if rx.search(text)}
     kind = next(iter(kinds)) if len(kinds) == 1 else None
-    return None if kind == "consent_required" and required and not REQUIRED.search(str(label)) else kind
+    if kind == "consent_required" and not (required and _only(text, CONSENT_WORDS)):
+        return None
+    return kind
 
 
 def demographic_kind(field):
     text = _N(field["label"]) or _N(field["name"])
     if ASKS_ELSE.search(text):
         return None
-    kinds = [kind for kind, rx in DEMOGRAPHIC_TYPES if rx.search(text)]
-    return kinds[0] if len(kinds) == 1 else None
+    kinds = [(kind, rx) for kind, rx in DEMOGRAPHIC_TYPES if rx.search(text)]
+    if len(kinds) != 1 or not _only(re.sub(r"[^\w]+", " ", text), kinds[0][1], DEMOGRAPHIC_WORDS):
+        return None  # «Do you work with veterans?» is about something else than the person's own status
+    return kinds[0][0]
 
 
 def _option(options, wanted):
@@ -208,7 +236,8 @@ def _vetoed(label):
 
 
 def _consent(field, standing, reason):
-    kind = consent_kind(field["label"])
+    marked = bool(field.get("required")) or str(field["label"]).rstrip().endswith("*")
+    kind = consent_kind(field["label"], required=marked)
     if reason == "desconocida" and kind != "certify_truth":
         return None  # only the certification is recognised outside the plan's own consent words
     answer = consent_setting(standing, kind) if kind else None
@@ -236,13 +265,25 @@ def _demographic(field, standing):
 def _salary(field, standing, role_key):
     text = (standing.get("salary") or {}).get(role_key)
     label = _N(field["label"])
-    if not text or not (SALARY_TERMS.search(label) and EXPECTED.search(label)) or PRESENT.search(label):
+    if (not text or not (SALARY_TERMS.search(label) and EXPECTED.search(label)) or PRESENT.search(label)
+            or not _only(re.sub(r"[^\w]+", " ", label), SALARY_TERMS, EXPECTED, SALARY_WORDS)):
         return None
     option = _option(field["options"], {_N(text)}) if field["kind"] in CHOICE else None
     return _converted(field, action="fill", value=option, category="sueldo") if option else None
 
 
-def apply(fields, decisions, standing, role_key):
+def _eligibility(field, answers):
+    """A rule-saved eligibility answer for the very question the page asks, when exactly one option equals it."""
+    if field["kind"] not in CHOICE:
+        return None
+    for saved in reversed(answers):
+        if saved.get("kind") == "choice" and _N(saved.get("question")) == _N(field["label"]):
+            option = _option(field["options"], {_N(saved.get("answer"))})
+            return _converted(field, action="fill", value=option, category="elegibilidad") if option else None
+    return None
+
+
+def apply(fields, decisions, standing, role_key, answers=()):
     """The plan with the left fields the saved answers cover turned into «regla» fills; the rest unchanged. The vetoes
     (AI use, legal texts, a label cut short) come before every conversion."""
     standing = clean(standing)
@@ -257,5 +298,8 @@ def apply(fields, decisions, standing, role_key):
                 found = _demographic(field, standing)
             elif reason == "sueldo":
                 found = _salary(field, standing, role_key)
+
+            if not found and reason in {"elegibilidad", "opcion", "desconocida"}:
+                found = _eligibility(field, answers)
         out.append(found or decision)
     return out

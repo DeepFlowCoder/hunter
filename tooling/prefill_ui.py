@@ -355,7 +355,7 @@ class Views:
         pdf, pdf_reason = prefill.choose_pdf(row, variant)
         note, note_reason = prefill.approved_note(row, result)
         data = prefill.load_data()
-        answers = [x for x in data["answers"] if x.get("scope") in {"all", row["key"]}]
+        answers = [x for x in data["answers"] if x.get("scope") in {"all", row["key"]} and not x.get("origin")]  # Chrome never gets a window-only rule
         if copy == "cv":
             if not pdf:
                 raise ValueError(pdf_reason)
@@ -476,13 +476,16 @@ class Views:
                 note_file = prefill.note_pdf(note, data)
             except (ValueError, OSError) as exc:
                 note_reason = f"No pude imprimir la nota aprobada como PDF, así que no la subí: {exc}"
+        vacancy = None
         decisions = prefill.plan(fields, data, row["key"], system, note=note, note_reason=note_reason,
-                                 pdf=bool(pdf), pdf_reason=pdf_reason, note_pdf=bool(note_file), standing=standing)
+                                 pdf=bool(pdf), pdf_reason=pdf_reason, note_pdf=bool(note_file))
         if system == prefill.ANY_SYSTEM:
             decisions = prefill.restrict(fields, decisions)
-        elif standing:
+        elif standing and (vacancy := prefill.vacancy(row, url)):  # only the role's own application page, by the strict check
             try:
-                decisions = respuestas_fijas.apply(fields, decisions, data.get("standing"), row["key"])
+                decisions = respuestas_fijas.apply(
+                    fields, decisions, data.get("standing"), row["key"],
+                    [x for x in data["answers"] if x.get("origin") and x.get("scope") in {"all", row["key"]}])
             except ValueError as exc:  # a damaged block: the form fills without it and the panel says why
                 warnings.append(str(exc))
         upload = note_upload = None
@@ -501,7 +504,7 @@ class Views:
         prefill.remember(fields, decisions, row, self.today())
         out["fields"] = decisions
         if version is None and system != prefill.ANY_SYSTEM:
-            found = prefill.vacancy(row, url)  # the form window reads only a form that sends to the role's own application address
+            found = vacancy or prefill.vacancy(row, url)  # the form window reads only a form that sends to the role's own application address
             if found:
                 out["vacancy"] = found
         return out
