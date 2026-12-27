@@ -20,6 +20,7 @@ from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
 from tests.support_formulario_ui import credential, win
 from tests.support_app import _key
 from tests.support_prefill import FORM_URL
+from tooling import prefill
 
 pytestmark = needs_chrome
 FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")
@@ -412,6 +413,8 @@ def test_a_correction_survives_the_next_workday_step_the_person_opens_with_their
         assert checked(page, "terms") is True  # the saved yes was written at the first step
         page.eval("document.getElementById('terms').click()")  # the person unticks it, as with any consent they changed their mind on
         assert checked(page, "terms") is False
+        page.eval("""(() => { const old = document.getElementById('terms'); old.replaceWith(old.cloneNode(true)); })()""")  # the page redraws the box
+        page.eval("document.body.insertAdjacentHTML('afterbegin', '<form id=empty></form>')")  # and puts a form ahead of the application's
         page.eval("document.getElementById('save-continue').click()")  # the person's own press: the page shows its next question
         answer = answer_next(page, context, running, role, 1)
         assert any(d["action"] == "tick" and d["label"].startswith("I agree to the Terms") for d in answer["fields"])  # the door asks again
@@ -666,7 +669,8 @@ def test_a_menu_the_page_recreates_with_another_selection_is_no_longer_called_th
           for (const o of fresh.options) o.selected = false; fresh.selectedIndex = 1; old.replaceWith(fresh); })()""")
         assert page.eval("document.getElementById('question_15').value") != "2"
         fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "after-recreate")
-        page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        results = page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        assert not any(r["label"] == "What is your expected salary range?" and r.get("done") for r in results)  # nothing for the panel to list
         assert page.eval("document.getElementById('question_15').value") != "2"
         assert page.eval("document.getElementById('question_15').parentElement.style.outline + document.getElementById('question_15').style.outline") == ""
     finally:
@@ -798,5 +802,21 @@ def test_a_question_the_door_stops_answering_as_the_rule_loses_its_outline_at_th
         page.eval(f"MiBusquedaForm.apply([{json.dumps(left)}], {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert page.eval("document.getElementById('question_15').style.outline") == ""
         assert page.eval("document.getElementById('question_15').value") == "2"
+    finally:
+        page.close()
+
+
+def test_two_different_saved_answers_to_one_question_are_announced_in_the_page_panel_and_the_ordinary_one_stays(chrome, running, role, tmp_path):
+    """Intent (approved plan: the person is told when an ordinary answer and a window rule disagree): the warning reaches the
+    panel the bridge draws, and the menu keeps the ordinary answer without the rule's outline."""
+    b = running.browser
+    prefill.save_answer(SPONSORSHIP.rstrip("*"), "Yes", "all", "choice")
+    action, fields = press_button(chrome, tmp_path, b.get(BASE)[2], "Guardar respuesta", pregunta=SPONSORSHIP.rstrip("*"), respuesta="No")
+    assert b.post(action, fields)[0] == 303
+    page, context = run_bridge(chrome, running, role, fixture="greenhouse", saved={"consent_marketing": "no"})
+    try:
+        assert "dos respuestas distintas" in page.eval("window.panels.at(-1).textContent", context)
+        assert page.eval("document.getElementById('question_3').selectedOptions[0].text") == "Yes"
+        assert "dashed" not in page.eval("document.getElementById('question_3').style.outline")
     finally:
         page.close()
