@@ -1,5 +1,5 @@
 // Hunter's form window: the application page of one role, in the WebKit of the Mac, filled on load with the same
-// form.js the Chrome extension uses. The person reviews it and presses Enviar; nothing here ever submits or clicks.
+// form.js the Chrome extension uses. The person reviews it and presses Enviar, or has given Hunter a permission for that one role (see tratarEnvio); nothing else here submits or clicks.
 // The page runs in WebKit's page world. form.js and puente_ventana.js run in a content world of their own, the only
 // one with a message handler, so the page cannot reach it. Each fill is asked of Hunter's server with the credential the
 // launcher handed this window (Servidor), never from the page, and with the address WebKit reports, never one the page gave.
@@ -172,6 +172,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         // about:blank and about:srcdoc are the frames a page makes before it fills them; any other address must pass the rule, in every frame.
         if ["about:blank", "about:srcdoc"].contains(u.absoluteString) { decisionHandler(.allow); return }
         if !permitir(u) || a.shouldPerformDownload { decisionHandler(.cancel); return }
+        // Reload and Back/Forward on a page that came from a POST would send the application again, with no permission asked.
+        if a.navigationType == .formResubmitted { decisionHandler(.cancel); return }
         if a.targetFrame == nil { w.load(a.request); decisionHandler(.cancel); return }
         decisionHandler(.allow)
     }
@@ -202,6 +204,11 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
 
     /// Only the bridge of this world asks, and only about the frame it runs in. The reply is what Hunter answered.
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        if m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], let tipo = cuerpo["type"] as? String,
+           VentanaFormulario.mensajesDeEnvio.contains(tipo) {
+            tratarEnvio(tipo, cuerpo, m, replyHandler)
+            return
+        }
         guard m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], cuerpo["type"] as? String == "fill",
               let campos = cuerpo["fields"] as? [Any], let marco = m.frameInfo.request.url ?? web.url, permitir(marco)
         else { replyHandler(nil, "Petición no válida."); return }
@@ -218,6 +225,29 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
             guard estado == 409, let sitio = json["confirm"] as? String, let self = self else { responder(estado, json); return }
             guard self.confirmarSitio(sitio, (json["error"] as? String) ?? "") else { replyHandler(["ok": false, "quiet": true], nil); return }
             self.servidor.pedir("/llenar/ventana/llenar", pedido.merging(["confirm": sitio]) { _, b in b }, responder)
+        }
+    }
+
+    /// The messages about sending (enviar, medida, clic, resultado). Only the main frame asks, and Hunter's server decides each one: `enviar` is
+    /// answered with enviar_ventana.js only when the role holds a live permission and every condition holds (a refusal
+    /// carries its reason, no permission is silence), and that text runs here, in the content world, never in the page's.
+    static let mensajesDeEnvio: Set<String> = ["enviar", "medida", "clic", "resultado"]
+    private func tratarEnvio(_ tipo: String, _ cuerpo: [String: Any], _ m: WKScriptMessage, _ replyHandler: @escaping (Any?, String?) -> Void) {
+        guard m.frameInfo.isMainFrame, let marco = web.url, permitir(marco) else { replyHandler(["ok": false, "quiet": true], nil); return }
+        var pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccionAlServidor(marco))]
+        for campo in ["reading", "changed", "confirmed", "attempt", "outcome", "sent"] {
+            if let valor = cuerpo[campo] { pedido[campo] = valor }
+        }
+        servidor.pedir("/llenar/ventana/\(tipo)", pedido) { [weak self] estado, json in
+            guard estado == 200, let self = self else { replyHandler(["ok": false, "quiet": true], nil); return }
+            if let guion = json["script"] as? String {
+                // The answer says whether the script ran: a refused run is shown to the person, never announced as a send.
+                self.web.evaluateJavaScript(guion, in: m.frameInfo, in: VentanaFormulario.mundo) { _, error in
+                    replyHandler(error == nil ? ["ok": true] : ["ok": false, "reason": "No pude enviar: nada salió. Queda lista para tu clic."], nil)
+                }
+            } else {
+                replyHandler(json.merging(["ok": json["ok"] as? Bool ?? false]) { a, _ in a }, nil)
+            }
         }
     }
     private func sinFragmento(_ u: URL) -> String {

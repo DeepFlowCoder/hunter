@@ -1,0 +1,316 @@
+"""«Permitir que Hunter envíe»: the screen where the person gives one permission for one role, and the four doors of
+Hunter's form window that decide a send (`/llenar/ventana/enviar`, `medida`, `resultado`).
+
+The screen shows the role's finished case (the PDF, the note, the answers Hunter places) and is the only place a permit
+is given: one role per press, never from a notification or a phone. The door `enviar` answers with `enviar_ventana.js`
+only when `envio_auto.may_send` allows and the attempt was written first; nothing else in the product returns that text.
+`Views` is built and routed in app.make_handler; `formulario_ui` hands it the window's requests after its own checks.
+"""
+import json
+import time
+import urllib.parse
+from pathlib import Path
+
+from tooling import applications, documents, envio_auto, failures, prefill
+from tooling.bank_ui import hidden
+from tooling.ui_base import _e, fill_here_html
+
+from tooling import rutas
+
+ENVIAR_JS = Path(__file__).resolve().parent / "enviar_ventana.js"
+READING_STATES = {"ready", "filling", "help", "missing", "check", "step"}
+MAX_SENT = 300              # entries of the form's snapshot a send may carry
+
+
+class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", "/envio", self.show),
+            rutas.Route("POST", "/envio/permitir", self.permit, mac_only="Solo desde la Mac."),
+            rutas.Route("POST", "/envio/quitar", self.remove, mac_only="Solo desde la Mac."),
+            rutas.Route("POST", "/envio/tope", self.set_cap, mac_only="Solo desde la Mac."),
+        ]
+
+    def __init__(self, app, prefill_views, decisions, clock=time.time):
+        """`decisions()` -> rows of app_decisions (key, choice, reason, against)."""
+        self.app, self.prefill, self.decisions, self.clock = app, prefill_views, decisions, clock
+
+    # ---- what the person is shown and what a permit is bound to ----
+    def case(self, row):
+        """(hashes, files, answers): the exact case as it would go out now."""
+        result = self.prefill.score(row)
+        saved = applications.packet(row)
+        variant = saved[1]["variant"] if saved else applications.variant(row, result)
+        pdf, why = prefill.choose_pdf(row, variant)
+        note, _ = prefill.approved_note(row, result)
+        data = prefill.load_data()
+        answers = [x for x in data.get("answers") or [] if x.get("scope") in {"all", row["key"]}]
+        personal = {key: data.get(key) or "" for key, _, _ in prefill.FIELDS}
+        return (envio_auto.case_hashes(pdf.read_bytes() if pdf else b"", note, {"answers": answers, "datos": personal}),
+                {"pdf": pdf.name if pdf else "", "size": pdf.stat().st_size if pdf else 0, "why": why, "note": note or "",
+                 "personal": {label: personal[key] for key, label, _ in prefill.FIELDS if personal[key]}}, answers)
+
+    @staticmethod
+    def view_of(hashes):
+        """What the person's press is bound to: the digest of the case they were shown."""
+        return envio_auto._sha(json.dumps(hashes, sort_keys=True))
+
+    def gate_ok(self, row):
+        """The score reaches the apply threshold, or the person recorded their own reason for applying."""
+        if self.prefill.score(row)["recommendation"] == "APPLY":
+            return True
+        mine = [d for d in self.decisions() if d.get("key") == row["key"] and d.get("choice") == "To Apply"]
+        return bool(mine) and bool((mine[-1].get("reason") or "").strip())
+
+    # ---- the screen ----
+    def _system(self, row):
+        """The application system of the role's own page, or "" when it is not one Hunter knows (the screen then only explains)."""
+        url = prefill.apply_url(row) or ""
+        try:
+            return prefill.route(url)[0]
+        except ValueError:
+            return ""
+
+    def state_of(self, row, now=None):
+        """One word for the role's permit, read by the screen and by the vacancy's page: activo, cambio (the case moved
+        since it was given), enviando (the press is armed or running), enviada/rechazada/desconocida (an attempt happened)
+        or ninguno."""
+        now = self.clock() if now is None else now
+        earlier = envio_auto.attempt_of(row["key"])
+        if earlier:
+            return envio_auto.outcome_of(earlier) if earlier["outcome"] else "enviando"
+        if envio_auto.has_receipt(documents.role_root(row)):
+            return "desconocida"
+        permit = envio_auto.live(row["key"], now)
+        if not permit:
+            return "ninguno"
+        return "activo" if permit["case"] == self.case(row)[0] else "cambio"
+
+    def show(self, h):
+        row = self.prefill.find_row(h.q.get("k", ""))
+        if row is None or row.get("status") not in prefill.PREPARING:
+            return h._plain(404, "Esa vacante no está en preparación.")
+        now = self.clock()
+        permit = envio_auto.live(row["key"], now)
+        hashes, files, answers = self.case(row)
+        system = self._system(row)
+        mine, total = envio_auto.unlock_progress(system)
+        state = self.state_of(row, now)
+        earlier = state not in ("ninguno", "activo", "cambio")
+        out = [f"<h1>Permiso para enviar · {_e(row.get('company'))} — {_e(row.get('title'))}</h1>",
+               "<p class=sub>Hunter llena la página de la empresa y, si todo se cumple, pulsa Enviar una sola vez. "
+               "El permiso es de esta vacante, se usa una vez y vence en 24 horas. Lo quitas con un clic hasta el instante de enviar.</p>",
+               "<div class=box><h3>Lo que saldría</h3><ul>"
+               f"<li>CV: {_e(files['pdf'] or 'no hay PDF: no hay nada que enviar')}</li>"
+               + "".join(f"<li>{_e(label)}: {_e(value)}</li>" for label, value in files["personal"].items())
+               + (f"<li>Nota aprobada, como archivo o texto si el formulario la pide:<blockquote>{_e(files['note'])}</blockquote></li>"
+                  if files["note"] else "<li>Nota: ninguna</li>")
+               + "".join(f"<li>{_e(a.get('question'))}: {_e(a.get('answer'))}</li>" for a in answers)
+               + "</ul><p class=hint>Si cambias el PDF, la nota o una respuesta después, el permiso deja de valer.</p></div>"]
+        conditions = ["Sigue en preparación y pasa tu puntaje, o tiene tu razón guardada para postular.",
+                      "Es la página propia de esta vacante, en un sistema que ya ganó el envío y que no prohíbe los envíos automáticos.",
+                      "Todo lo obligatorio tiene respuesta de tus datos; sin captcha, contraseña ni pregunta sobre IA.",
+                      "Solo acepta consentimientos que guardaste; no tocaste la página; hay un solo botón final.",
+                      f"No llegaste al tope diario ({envio_auto.cap()}) y no hubo un intento antes."]
+        out.append("<div class=box><h3>Hunter solo envía si todo esto se cumple</h3><ul>"
+                   + "".join(f"<li>{_e(c)}</li>" for c in conditions)
+                   + "</ul><p class=hint>Si algo falla, no envía nada: deja la página lista para tu clic y te dice por qué en una línea.</p></div>")
+        if system in envio_auto.SYSTEMS:
+            line = ("ya ganó el envío" if envio_auto.unlocked(system)
+                    else f"aún no gana el envío: {mine} de {envio_auto.UNLOCK_SYSTEM} postulaciones tuyas en este sistema "
+                         f"y {total} de {envio_auto.UNLOCK_TOTAL} en total, confirmadas y sin corregir un campo")
+            out.append(f"<p>El sistema ({_e(system)}) {_e(line)}.</p>")
+        else:
+            out.append("<p class=warn>No conozco el sistema de esta página: Hunter la llena si puede, pero no la envía. El clic es tuyo.</p>")
+        if earlier:
+            said = {"enviando": "Hunter está enviándola ahora.", "confirmada": "La página confirmó que llegó.",
+                    "rechazada": "La página la rechazó o marcó algo por corregir.",
+                    "desconocida": "No pude saber si llegó."}[state]
+            out.append(f"<p class=warn>Esta vacante ya tuvo un intento de envío. {_e(said)} Hunter no lo repite: revisa su página tú.</p>")
+        elif permit:
+            until = time.strftime("%H:%M", time.localtime(permit["expires"]))
+            out.append(("<p class=warn>El permiso ya no vale: cambió algo de lo que viste. Dalo de nuevo.</p>" if state == "cambio"
+                        else f"<p class=ok>Permiso activo hasta las {until}. Hunter envía solo cuando la página esté lista y no la toques.</p>")
+                       + f"<form method=post action=/envio/quitar>{hidden(h, k=row['key'])}"
+                       "<button class=t>Quitar el permiso</button></form>")
+        if not earlier:
+            ok = bool(files["pdf"]) and system in envio_auto.SYSTEMS
+            out.append(f"<form method=post action=/envio/permitir>{hidden(h, k=row['key'], vista=self.view_of(hashes))}"
+                       f"<button class=p{'' if ok else ' disabled'}>Permitir que Hunter envíe esta vacante</button></form>")
+        out.append(f"<form method=post action=/envio/tope class=row>{hidden(h, k=row['key'])}"
+                   f"<label>Tope de envíos por día <input type=number name=tope min=1 max={envio_auto.MAX_CAP} "
+                   f"value={envio_auto.cap()}></label><button>Guardar tope</button></form>"
+                   "<p class=hint>Es un techo, no una meta: Hunter envía una vacante solo si tú diste su permiso.</p>")
+        if h.q.get("abrir") == "1" and state == "activo":
+            # The permission opens this one role's page in Hunter's window with no second click (the window alone has this handler).
+            out.append(fill_here_html(row["key"], h.nonce)
+                       + f'<script nonce="{_e(h.nonce)}">(() => {{ const p = window.webkit && window.webkit.messageHandlers && '
+                       f'window.webkit.messageHandlers.llenar; if (p) p.postMessage({{clave: {json.dumps(row["key"])}}}); }})();</script>')
+        h.page("/por-enviar", "Permiso para enviar", "".join(out))
+
+    def _back(self, h, key, kind, text, extra=""):
+        h._flash(kind, text)
+        h._redirect("/envio?k=" + urllib.parse.quote(key, safe="") + extra)
+
+    def permit(self, h, form):
+        row = self.prefill.find_row(form.get("k", ""))
+        if row is None or row.get("status") not in prefill.PREPARING:
+            return h._plain(404, "Esa vacante no está en preparación.")
+        hashes, files, _ = self.case(row)
+        try:
+            if form.get("vista") != self.view_of(hashes):
+                raise ValueError("Lo que saldría cambió desde que abriste esta pantalla: míralo de nuevo.")
+            if not files["pdf"]:
+                raise ValueError("No hay PDF de tu CV para esta vacante: no hay nada que enviar.")
+            if self._system(row) not in envio_auto.SYSTEMS:
+                raise ValueError("No conozco el sistema de esta página: Hunter no la envía, el clic es tuyo.")
+            if envio_auto.has_receipt(documents.role_root(row)):
+                raise ValueError("Esta vacante ya tuvo un envío de Hunter: no lo repite.")
+            envio_auto.grant(row["key"], hashes, self.clock())
+        except (ValueError, OSError) as exc:
+            return self._back(h, row["key"], "err", str(exc))
+        self._back(h, row["key"], "ok", "Permiso dado: Hunter abre la página de esta vacante y envía solo si todo se cumple.", "&abrir=1")
+
+    def remove(self, h, form):
+        key = form.get("k", "")
+        self._back(h, key, "ok", "Permiso quitado." if envio_auto.revoke(key) else "Esta vacante no tenía permiso.")
+
+    def set_cap(self, h, form):
+        try:
+            envio_auto.set_cap(int(form.get("tope", "")))
+        except (ValueError, OSError) as exc:
+            return self._back(h, form.get("k", ""), "err", str(exc))
+        self._back(h, form.get("k", ""), "ok", "Tope diario guardado.")
+
+    # ---- the window's doors (formulario_ui has already checked credential, loopback Host and no Origin) ----
+    def _role(self, body):
+        row = self.prefill.find_row(str(body.get("key") or ""))
+        if row is None:
+            raise LookupError("Esa vacante ya no está en tu lista.")
+        return row
+
+    @staticmethod
+    def _left(fields):
+        """Reasons the form on screen now leaves to the person, from the same classification the fill uses."""
+        return [reason for reason in (prefill.never(f) for f in prefill.descriptors(fields)) if reason]
+
+    @staticmethod
+    def _sent(raw):
+        """The form's snapshot as it will be written down: bounded labels, kinds and values, never anything else."""
+        if not isinstance(raw, list) or not 0 < len(raw) <= MAX_SENT:
+            raise ValueError("Lectura no válida.")
+        out = []
+        for item in raw:
+            if not isinstance(item, dict) or not isinstance(item.get("label"), str) or not isinstance(item.get("value"), str):
+                raise ValueError("Lectura no válida.")
+            out.append({"label": item["label"][:300], "type": str(item.get("type") or "")[:20], "value": item["value"][:3000]})
+        return out
+
+    def _file_ok(self, sent, files):
+        """The attached file is the CV that was shown: same name and size as the PDF of the case."""
+        wanted = f"{files['pdf']}|{files['size']}"
+        return any(x["type"] == "file" and x["value"] == wanted for x in sent)
+
+    def enviar(self, body):
+        """The window asks whether Hunter may press this role's send button now. No permit: silence (PermissionError);
+        a failed condition: its one line; all of them: the attempt and its exact receipt are written, then the script comes back."""
+        row = self._role(body)
+        key, load, url, now = row["key"], str(body.get("load") or ""), str(body.get("url") or ""), self.clock()
+        reading = body.get("reading")
+        if not envio_auto.live(key, now) or not load or not self.app.passes.again(key, load):
+            raise PermissionError("Sin permiso para esta página.")
+        if reading is None:
+            return {"need": "reading"}  # a permit is live: only now does the page get read
+        counts = [reading.get(n) for n in ("drift", "prefilled")] if isinstance(reading, dict) else []
+        if (not isinstance(reading, dict) or reading.get("state") not in READING_STATES or not isinstance(reading.get("touched"), bool)
+                or not isinstance(reading.get("forbids"), bool) or any(not isinstance(n, int) or isinstance(n, bool) for n in counts)):
+            raise ValueError("Lectura no válida.")
+        left, sent = self._left(reading.get("fields")), self._sent(reading.get("sent"))
+        try:
+            system = prefill.route(url)[0]
+        except ValueError:
+            system = prefill.ANY_SYSTEM
+        hashes, files, _ = self.case(row)
+        code, line = envio_auto.may_send(
+            key=key, row=row, system=system, own_page=bool(system in envio_auto.SYSTEMS and prefill.vacancy(row, url)),
+            gate_ok=self.gate_ok(row), case=hashes, left=left, now=now,
+            earlier=envio_auto.has_receipt(documents.role_root(row)),
+            reading={"state": reading["state"], "reason": str(reading.get("reason") or "")[:20], "touched": reading["touched"],
+                     "forbids": reading["forbids"], "drift": reading["drift"], "prefilled": reading["prefilled"]})
+        if code == "ok" and not self._file_ok(sent, files):
+            code, line = "archivo", envio_auto.VERDICTS["archivo"]
+        if code != "ok":
+            return {"ok": False, "reason": line, "code": code}
+        try:
+            attempt = envio_auto.begin_attempt(key, load=load, system=system, url=url, now=now, sent=sent)
+        except (ValueError, OSError) as exc:
+            return {"ok": False, "reason": str(exc)}
+        try:
+            envio_auto.write_receipt(documents.role_root(row), attempt)
+        except (OSError, ValueError, KeyError) as exc:
+            failures.record("envio", exc)
+            envio_auto.finish(attempt["id"], "cancelada", now)  # no receipt, no press: nothing was sent
+            return {"ok": False, "reason": "No pude guardar el recibo del envío: no envié nada. Queda lista para tu clic."}
+        return {"ok": True, "script": ENVIAR_JS.read_text(encoding="utf-8") + f"\nvoid HunterEnviar.press({json.dumps(attempt['id'])});"}
+
+    def clic(self, body):
+        """The press asks for the last word, right before it clicks: the attempt is armed only if nobody cancelled it,
+        it is this load and the form still shows exactly what the receipt says."""
+        row = self._role(body)
+        entry = envio_auto.attempt_of(row["key"])
+        if entry is None or str(body.get("attempt")) != entry["id"]:
+            raise PermissionError("Nada que enviar.")
+        reason = envio_auto.arm(entry["id"], str(body.get("load") or ""), self._sent(body.get("sent")))
+        return {"ok": not reason, "reason": reason}
+
+    def _receipt(self, row):
+        entry = next((a for a in reversed(envio_auto.attempts()) if a["key"] == row["key"]), None)
+        if entry:
+            try:
+                envio_auto.write_receipt(documents.role_root(row), entry)
+            except (OSError, ValueError, KeyError) as exc:
+                failures.record("envio", exc)
+
+    def medida(self, body):
+        """The person pressed the send button themselves: note it with how many of Hunter's fills they corrected. It only
+        counts once a page of a later load says the application arrived (`resultado`)."""
+        row = self._role(body)
+        changed = body.get("changed")
+        if not isinstance(changed, int) or isinstance(changed, bool) or not 0 <= changed <= 500:
+            raise ValueError("Medida no válida.")
+        url = str(body.get("url") or "")
+        try:
+            system = prefill.route(url)[0]
+        except ValueError:
+            return {"ok": True, "recorded": False}
+        if system not in envio_auto.SYSTEMS or not prefill.vacancy(row, url) or row.get("status") not in prefill.PREPARING:
+            return {"ok": True, "recorded": False}
+        envio_auto.record_application(row["key"], system, "persona", changed, self.clock(), body.get("load") or "")
+        return {"ok": True, "recorded": True}
+
+    def resultado(self, body):
+        """How an attempt ended: from the page itself (same load, with its attempt id) or from a page of a later load that
+        says the application arrived. A later load never closes an old attempt, nor on another site."""
+        row = self._role(body)
+        now = self.clock()
+        entry = envio_auto.attempt_of(row["key"])
+        load, confirmed = str(body.get("load") or ""), body.get("confirmed")
+        if body.get("attempt") is not None:
+            if entry is None or entry["outcome"] is not None or body.get("attempt") != entry["id"] or body.get("outcome") not in envio_auto.OUTCOMES:
+                raise ValueError("Resultado no válido.")
+            outcome = body["outcome"]
+        elif isinstance(confirmed, bool) and confirmed and entry and entry["outcome"] is None and entry["armed"] \
+                and load != entry["load"] and now - entry["at"] <= 3600 and self._same_site(entry["url"], str(body.get("url") or "")):
+            outcome = "confirmada"
+        elif isinstance(confirmed, bool) and confirmed and envio_auto.confirm_application(row["key"], load, now):
+            return {"ok": True, "outcome": "medida"}
+        else:
+            raise PermissionError("Nada que resolver.")
+        done = envio_auto.finish(entry["id"], outcome, now)
+        if done:
+            self._receipt(row)
+        return {"ok": True, "outcome": outcome}
+
+    @staticmethod
+    def _same_site(first, second):
+        return bool(first and second and urllib.parse.urlsplit(first).hostname == urllib.parse.urlsplit(second).hostname)

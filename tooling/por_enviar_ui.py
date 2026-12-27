@@ -9,7 +9,7 @@ never reach a request.
 
 A batch (`?elegir=1`) applies to several roles at once through decision.decide, the one gate every door
 uses, and then prepares only those roles. Sending stays the person's: the page opens one company form at a
-time in Hunter's window, never presses its Submit, and moves on only when the person says it was sent.
+time in Hunter's window, presses its Submit only under the person's permit for that role (envio_ui), and moves on only when the person says it was sent.
 """
 import datetime
 import re

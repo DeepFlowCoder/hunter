@@ -19,7 +19,7 @@ labels, CSS, navigation tables and presentation-only wording behind them.
 `agente_tarjeta_ui`, `ajustes_css`, `bank_ui`, `cards_html`, `caso_css`, `caso_ui`,
 `consent_ui`, `copiloto_ui`, `correo_proceso_ui`, `cv_ui`, `datos_ui`, `decidir_ui`,
 `decision_cards_html`, `deck_ui`, `documents_ui`, `drafting_ui`, `en_curso_css`,
-`ensayo_ui`, `fill_window`, `fit_review_ui`, `fit_ui`, `flow_html`, `formulario_ui`,
+`ensayo_ui`, `envio_ui`, `fill_window`, `fit_review_ui`, `fit_ui`, `flow_html`, `formulario_ui`,
 `gmail_guide_ui`, `hidden_css`, `historial_ui`, `home_ui`, `inicio_ui`,
 `intake_assets`, `intake_ui`, `library_css`, `memoria_css`, `memoria_ui`,
 `oferta_ui`, `panels_html`, `perfil_publico_ui`, `phone_guide_ui`, `phone_ui`,

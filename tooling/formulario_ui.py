@@ -6,10 +6,12 @@ or the phone has none. «Llenar en Hunter» (`abrir`) grants a pass, and `llenar
 same stage rules and `prefill.plan` as the extension's /llenar/valores, with `prefill.restrict` on a page outside
 the known systems. Such a page takes the pass only on the site of the role's own posting (`prefill.sites`); any other
 host answers 409 naming it, and the window fills there only after the person says yes to that host in a native dialog
-the page cannot press (`confirm`). Nothing here submits a form or reads one.
+the page cannot press (`confirm`). Nothing here submits a form or reads one; the three doors about sending (`enviar`, `medida`,
+`resultado`) belong to `envio_ui`, which this module only hands the window's checked request.
 """
 import json
 import urllib.parse
+from typing import Any
 from pathlib import Path
 
 from tooling import prefill, uploads
@@ -29,6 +31,7 @@ class Views:
 
     def __init__(self, app, prefill_views):
         self.app, self.prefill = app, prefill_views
+        self.sending: Any = None  # envio_ui.Views, set by app.make_handler: the doors that decide a send
 
     def _json(self, h, status, **data):
         h._send(status, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8")
@@ -52,7 +55,12 @@ class Views:
             return self._json(h, 413, error="El formulario es demasiado grande.")
         except ValueError:
             return self._json(h, 400, error="Petición no válida.")
-        handler = {"/llenar/ventana/abrir": self.abrir, "/llenar/ventana/llenar": self.llenar}.get(path)
+        handler = {"/llenar/ventana/abrir": self.abrir, "/llenar/ventana/llenar": self.llenar}
+        if self.sending:
+            handler.update({"/llenar/ventana/enviar": self.sending.enviar, "/llenar/ventana/medida": self.sending.medida,
+                            "/llenar/ventana/clic": self.sending.clic,
+                            "/llenar/ventana/resultado": self.sending.resultado})
+        handler = handler.get(path)
         if handler is None:
             return self._json(h, 404, error="No existe esa dirección.")
         try:

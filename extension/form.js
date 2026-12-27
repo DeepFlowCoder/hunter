@@ -451,6 +451,7 @@
       if (summary.upload) box.append(el("p", `CV subido: ${summary.upload.name} (${summary.upload.source})`, "margin:4px 0"));
       if (summary.noteUpload) box.append(el("p", `Nota subida como archivo: ${summary.noteUpload.name}`, "margin:4px 0"));
       for (const warning of summary.warnings) box.append(el("p", `⚠ ${warning}`, "color:#a35f00;margin:4px 0"));
+      if (summary.notice) box.append(el("p", summary.notice, "font-weight:600;margin:6px 0"));
       const list = el("ul", "", "padding-left:16px;margin:6px 0");
       for (const item of summary.left) {
         const li = el("li", "", "margin:4px 0;cursor:pointer");
@@ -463,7 +464,8 @@
       }
       box.append(list);
     }
-    const note = el("p", "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. No se envió nada.",
+    const note = el("p", summary.after || (summary.sending ? "Hunter está enviando esta vacante con el permiso que le diste."
+      : "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. No se envió nada."),
       "font-weight:600;color:#1f5f8b;margin:8px 0 0");
     // Only the form window passes `check`: a reading on the person's own press, never on a timer, that presses nothing.
     if (typeof summary.check === "function") {
@@ -519,7 +521,7 @@
       ...[...document.querySelectorAll("input[type=image]")].filter((b) => b.form === form)];
     const roles = [...form.querySelectorAll("[role=button]")].filter((b) => !own.includes(b) && ownedBy(b, form));
     return [...own, ...roles].filter((b) => b.type !== "reset" && usable(b))
-      .map((b) => ({ text: textOf(b), submit: own.includes(b) && (b.type === "submit" || b.type === "image"),
+      .map((b) => ({ el: b, text: textOf(b), submit: own.includes(b) && (b.type === "submit" || b.type === "image"),
         // A submitter can send somewhere else than its form: only a formaction on the vacancy's own route is accepted, and
         // any other form* attribute (method, target, encoding, skipping validation) asks for help.
         elsewhere: own.includes(b) && (["formmethod", "formtarget", "formenctype", "formnovalidate"].some((a) => b.hasAttribute(a))
@@ -571,7 +573,7 @@
   // A reading on request for the person's «Comprobar»: what is required and still empty, what the page flags, and which
   // buttons send or advance. Labels only, never a value or page text; it writes, presses and renumbers nothing (describe()
   // would renumber the ids the panel links to). state: filling | help | missing | check | step | ready.
-  function inspect() {
+  function inspect(wantSend = false) {
     const result = (state, extra = {}) => ({ state, missing: [], flagged: [], reason: "", ...extra });
     if (guards > 0) return result("filling");
     // The application is the form Hunter attached the CV to whose own action is an application address the app
@@ -683,8 +685,45 @@
     if (sends === 0) return result(moves > 0 && !other ? "step" : "help", { ...base, reason: moves > 0 && !other ? "" : "no-send" });
     if (missing.length) return result("missing", base);
     if (flagged.length) return result("check", base);
-    return result("ready");
+    // The element leaves this function only when the reading says ready and only to `finalButton`, whose one caller is
+    // enviar_ventana.js: the panel's own use of inspect() asks for nothing.
+    return result("ready", wantSend ? { send: buttons.find((b) => b.submit && SENDS.test(b.text)).el } : {});
   }
+
+  // The one send button of a form that reads ready, else null. Returning it presses nothing.
+  function finalButton() {
+    const reading = inspect(true);
+    return reading.state === "ready" ? reading.send : null;
+  }
+
+  // What the application form would send, in its own order: the form that owns a file field, every control but hidden
+  // fields, buttons and passwords (those are never read). A file is its name and size. Read-only: it writes nothing.
+  const UNLISTED = new Set(["hidden", "password", "submit", "button", "image", "reset"]);
+  function snapshot() {
+    const file = [...document.querySelectorAll("input[type=file]")].find((f) => f.form);
+    if (!file) return null;
+    const out = [];
+    for (const el of ownerList.call(file.form)) {
+      if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) continue;
+      const type = (el.type || "").toLowerCase();
+      if (UNLISTED.has(type)) continue;
+      let value;
+      if (type === "file") value = [...(el.files || [])].map((f) => `${f.name}|${f.size}`).join(",");
+      else if (type === "checkbox" || type === "radio") value = el.checked ? "sí" : "";
+      else if (el instanceof HTMLSelectElement) value = [...el.selectedOptions].filter((o) => o.value !== "").map((o) => clean(o.text)).join(", ");
+      else value = el.value;
+      out.push({ el, label: labelOf(el) || el.getAttribute("name") || "", type, value });
+    }
+    return out;
+  }
+
+  // The page itself says it does not take automated applications: Hunter fills it and leaves the click to the person.
+  const FORBIDS = /(\b(do not|don['’]t|must not|may not)\s+(use\s+)?(an?\s+)?(automated|bots?|scripts?)\b[^.]{0,80}(appl|submi))|((automated|bot|script)\w*[^.]{0,60}(submissions?|applications?)[^.]{0,60}(prohibited|forbidden|not (allowed|permitted)))|((no se permiten?|prohibid[oa]s?)[^.]{0,40}(envíos?|solicitudes|postulaciones)[^.]{0,30}automatizad)/i;
+  const forbids = () => FORBIDS.test(document.body ? document.body.innerText : "");
+
+  // The one rule for «the page says the application arrived», shared by every script that asks.
+  const RECEIVED = /\b(thank you for applying|application (has been )?(submitted|received)|we(['’]ve| have) received your application|gracias por postular|solicitud (enviada|recibida)|hemos recibido tu (solicitud|postulaci[oó]n))\b/i;
+  const received = () => RECEIVED.test(document.body ? document.body.innerText : "");
 
   // The question's own marks count even when the label shown comes from another source (a legend over a field whose own
   // aria-label carries the asterisk): the displayed text must never hide a required mark.
@@ -708,5 +747,5 @@
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
-  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect });
+  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect: () => inspect(), finalButton, snapshot, forbids, received });
 })();

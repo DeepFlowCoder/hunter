@@ -846,7 +846,7 @@ def test_postular_prepares_a_private_packet_and_opens_only_the_official_page(run
     assert "Descargar CV" in page and "Listo, abrir la vacante" in page
     assert "value=Applied" not in page
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe="") + "&paso=2")[2]
-    assert "Abrir página oficial" in page and "Hunter nunca envía por ti" in page
+    assert "Abrir página oficial" in page and "Hunter solo la envía si le das permiso" in page
     # Window text: the Chrome sentence is browser-only, and the official link yields the filled button to «Llenar en Hunter».
     assert "<p data-solo-navegador>En la página de la empresa, el icono Hunter de Chrome" in page
     assert 'class="btn p" data-secundario-en-ventana' in page

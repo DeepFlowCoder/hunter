@@ -20,8 +20,9 @@ buscador de correos para ventas.
 
 ## Lo que nunca hace
 
-- **Nunca envía nada por ti**: ni postulaciones, ni mensajes, ni seguimientos. Escribe el
-  borrador, abre la página oficial de la empresa y tú presionas Enviar.
+- **Nunca envía sin tu permiso**: ningún mensaje ni seguimiento sale solo, y una postulación
+  solo si, en la ventana de Hunter, diste permiso a esa vacante (una vez, tras ver lo que saldría).
+  Si no, escribe el borrador, abre la página oficial de la empresa y tú presionas Enviar.
 - No inventa logros: todo lo que dice tu CV sale de tu CV maestro.
 - No sube tus datos a ningún servidor. No hay cuentas ni nube de Hunter.
 

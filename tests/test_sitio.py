@@ -132,9 +132,9 @@ def test_english_pages_tell_the_app_screens_are_spanish():
 
 def test_front_pages_have_the_download_and_github_actions_and_the_never_sends_promise():
     words = {
-        "index.html": ("Descarga Hunter", "Ver en GitHub", "Nunca envía por ti", "Sin cuentas, sin nube",
+        "index.html": ("Descarga Hunter", "Ver en GitHub", "Nunca envía sin tu permiso", "Sin cuentas, sin nube",
                        "Tu llave de IA, opcional", "Antes de instalar", "hunter.io", "licencia MIT", "Gratis y de código abierto."),
-        "en/index.html": ("Download Hunter", "View on GitHub", "Never sends for you", "No accounts, no cloud",
+        "en/index.html": ("Download Hunter", "View on GitHub", "Never sends without your permission", "No accounts, no cloud",
                           "Your AI key, optional", "Before you install", "hunter.io", "MIT license", "Free and open source."),
     }
     for name, needles in words.items():

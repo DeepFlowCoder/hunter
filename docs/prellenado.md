@@ -49,6 +49,7 @@ carpeta y del emparejamiento. Estos son los mismos pasos a mano:
    - **Workday** muestra un paso a la vez: Hunter llena el paso que ves. Tú
      pulsas **Save and Continue**; el paso siguiente se llena solo cuando
      aparece (o pulsa **Llenar** otra vez). Hunter nunca pulsa ese botón.
+     (Solo el envío final, y solo con el permiso de una vacante: ver «Permiso para enviar».)
 5. Revisa todo, completa lo amarillo, resuelve el captcha y **pulsa Enviar tú**.
 6. En la app: **¿La enviaste? → Sí, hoy**. Si el prellenado subió un PDF, la
    vacante ofrece **Guardar como copia enviada el PDF que subió el prellenado**.
@@ -117,7 +118,7 @@ solo para esa vacante; nunca se reutilizan entre empresas.
   las etiquetas, nombres, tipos y opciones de los campos. Nunca lo que ya está
   escrito en la página.
 - **De la app a la página**: los valores de arriba y el PDF. Es lo mismo que
-  escribirlos tú. Nada sale hacia la empresa hasta que tú pulsas Enviar.
+  escribirlos tú. Nada sale hacia la empresa hasta que tú pulsas Enviar, o hasta que le das a Hunter permiso para esa vacante (ver «Permiso para enviar»).
 - Ningún modelo de IA participa. La app no lee el Llavero para esto ni abre
   ninguna página de internet.
 
@@ -280,8 +281,8 @@ From a role you are preparing, the role page (step 2, «Abre y llena») and Por 
 inside Hunter's own window (the button is hidden until the window's own message handler answers, so a browser or the phone
 never shows it). It opens the role's application page in a second Hunter window (WebKit, its own title bar with Back,
 Forward and **Abrir en Chrome**, which hands the page on screen to the default browser) and fills it on load with the same
-`extension/form.js` the extension uses. **Submit, captchas and every field prefill leaves stay yours**; Hunter never presses
-Enviar, and no model reads the page.
+`extension/form.js` the extension uses. **Submit, captchas and every field prefill leaves stay yours**; Hunter presses
+Enviar only for a role you gave a permit (see «Permiso para enviar» below), and no model reads the page.
 
 - **Which page opens.** `prefill.apply_url`: Lever `/apply`, Ashby `/application`, Workable `/apply`, Teamtailor
   `/applications/new`, Eightfold `/apply`; Greenhouse, Workday and BambooHR show the form from the posting itself. Any other
@@ -326,8 +327,7 @@ Enviar, and no model reads the page.
   and lists what is missing or to correct, with no mention of Enviar. With a password, a visible captcha or challenge
   (reCAPTCHA, Turnstile, a frame titled «captcha») or more than one sending button it asks for your help and never says
   «lista». If the reading itself fails, the old answer is replaced by «No pude comprobar esta página». While the fill
-  still blocks submit events (1.5 s after its last write) it says Hunter is still filling. No receipt, measure or history of
-  what you sent is kept; the advance buttons and the final click are not observed.
+  still blocks submit events (1.5 s after its last write) it says Hunter is still filling. The check itself keeps no receipt; the per-role permit below is what measures your own clicks.
 - **Closing.** Closing the window shows the role's «¿La enviaste?» step in the main window; it changes no stage.
 - **Credentials.** The window's own credential is minted by the server with each entry link and written beside it
   (`entrada-ventana`); `app.sh` adds it to the link as `&v=` only when the Hunter window launched it (`BUSQUEDA_VENTANA`), so a
@@ -400,3 +400,34 @@ Pruebas:
   como permiso de host). Se omite si no hay Chrome.
   The `*.fields.json` descriptors are the recorded output of `describe()` on those
   pages: when a page changes, regenerate them from `describe()`.
+
+## Permiso para enviar (per role, Mac only)
+
+`/envio?k=<role>` (`tooling/envio_ui.py`, linked from «Llenar en Hunter»; the vacancy shows whether the permit is active) lets
+you give **one role** a permit for Hunter to press its final button. Nothing is a standing rule and there is no Send button
+inside Hunter: the only way to a send is this permit. `tooling/envio_auto.py` owns the rules and its private state
+(`data/prellenado/envio/`: `permisos.json`, `intentos.json`, `registro.json`, `ajustes.json`; the first two stay on each Mac).
+
+- **The permit.** The screen shows the whole case (the CV file, your data, the approved note and every saved answer) and binds
+  the press to the digest of what it showed (`vista`): a case that changed since is refused. Single use, valid 24 h, tied to
+  hashes of the CV, the note and the answers; any change voids it. Giving it opens that role's page in the window. A role
+  with an attempt, or whose folder holds a Hunter receipt (it travels with Tus datos), never gets another.
+- **When Hunter presses.** The window's bridge asks `/llenar/ventana/enviar` (silence without a live permit, and then the page
+  is not read; the ask repeats while the pass lasts). With a permit, the page's reading comes along (form.js: ready, whether
+  the page forbids automated applications, how many fields Hunter filled were changed, how many held a value before the
+  fill, the form's fields and what it shows) and `envio_auto.may_send` answers the first condition that fails with one line,
+  shown in the panel: still in Preparando; over the apply threshold or with the reason recorded when you chose Postular; a
+  known system with its unlock earned; the role's own page; the case as you saw it; no earlier attempt; the daily cap (3, at
+  most 10); the page does not forbid automated applications; no AI-use question or unsaved consent **in the form on screen
+  now**; form.js reads ready; you did not touch the page; nothing changed or preset on it; the attached file is the CV you saw.
+- **Unlock per system.** 10 applications on that system and 20 overall that you sent yourself without correcting a field
+  Hunter filled. The click is noted with or without a permit (`/llenar/ventana/medida`) and counts only when a page of a later
+  load says the application arrived; a correction, a Hunter send or an unconfirmed click ends or never starts the run.
+- **The press.** The attempt and its receipt (`.envio.json`: the labels, values and file names of the form that goes out, never
+  a password) are written first; if the receipt cannot be written nothing is pressed. The server returns
+  `tooling/enviar_ventana.js`, the only script that clicks a final button, latched to once. Right before the click it asks
+  `/llenar/ventana/clic` for the last word (removing the permit until then cancels the attempt; the form must still show the
+  receipt's values) and checks that you did not touch the page. The outcome (confirmada, rechazada, desconocida; cancelada if
+  nothing was pressed) comes from the same page or from a later load of the same site, and an attempt is never retried. The
+  window refuses a reload or Back that would send the POST again.
+- `tests/test_enviar_estatico.py` fails if any script that reaches a company's page, in any language, clicks anywhere else.

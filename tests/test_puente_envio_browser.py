@@ -1,0 +1,163 @@
+"""The form window's bridge (`tooling/puente_ventana.js`) and what it tells Hunter about sending, in real headless Chrome.
+
+Intent (the approved plan for sending with permission): once the fill is done the bridge asks Hunter once, with the page's own reading and whether the
+person touched the page; a refusal's one line reaches the panel; the person's own click on the send button, and never a
+script's, is counted with how many filled fields they corrected, with or without a permit; and a page shown after a click
+reports only when it says the application arrived. Without a live permit the page is not read for sending, and the
+only values that leave are the form's own, in the reading a live permit asks for.
+"""
+import json
+
+import pytest
+
+from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
+from tests.support_comprobar import panel_texts, send_by_hand
+
+pytestmark = needs_chrome
+FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")
+BRIDGE_JS = (EXTENSION.parent / "tooling" / "puente_ventana.js").read_text(encoding="utf-8")
+DESTINATIONS = ["file:///jobs/1234567/applications"]
+# Hunter's side of the window, replaced: it answers the fill with the CV and two answers and records every message.
+NATIVE = """globalThis.posted = [];
+globalThis.sendAnswer = {quiet: true};
+globalThis.live = true;
+globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
+  posted.push(m);
+  if (m.type === 'fill') {
+    const id = (f) => m.fields.find(x => x.name === f || x.type === f).id;
+    return {ok: true, company: 'SampleCorp', title: 'Synthetic', warnings: [], file: {name: 'CV.pdf', source: 'test', data: 'JVBERi0xLjQK'},
+      vacancy: {destinations: %s},
+      fields: [{id: id('file'), action: 'file', which: 'resume'}, {id: id('name'), action: 'fill', value: 'Ana'},
+               {id: id('email'), action: 'fill', value: 'ana@example.com'}]};
+  }
+  if (m.type === 'enviar' && !m.reading) return live ? {need: 'reading'} : {quiet: true};
+  return sendAnswer;
+}}}};""" % json.dumps(DESTINATIONS)
+
+
+@pytest.fixture(scope="module")
+def chrome(tmp_path_factory):
+    browser = Chrome(tmp_path_factory.mktemp("chrome-profile"))
+    yield browser
+    browser.close()
+
+
+def window(chrome, answer="{quiet: true}", before=""):
+    """The page with the bridge loaded the way the window loads it, and Hunter's recorder behind it."""
+    page = chrome.open((FIXTURES / "comprobar-base.html").as_uri() + "?job=1234567")
+    context = page.isolated()
+    if before:
+        page.eval(before)
+    page.eval(NATIVE + f"\nglobalThis.sendAnswer = {answer};", context)
+    page.eval(FORM_JS, context)
+    page.eval(BRIDGE_JS, context)
+    return page, context
+
+
+def types(page, context):
+    return [m["type"] for m in page.eval("posted", context)]
+
+
+def wait_for(page, context, kind):
+    page.wait(f"posted.some(m => m.type === '{kind}' && (m.type !== 'enviar' || m.reading))", timeout=15, context=context)
+    return next(m for m in page.eval("posted", context) if m["type"] == kind and (kind != "enviar" or m.get("reading")))
+
+
+def test_after_the_fill_the_bridge_asks_once_with_the_reading_and_no_value(chrome):
+    page, context = window(chrome)
+    try:
+        asked = wait_for(page, context, "enviar")["reading"]
+        assert {k: asked[k] for k in ("state", "reason", "touched", "forbids", "drift", "prefilled")} == {
+            "state": "ready", "reason": "", "touched": False, "forbids": False, "drift": 0, "prefilled": 0}
+        assert {"label": "Full name", "type": "text", "value": "Ana"} in asked["sent"]
+        assert all(set(f) >= {"id", "label", "kind"} for f in asked["fields"])
+        assert types(page, context).count("enviar") == 2 and page.eval("window.submitted") == 0  # the plain ask, then the reading
+    finally:
+        page.close()
+
+
+def test_without_a_live_permit_the_page_is_never_read_for_sending(chrome):
+    page = chrome.open((FIXTURES / "comprobar-base.html").as_uri() + "?job=1234567")
+    context = page.isolated()
+    try:
+        page.eval(NATIVE + "\nglobalThis.live = false;", context)
+        page.eval(FORM_JS, context)
+        page.eval(BRIDGE_JS, context)
+        page.wait("posted.some(m => m.type === 'enviar')", timeout=15, context=context)
+        page.eval("new Promise((done) => setTimeout(done, 1500))", context, wait=True)
+        assert [m for m in page.eval("posted", context) if m["type"] == "enviar"] == [{"type": "enviar"}]
+    finally:
+        page.close()
+
+
+def test_a_value_the_page_already_held_or_changed_after_the_fill_is_reported_as_not_hunters(chrome):
+    page, context = window(chrome, before="document.querySelector('input[name=portfolio]').value = 'https://company.example/preset'")
+    try:
+        assert wait_for(page, context, "enviar")["reading"]["prefilled"] == 1  # a preselected answer was not Hunter's to write
+    finally:
+        page.close()
+    page, context = window(chrome)
+    try:
+        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
+        page.eval("document.querySelector('input[name=name]').value = 'Someone else'")  # the page's own script, not a key press
+        reading = wait_for(page, context, "enviar")["reading"]
+        assert reading["drift"] == 1 and reading["touched"] is False
+    finally:
+        page.close()
+
+
+def test_a_key_the_person_presses_marks_the_page_touched(chrome):
+    page, context = window(chrome)
+    try:
+        page.chrome.send("Input.dispatchKeyEvent", {"type": "keyDown", "key": "a", "text": "a"}, page.session)
+        assert wait_for(page, context, "enviar")["reading"]["touched"] is True
+    finally:
+        page.close()
+
+
+def test_a_refusal_reaches_the_panel_as_one_line_and_the_page_stays_ready_for_the_person(chrome):
+    page, context = window(chrome, "{ok: false, reason: 'Ya llegaste al tope de 3 envíos de hoy.'}")
+    try:
+        wait_for(page, context, "enviar")
+        for _ in range(40):
+            if any("Hunter no envió: Ya llegaste al tope de 3 envíos de hoy. Queda lista para tu clic." in t for t in panel_texts(page)):
+                break
+            page.eval("new Promise((done) => setTimeout(done, 100))", context, wait=True)
+        assert any("Hunter no envió: Ya llegaste" in t for t in panel_texts(page))
+        assert page.eval("window.submitted") == 0 and page.eval("window.clicked") == 0
+    finally:
+        page.close()
+
+
+def test_only_the_persons_own_click_on_the_send_button_is_counted_with_the_fields_they_corrected_even_without_a_permit(chrome):
+    page, context = window(chrome)
+    try:
+        page.eval("live = false", context)
+        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
+        page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)  # the fill's 1.5 s hold on a send is over
+        page.eval("document.querySelector('input[name=name]').value = 'Ana B.'")
+        page.eval("document.querySelector('button[type=submit]').click()")  # a script's click is not the person's
+        page.eval("new Promise((done) => setTimeout(done, 300))", context, wait=True)
+        assert "medida" not in types(page, context)
+        send_by_hand(page)
+        assert wait_for(page, context, "medida") == {"type": "medida", "changed": 1}
+    finally:
+        page.close()
+
+
+def test_a_page_shown_after_a_click_reports_only_when_it_says_the_application_arrived(chrome):
+    page, context = window(chrome)
+    try:
+        page.eval("document.body.append('Thank you for applying')")
+        page.eval("window.dispatchEvent(new Event('load'))", context)
+        assert wait_for(page, context, "resultado") == {"type": "resultado", "confirmed": True}
+    finally:
+        page.close()
+    page, context = window(chrome)
+    try:
+        page.eval("document.body.append('Welcome back')")
+        page.eval("window.dispatchEvent(new Event('load'))", context)
+        page.eval("new Promise((done) => setTimeout(done, 2500))", context, wait=True)
+        assert "resultado" not in types(page, context)
+    finally:
+        page.close()

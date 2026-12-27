@@ -1,0 +1,291 @@
+"""The screen where the person gives one permission, and the window's doors that decide a send.
+
+Intent (the approved plan for sending with permission, the answer «Permiso por vacante, de un solo uso, tras ver su caso»): the permission is given
+for one role from a screen that shows its case (the Mac only: tests/test_app_route_marks.py), the window gets the press
+script only for a load whose role holds a live permit and passes every condition with the attempt written first, a
+refusal leaves the role ready for the person's own click with one line, and the person's own sends unlock a system.
+"""
+import json
+import re
+import time
+from pathlib import Path
+
+import pytest
+
+from tooling import app_core, applications, documents, envio_auto as ea, prefill
+from tests.support_formulario_ui import PDF, credential, win
+from tests.support_prefill import FIXTURES, FORM_URL
+
+RAW = json.loads((FIXTURES / "greenhouse.fields.json").read_text(encoding="utf-8"))
+PDF_NAME = "Program-Regulated.pdf"
+
+
+@pytest.fixture(autouse=True)
+def private_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(ea, "DIR", tmp_path / "envio")
+
+
+def earn(system="greenhouse", n=20):
+    for i in range(n):
+        key = f"https://example.test/{system}/{i}"
+        ea.record_application(key, system, "persona", 0, 1000.0 + i, load="form")
+        assert ea.confirm_application(key, "thanks", 1001.0 + i)
+
+
+def door(running, name, **body):
+    return win(running.app, f"/llenar/ventana/{name}", {"load": "load-1", "url": FORM_URL, **body}, cred=credential(running))
+
+
+# The Greenhouse fixture asks «Did you use AI tools…» and an SMS consent: both are always the person's, so a page with
+# them never sends. `QUIET` is the same form without those two questions.
+QUIET = [f for f in RAW if prefill.never(prefill.descriptors([f])[0]) not in ("ia", "consentimiento")]
+
+
+def reading(**changes):
+    """What the window reports once the page is filled: the page's own reading, what is on it and the form's controls."""
+    base = {"state": "ready", "reason": "", "touched": False, "forbids": False, "drift": 0, "prefilled": 0, "fields": QUIET,
+            "sent": [{"label": "Email", "type": "email", "value": "ana@example.com"},
+                     {"label": "CV", "type": "file", "value": f"{PDF_NAME}|{len(PDF)}"}]}
+    return {**base, **changes}
+
+
+def shown(running, role):
+    """The screen as the person sees it, and the view it binds a permission to."""
+    page = running.browser.get(f"/envio?k={role}")[2]
+    found = re.search(r'name="vista" value="([0-9a-f]{64})"', page)
+    return page, found.group(1) if found else None
+
+
+def permit(running, role, vista=None):
+    b = running.browser
+    vista = shown(running, role)[1] if vista is None else vista
+    return b.post("/envio/permitir", {"csrf": b.csrf(), "k": role, "vista": vista})[0]
+
+
+def opened(running, role, fields=None):
+    """«Llenar en Hunter», then the page of load-1 fills: what the person has done before a send can begin."""
+    win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    body = {"key": role, "load": "load-1", "url": FORM_URL, "main": True, "fields": QUIET if fields is None else fields}
+    assert win(running.app, "/llenar/ventana/llenar", body, cred=credential(running))[0] == 200
+
+
+def test_the_screen_shows_the_whole_case_and_a_permission_is_for_that_one_role(running, role):
+    b = running.browser
+    page, vista = shown(running, role)
+    assert "Permitir que Hunter envíe esta vacante" in page and "Hunter solo envía si todo esto se cumple" in page
+    assert PDF_NAME in page and "Ana" in page and "ana@example.com" in page  # the file and the data that would go out
+    assert vista and "Permiso activo" not in page
+    assert permit(running, role, vista) == 303
+    assert list(ea._read("permisos.json", {})) == [role] and "Permiso activo hasta" in b.get(f"/envio?k={role}")[2]
+    assert b.post("/envio/quitar", {"csrf": b.csrf(), "k": role})[0] == 303
+    assert ea.live(role, time.time()) is None and "Permiso activo" not in b.get(f"/envio?k={role}")[2]
+
+
+def test_giving_the_permission_opens_that_roles_page_in_the_window_without_another_click(running, role):
+    b = running.browser
+    _, vista = shown(running, role)
+    answer = b.post("/envio/permitir", {"csrf": b.csrf(), "k": role, "vista": vista})
+    assert answer[0] == 303 and answer[1].get("Location", "").endswith("&abrir=1")
+    page = b.get(f"/envio?k={role}&abrir=1")[2]
+    assert "data-llenar-clave" in page and "messageHandlers.llenar" in page and "postMessage" in page
+    assert "messageHandlers.llenar" not in b.get(f"/envio?k={role}")[2]  # only right after giving it, never on a plain visit
+
+
+def test_a_permission_is_bound_to_the_case_the_person_was_shown(running, role):
+    _, vista = shown(running, role)
+    (Path(applications.VARIANTS_DIR) / PDF_NAME).write_bytes(PDF + b"edited")  # changes between the screen and the press
+    assert permit(running, role, vista) == 303 and ea.live(role, time.time()) is None
+    assert permit(running, role, "0" * 64) == 303 and ea.live(role, time.time()) is None  # no view, an old view: no permit
+
+
+def test_a_permit_is_not_given_without_a_cv_pdf_to_send(running, role):
+    (Path(applications.VARIANTS_DIR) / PDF_NAME).unlink()
+    permit(running, role)
+    assert ea.live(role, time.time()) is None
+
+
+def test_a_page_whose_system_hunter_does_not_know_gets_an_explanation_not_an_error(running, role, monkeypatch):
+    monkeypatch.setattr(prefill, "apply_url", lambda row: "https://careers.fictional.example/jobs/1")
+    status, _, page = running.browser.get(f"/envio?k={role}")
+    assert status == 200 and "No conozco el sistema de esta página" in page
+    assert permit(running, role) == 303 and ea.live(role, time.time()) is None
+
+
+def test_the_press_script_comes_back_only_for_a_load_with_a_live_permit_and_every_condition(running, role):
+    earn()
+    opened(running, role)
+    assert door(running, "enviar", key=role, reading=reading())[0] == 403  # no permit: silence, nothing written
+    assert ea.attempts() == []
+    permit(running, role)
+    assert door(running, "enviar", key=role) == (200, {"need": "reading"}) and ea.attempts() == []  # asked first, nothing spent
+    status, answer = door(running, "enviar", key=role, reading=reading())
+    assert status == 200 and answer["ok"] is True and "HunterEnviar.press(" in answer["script"]
+    attempt, = ea.attempts()
+    assert attempt["key"] == role and attempt["outcome"] is None and attempt["load"] == "load-1"
+    assert answer["script"].endswith(f'void HunterEnviar.press("{attempt["id"]}");')
+    assert door(running, "enviar", key=role, reading=reading())[0] == 403  # single use: the permit is spent
+    assert len(ea.attempts()) == 1
+    row = app_core.find_row(role, running.targets)
+    receipt, = json.loads((documents.role_root(row) / ".envio.json").read_text())  # written before the script went out
+    assert receipt["sent"] == reading()["sent"] and receipt["outcome"] == "desconocida"
+
+
+def test_the_last_word_before_the_click_arms_the_attempt_once_and_only_for_what_the_receipt_says(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    attempt = ea.attempt_of(role)
+    assert door(running, "clic", key=role, attempt="not-it", sent=reading()["sent"])[0] == 403
+    assert door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"][:1])[1]["ok"] is False  # the form changed
+    assert door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"])[1] == {"ok": True, "reason": ""}
+    assert door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"])[1]["ok"] is False  # never twice
+
+
+def test_removing_the_permit_before_the_click_cancels_the_press(running, role):
+    b = running.browser
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    attempt = ea.attempt_of(role)
+    assert b.post("/envio/quitar", {"csrf": b.csrf(), "k": role})[0] == 303
+    answer = door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"])
+    assert answer[0] == 403 and ea.attempt_of(role) is None  # the press was cancelled: nothing is left to arm
+
+
+def test_a_failed_condition_answers_one_line_writes_no_attempt_and_keeps_the_permit(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    status, answer = door(running, "enviar", key=role, reading=reading(touched=True))
+    assert status == 200 and answer["ok"] is False and "script" not in answer
+    assert answer["reason"] == ea.VERDICTS["tocada"] and ea.attempts() == [] and ea.live(role, time.time())
+
+
+@pytest.mark.parametrize("change, code", [
+    (dict(forbids=True), "prohibido"),
+    (dict(drift=1), "cambio"),
+    (dict(prefilled=1), "cambio"),
+    (dict(sent=[{"label": "CV", "type": "file", "value": f"other.pdf|{len(PDF)}"}]), "archivo"),
+    (dict(sent=[{"label": "CV", "type": "file", "value": f"{PDF_NAME}|{len(PDF) + 1}"}]), "archivo"),
+])
+def test_what_is_on_the_page_now_must_be_what_hunter_filled_and_the_cv_that_was_shown(running, role, change, code):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    answer = door(running, "enviar", key=role, reading=reading(**change))[1]
+    assert answer["ok"] is False and answer["code"] == code and ea.attempts() == []
+
+
+def test_the_ai_use_question_and_an_unsaved_consent_are_read_from_the_form_on_screen_now(running, role):
+    earn()
+    opened(running, role)  # filled while the page had none of them
+    permit(running, role)
+    answer = door(running, "enviar", key=role, reading=reading(fields=RAW))[1]  # added after the fill
+    assert answer["ok"] is False and answer["code"] == "ia" and ea.attempts() == []
+    assert door(running, "enviar", key=role, reading=reading(fields=[]))[1]["ok"] is True  # and an old receipt decides nothing
+
+
+def test_a_system_that_has_not_earned_sending_is_left_for_the_person(running, role):
+    earn(n=19)
+    opened(running, role)
+    permit(running, role)
+    answer = door(running, "enviar", key=role, reading=reading())[1]
+    assert answer["ok"] is False and answer["code"] == "sin_ganar" and ea.attempts() == []
+
+
+def test_changing_the_cv_after_the_permission_ends_it(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    (Path(applications.VARIANTS_DIR) / PDF_NAME).write_bytes(PDF + b"edited")
+    answer = door(running, "enviar", key=role, reading=reading())[1]
+    assert answer["ok"] is False and answer["code"] == "caso_cambio" and ea.attempts() == []
+
+
+def test_a_decision_to_discard_with_a_reason_is_not_a_reason_to_apply():
+    """Intent: the exception to the score is the person's own reason for applying, never a reason for discarding."""
+    from tooling import envio_ui
+    decisions = [{"key": "k", "choice": "Skipped", "reason": "No me interesa", "against": None}]
+    below = type("Scores", (), {"score": staticmethod(lambda row: {"recommendation": "SKIP"})})()
+    views = envio_ui.Views(None, below, lambda: decisions)
+    assert views.gate_ok({"key": "k"}) is False
+    decisions.append({"key": "k", "choice": "To Apply", "reason": "Conozco al equipo", "against": "SKIP"})
+    assert views.gate_ok({"key": "k"}) is True
+
+
+def test_a_role_whose_folder_already_holds_a_send_of_hunters_gets_no_new_permission(running, role):
+    """Tus datos carries the receipt to another Mac, where the attempts file is not: the receipt still stops a second send."""
+    earn()
+    row = app_core.find_row(role, running.targets)
+    (documents.role_root(row) / ".envio.json").write_text(json.dumps([{"id": "x", "by": "hunter", "outcome": "confirmada"}]))
+    assert permit(running, role) == 303 and ea.live(role, time.time()) is None
+    opened(running, role)
+    ea.grant(role, ea.case_hashes(b"", "", {}), time.time())  # even a permit written by hand
+    answer = door(running, "enviar", key=role, reading=reading())[1]
+    assert answer["ok"] is False and answer["code"] in ("caso_cambio", "intento_previo")
+
+
+def test_a_load_that_took_no_pass_or_another_page_gets_no_script(running, role):
+    earn()
+    win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+    permit(running, role)
+    assert door(running, "enviar", key=role, reading=reading())[0] == 403  # the pass was never spent by a fill of this load
+    opened(running, role)
+    other = door(running, "enviar", key=role, reading=reading(), url="https://job-boards.greenhouse.io/exampleco/jobs/4001001/contact")
+    assert other[1]["ok"] is False and other[1]["code"] == "pagina"
+
+
+def test_the_doors_answer_only_the_window_and_only_a_well_formed_reading(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    assert win(running.app, "/llenar/ventana/enviar", {"key": role, "load": "load-1", "url": FORM_URL, "reading": reading()}, cred="wrong")[0] == 401
+    assert door(running, "enviar", key=role, reading=reading(touched="no"))[0] == 422
+    assert door(running, "enviar", key=role, reading=reading(state="go"))[0] == 422
+    assert door(running, "enviar", key=role, reading=reading(sent=[]))[0] == 422
+    assert door(running, "enviar", key=role, reading=reading(drift=True))[0] == 422
+    assert ea.attempts() == []
+
+
+def test_the_outcome_comes_from_the_page_that_stayed_or_from_a_later_load_of_the_same_site_and_is_written_once(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    attempt = ea.attempt_of(role)
+    assert door(running, "resultado", key=role, attempt="not-it", outcome="confirmada")[0] == 422
+    assert door(running, "resultado", key=role, confirmed=True)[0] == 403  # the page of the same load is not «the next page»
+    assert door(running, "resultado", key=role, load="load-2", confirmed=True)[0] == 403  # the press was never armed: nothing to settle
+    door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"])
+    other_site = door(running, "resultado", key=role, load="load-2", confirmed=True, url="https://evil.example/thanks")
+    assert other_site[0] == 403 and ea.attempt_of(role)["outcome"] is None
+    assert door(running, "resultado", key=role, load="load-2", confirmed=True,
+                url="https://job-boards.greenhouse.io/exampleco/jobs/4001001/confirmation")[1]["outcome"] == "confirmada"
+    assert door(running, "resultado", key=role, load="load-3", confirmed=True)[0] == 403  # a second report changes nothing
+    row = app_core.find_row(role, running.targets)
+    mine = json.loads((documents.role_root(row) / ".envio.json").read_text())
+    assert [(x["id"], x["outcome"], x["by"]) for x in mine] == [(attempt["id"], "confirmada", "hunter")]
+
+
+def test_a_page_that_stays_reports_its_own_outcome_with_the_attempt_id(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    attempt = ea.attempt_of(role)
+    assert door(running, "resultado", key=role, attempt=attempt["id"], outcome="rechazada")[1]["outcome"] == "rechazada"
+    assert ea.attempt_of(role)["outcome"] == "rechazada"
+
+
+def test_the_persons_own_click_counts_only_after_a_later_page_says_it_arrived(running, role):
+    opened(running, role)
+    assert door(running, "medida", key=role, changed=2)[1] == {"ok": True, "recorded": True}
+    assert [(x["system"], x["by"], x["changed"], x["confirmed"]) for x in ea.registro()] == [("greenhouse", "persona", 2, False)]
+    assert ea.unlock_progress("greenhouse") == (0, 0)  # a click the site may have refused earns nothing yet
+    assert door(running, "resultado", key=role, load="load-2", confirmed=True)[1]["outcome"] == "medida"
+    assert [x["confirmed"] for x in ea.registro()] == [True]
+    assert door(running, "medida", key=role, changed=-1)[0] == 422
+    assert door(running, "medida", key=role, changed=True)[0] == 422
+    assert door(running, "medida", key=role, changed=0, url="https://careers.fictional.example/jobs/1")[1]["recorded"] is False

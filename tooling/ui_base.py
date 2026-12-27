@@ -1,5 +1,6 @@
 """Screen basics shared by every view: Spanish labels, escaping, the CSS, the page scripts, navigation tables and icons."""
 import html
+import urllib.parse
 import re
 from tooling import discover, icono, report, workflow, quadrant, fill_window, week_css, en_curso_css, library_css, memoria_css, ajustes_css, sources_css, intake_assets, hidden_css, vacante_css, oferta_css, caso_css
 
@@ -637,7 +638,7 @@ NEW_CHIP = "<span class=\"chip new\">Nueva</span>"
 APPLIED = {"Applied", "Submitted", "Offer"} | workflow.INTERVIEWS
 PREFILL_BOX = ("<div class=box><h3>Mis datos</h3><p>Nombre, contacto, enlaces, autorización de trabajo "
                "y preaviso: Hunter los pone en tu CV al imprimirlo y la extensión de Chrome llena con ellos formularios "
-               "de Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR y Eightfold. Nunca pulsa Enviar.</p><a class=btn href=/prellenado>Abrir Mis datos</a></div>")
+               "de Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR y Eightfold. Solo pulsa Enviar con tu permiso para esa vacante.</p><a class=btn href=/prellenado>Abrir Mis datos</a></div>")
 PDF_SCRIPT = r"""
 const pdfForm = document.querySelector('[data-pdf-upload]');
 if (pdfForm) {
@@ -668,7 +669,8 @@ def fill_here_html(key, nonce, primary=False):
     return (f'<div data-llenar-hunter hidden><p><button type=button class="btn t" data-llenar-clave="{_e(key)}"'
             f'{" data-primario" if primary else ""}>Llenar en Hunter</button></p>'
             '<p class=hint>Abre la página de la empresa en una ventana de Hunter y llena tus datos al cargar. '
-            'Tú resuelves el captcha y pulsas Enviar.</p></div>'
+            'Tú resuelves el captcha y pulsas Enviar, o le das permiso para enviar esta vacante.</p>'
+            f'<p><a href="/envio?k={urllib.parse.quote(key, safe="")}">{fill_window.permit_line(key)}</a></p></div>'
             f'<script nonce="{_e(nonce)}">{FILL_SCRIPT}</script>')
 
 
