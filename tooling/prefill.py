@@ -177,7 +177,8 @@ def load_data(path=None):
         raise ValueError("data/postular.yaml no es válido; corrígelo o bórralo y guárdalo desde la app.")
     out: dict[str, Any] = {key: str(data.get(key) or "").strip() for key, _, _ in FIELDS}
     out["answers"] = [x for x in data.get("answers") or [] if isinstance(x, dict) and x.get("question")]
-    out["standing"] = data.get("standing") if isinstance(data.get("standing"), dict) else {}  # tooling/respuestas_fijas.py owns its shape
+    if isinstance(data.get("standing"), dict) and data["standing"]:
+        out["standing"] = data["standing"]  # tooling/respuestas_fijas.py owns its shape
     return out
 
 

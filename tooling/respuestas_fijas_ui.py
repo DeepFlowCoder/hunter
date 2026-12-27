@@ -33,7 +33,7 @@ class Views:
             data = prefill.load_data()
         except ValueError as exc:
             h._flash("err", str(exc))
-            data = {"standing": {}, "answers": []}
+            data = {"answers": []}
         saved = fijas.clean(data.get("standing"))
         rows = []
         for key, label in fijas.CONSENTS.items():
