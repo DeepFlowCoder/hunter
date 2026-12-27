@@ -523,7 +523,9 @@
     countLine.textContent = `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`;
     fillChosen(summary);
     fillLeft(summary);
-    if (readingOut && readingOut.textContent && !readingOut.textContent.includes("Cambió algo")) readingOut.textContent += " Cambió algo después: vuelve a comprobar.";
+    if (readingOut && readingOut.textContent && !readingOut.textContent.includes("Cambió algo")) {
+      readingOut.textContent = `${readingOut.textContent.replace(/ Si cambias algo, vuelve a comprobar\.$/, "")} Cambió algo después: vuelve a comprobar.`;
+    }
     return true;
   }
 

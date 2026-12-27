@@ -57,7 +57,7 @@ def bridge_chrome(tmp_path_factory):
 
 
 @contextlib.contextmanager
-def workday_page(tmp_path_factory, stub, before="", ready="window.sent.some((m) => m.type === 'agent')"):
+def workday_page(tmp_path_factory, stub):
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -70,12 +70,11 @@ def workday_page(tmp_path_factory, stub, before="", ready="window.sent.some((m) 
     page = None
     try:
         page = browser.open(f"http://{host}:{server.server_address[1]}/workday.html")
-        page.eval(before or "0")
         page.eval(OPEN_PANEL)
         page.eval(stub)
         page.eval(FORM_JS)
         page.eval(BRIDGE_JS)
-        page.wait(ready)
+        page.wait("window.sent.some((m) => m.type === 'agent')")
         yield page
     finally:
         if page:

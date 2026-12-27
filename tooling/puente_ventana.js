@@ -20,6 +20,8 @@
     // The person chose a file before the window's call arrived: the picker must not open over their choice.
     if (receiving.has(input) && receiving.get(input).cancelled) return false;
     const state = receiving.get(input);
+    // A file already there is not Hunter's (it would have come through this picker): the page's own is kept, never replaced.
+    if (state && input.files.length > 0) { state.occupied = true; return false; }
     if (state) state.started = true;
     try {
       input.showPicker();
@@ -59,8 +61,8 @@
     let unsure = false;  // a file is in the field that neither the person (a trusted input) nor Hunter's own picker put there
     const at = step;
     const state = { name: file.name.normalize(), manual: false, cancelled: false, started: false };
-    // Read at WebKit's own change event, before the page's handlers, which may upload the file and empty the field.
-    // Only a file that arrives while the window's own picker is open can be Hunter's: the same name alone proves nothing.
+    // Read at WebKit's own input and change events, in the capture phase on the window, before any handler of the page, which may
+    // upload the file and empty the field. Only a file that arrives while the window's own picker is open can be Hunter's: the same name alone proves nothing.
     const saw = (event) => {
       if (event.target !== input || input.files.length === 0) return;
       const own = state.started && !state.cancelled && input.files.length === 1 && input.files[0].name.normalize() === state.name;
@@ -73,6 +75,7 @@
     // A file in the field that the window did not confirm is the person's, never Hunter's.
     // A file the page announced itself is attributed to nobody: it stays, and stays pending.
     const outcome = () => {
+      if (state.occupied) unsure = true;
       const result = state.manual ? "manual" : state.cancelled ? "held" : took ? (confirmed ? true : "manual") : choosing || unsure ? "held" : false;
       // Anything but Hunter's own delivery or a plain failure means the person (or the page) is at the field: the turn of the step that
       // asked ends there, never that of a later step this slow answer outlived.
@@ -91,6 +94,7 @@
       }
       return result;
     };
+    window.addEventListener("input", saw, true);
     window.addEventListener("change", saw, true);
     handing.set(mark, input);
     receiving.set(input, state);
@@ -108,6 +112,7 @@
     } finally {
       handing.delete(mark);
       receiving.delete(input);
+      window.removeEventListener("input", saw, true);
       window.removeEventListener("change", saw, true);
     }
   }

@@ -14,7 +14,8 @@ from tests.support_agente_puente import BRIDGE_JS, FORM_JS, HOSTILE, OPEN_PANEL,
 pytestmark = needs_chrome
 
 
-@pytest.mark.parametrize("who", ["window", "key", "other-file", "dropped"], ids=["no-intervention", "key-on-the-field", "other-file-chosen", "same-name-dropped"])
+@pytest.mark.parametrize("who", ["window", "window-site-empties", "key", "other-file", "dropped"],
+                         ids=["no-intervention", "site-empties-the-field", "key-on-the-field", "other-file-chosen", "same-name-dropped"])
 def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the_page_back(bridge_chrome, tmp_path, who):
     # Intent (the form agent keeps the person's immediate control and the PDF's visible name): WebKit's own delivery of the
     # document fires a trusted input event on the field; it must not end the turn before the agent asks the model.
@@ -25,7 +26,7 @@ def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the
     same_name = tmp_path / "elsewhere" / "CV.pdf"
     same_name.parent.mkdir()
     same_name.write_bytes(b"%PDF-1.4 the person's own CV, not Hunter's\n")
-    pressed = who != "window"
+    pressed = not who.startswith("window")
     page = bridge_chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
     try:
         page.eval(OPEN_PANEL)
@@ -34,7 +35,9 @@ def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the
           const send = window.webkit.messageHandlers.hunter.postMessage;
           window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
             ? (window.sent.push(m), new Promise((resolve) => { window.releaseFile = () => resolve({handed: true}); }))
-            : send(m);""")
+            : send(m);
+          // A site that uploads the delivered file and empties the field in its own input handler, registered before the bridge exists.
+          document.querySelector('input[type=file]').addEventListener('input', (e) => { if (%s) e.target.value = ''; });""" % ("true" if who == "window-site-empties" else "false"))
         page.eval(FORM_JS)
         page.eval(BRIDGE_JS)
         page.wait("window.sent.some((m) => m.type === 'attach')")
@@ -44,7 +47,7 @@ def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the
             page.eval("document.querySelector('input[type=file]').focus()")
             press_key(page)  # the person's own key on that very field, while the hand-off is pending
         page.eval("window.changes = 0; document.addEventListener('change', () => { window.changes += 1; }, true)")
-        if who in ("window", "key"):  # the window's call reaches the page first, as it does for WebKit's own delivery
+        if who in ("window", "window-site-empties", "key"):  # the window's call reaches the page first, as it does for WebKit's own delivery
             page.eval("HTMLInputElement.prototype.showPicker = function () {}; window.HunterEntrega(window.sent.find((m) => m.type === 'attach').token)")
         if who == "dropped":
             box = page.eval("(() => { const r = document.querySelector('input[type=file]').getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
@@ -70,6 +73,7 @@ def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the
             page.wait(f"({PANEL_TEXT}).includes('llenó')")
             assert "Tomaste el control" not in page.eval(PANEL_TEXT)
             assert not page.eval("window.sent.some((m) => m.stop === true)")
+            assert page.eval("window.changes") == 1  # the delivery is recognised before the site empties the field: no second copy
     finally:
         page.close()
 
@@ -304,7 +308,8 @@ def test_a_picker_the_window_saw_open_gets_no_copy_and_the_panel_follows_what_th
             assert page.eval("window.changes") == 1
             # The panel changed in place: the same node, with the reading made before the choice still on it, marked as out of date.
             assert page.eval("window.panelHost === document.getElementById('mi-busqueda-panel')")
-            assert "Última comprobación" in page.eval(PANEL_TEXT) and "vuelve a comprobar" in page.eval(PANEL_TEXT)
+            text = page.eval(PANEL_TEXT)
+            assert "Última comprobación" in text and "Cambió algo después" in text and "Si cambias algo" not in text
         else:
             assert "Elegiste tú" not in page.eval(PANEL_TEXT)
     finally:
@@ -374,7 +379,8 @@ def test_a_same_name_file_the_page_announces_itself_is_kept_and_attributed_to_no
         token = page.eval("window.sent.find((m) => m.type === 'attach').token")
         if when == "before-the-picker-opened":
             page.eval("window.restore()")
-        assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is True
+        # The picker is not opened over a file the page already put there (the window would answer it with Hunter's copy).
+        assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is (when == "after-the-picker-opened")
         if when == "after-the-picker-opened":
             page.eval("window.restore()")
         page.eval("window.releaseFile(false)")
@@ -465,8 +471,11 @@ def test_a_file_hand_off_that_ends_after_the_page_moved_on_does_not_stop_the_new
         page.wait("window.fills === 3", timeout=15)
         page.eval(show % ("true", "false"))  # and the page comes back to a step whose turn waits for the model
         page.wait("window.fills === 4 && window.sent.filter((m) => m.type === 'agent' && !m.stop).length === 3", timeout=15)
-        page.eval("window.releaseAttach()")
         page.eval("window.releaseAgent()")
         page.wait(f"!({PANEL_TEXT}).includes('está revisando') && ({PANEL_TEXT}).includes('Hunter no envió')", timeout=15)
+        page.eval("window.releaseAttach()")
+        # The old hand-off ends last; the time to let its summary draw, were it not dropped, is the only thing waited for.
+        page.eval("new Promise((done) => setTimeout(done, 500))", wait=True)
+        assert "No pude llenarlo" not in page.eval(PANEL_TEXT)  # the earlier step's pending CV is not the current step's
         assert "Tomaste el control" not in page.eval(PANEL_TEXT)
         assert not page.eval("window.sent.some((m) => m.type === 'agent' && m.stop)")
