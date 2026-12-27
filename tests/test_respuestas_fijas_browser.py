@@ -167,6 +167,11 @@ def test_the_extension_world_never_ticks_a_box_even_when_told_to(chrome, running
         tick = json.dumps({"id": terms["id"], "label": terms["label"], "action": "tick", "origin": "regla", "category": "consent_required"})
         extension = page.eval(f"MiBusquedaForm.apply([{tick}], {{}})", context, wait=True)[0]
         assert extension["done"] is False and checked(page, "terms") is False
+        pay = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["label"] == "What is your expected salary range?")
+        fill = json.dumps({"id": pay["id"], "label": pay["label"], "action": "fill", "value": "MXN 90,000 per month", "origin": "regla",
+                           "category": "sueldo"})
+        assert page.eval(f"MiBusquedaForm.apply([{fill}], {{}})", context, wait=True)[0]["done"] is False
+        assert page.eval("document.getElementById('question_15').value") == ""  # a menu is as closed to the extension as a box
         window = page.eval(f"MiBusquedaForm.apply([{tick}], {{}}, {{windowOnly: true}})", context, wait=True)[0]
         assert window["done"] is True and checked(page, "terms") is True  # the same valid decision: only windowOnly differs
     finally:

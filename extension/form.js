@@ -302,6 +302,7 @@
     if ((Array.isArray(target) ? groupLabel(target) : labelOf(target)) !== label) return false;
     const form = items[0].form;
     if (form !== owners.get(d.id) || form !== appForm || (appForm === null && document.forms.length)) return false;
+    // Chrome also counts the options of a disabled menu as :disabled; the spec, and so WebKit, may not.
     if (!Array.isArray(target) && target.matches(":disabled")) return false;
     if (stateOf(target) !== states.get(d.id)) return false;
     if (d.category === "consent_required" && !ownRequired(items, label)) return false;
