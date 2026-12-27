@@ -798,6 +798,13 @@ def test_names_in_a_script_the_reader_cannot_read_are_never_taken_for_each_other
     saved = agent.Source("dato:city", "ciudad", "Ciudad", value="東京")
     assert agent.matching_options(["大阪", "Other"], saved) == []
     assert not agent.option_fits("≤30 days", "≥30 days")
+    assert not agent.option_fits("<30 days", ">30 days")
+
+
+def test_the_marks_of_a_spanish_question_do_not_hide_what_it_asks(form_world):
+    # Intent: «¿Dónde vives?» is the city question and compares with its own words; only a sign that changes the meaning abstains.
+    assert agent.topic("¿Dónde vives?") == "ciudad"
+    assert agent.option_fits("¿Sí?", "Sí")
 
 
 @pytest.mark.parametrize("label", ["Mobile contact number (勤務先)", "電話 phone"])

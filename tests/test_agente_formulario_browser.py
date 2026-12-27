@@ -104,10 +104,12 @@ Element.prototype.attachShadow = function (init) { return attach.call(this, { ..
 PANEL_TEXT = "(document.getElementById('mi-busqueda-panel') || {shadowRoot: null}).shadowRoot?.textContent || ''"
 
 
-def bridge_page(chrome):
+def bridge_page(chrome, extra=""):
     page = chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
     page.eval(OPEN_PANEL)  # the panel's closed shadow tree is opened in the test only, to read what the person reads
     page.eval(f"document.body.insertAdjacentHTML('beforeend', {json.dumps(SECOND_FORM)})")
+    if extra:
+        page.eval(f"document.getElementsByName('q_city')[0].closest('form').insertAdjacentHTML('beforeend', {json.dumps(extra)})")
     page.eval(STUB)
     page.eval(FORM_JS)
     page.eval(BRIDGE_JS)
@@ -141,22 +143,50 @@ def test_the_second_write_of_a_turn_is_not_mistaken_for_the_page_changing_after_
         page.close()
 
 
-def test_a_question_named_only_by_aria_label_keeps_its_identity_after_a_write_and_loses_it_when_locked(chrome):
-    # Intent: the agent's write is not a change of the question, even where the name is the control's aria-label (so the
-    # label reader falls back to its value); a page that locks the next field after the first write is a change.
-    page = bridge_page(chrome)
+@pytest.mark.parametrize("locks", [False, True])
+def test_two_questions_named_only_by_aria_label_both_land_unless_the_first_write_locks_the_second(chrome, locks):
+    # Intent: the agent's own write is not a change of the question, even where the name is the control's aria-label (so the
+    # label reader falls back to its value); a page that locks the next field after the first write
+    # leaves it unwritten and uncounted.
+    page = bridge_page(chrome, "<input name=aa aria-label='Mobile number'><fieldset><input name=bb aria-label='Home city'></fieldset>")
     try:
-        page.eval("document.getElementsByName('q_city')[0].closest('form').insertAdjacentHTML('beforeend', "
-                  "\"<input name=aa aria-label='Mobile number'><fieldset><input name=bb aria-label='Home city'></fieldset>\")")
+        if locks:
+            page.eval("document.getElementsByName('aa')[0].addEventListener('input', () => { document.getElementsByName('bb')[0].closest('fieldset').disabled = true; })")
         ids = page.eval("MiBusquedaForm.describe().filter((f) => ['aa', 'bb'].includes(f.name)).map((f) => f.id)")
         assert len(ids) == 2
-        page.eval(f"globalThis.snap = MiBusquedaForm.snapshot({json.dumps(ids)})")
-        first = [{"id": ids[0], "label": "", "action": "fill", "value": ANA["phone"]}]
-        page.eval(f"MiBusquedaForm.apply({json.dumps(first)}, {{}}, {{onlyEmpty: true, track: false, strict: true}})", wait=True)
-        assert page.eval("document.getElementsByName('aa')[0].value") == ANA["phone"]
-        assert page.eval("[...snap.values()].every((entry) => MiBusquedaForm.intact(entry))") is True
-        page.eval("document.getElementsByName('bb')[0].closest('fieldset').disabled = true")
-        assert page.eval("[...snap.values()].every((entry) => MiBusquedaForm.intact(entry))") is False
+        asked = page.eval("window.sent.find((m) => m.type === 'agent')")
+        assert set(ids) <= set(asked["scope"])
+        fields = [{"id": ids[0], "label": "", "action": "fill", "value": ANA["phone"]},
+                  {"id": ids[1], "label": "", "action": "fill", "value": ANA["city"]}]
+        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: {json.dumps(fields)}}}; window.release()")
+        page.wait(f"!({PANEL_TEXT}).includes('está revisando') && ({PANEL_TEXT}).length > 0")
+        values = page.eval("['aa', 'bb'].map((n) => document.getElementsByName(n)[0].value)")
+        panel = page.eval(PANEL_TEXT)
+        if locks:
+            assert values == [ANA["phone"], ""] and "llenó 1 más" in panel  # the locked field is left empty and not counted
+        else:
+            assert values == [ANA["phone"], ANA["city"]] and "llenó 2 más" in panel and "no pudo escribir" not in panel
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("how", ["inert", "aria-disabled", "hidden-after-write"])
+def test_a_field_the_page_makes_unavailable_is_neither_offered_nor_written_by_the_agent(chrome, how):
+    # Intent: the agent writes only where the person could type: an inert or aria-disabled container, or a field no longer shown.
+    page = bridge_page(chrome, "<div id=box><input name=cc aria-label='Home city'></div>")
+    try:
+        if how == "hidden-after-write":
+            assert "cc" in scope_names(page)
+        else:
+            attr = "inert" if how == "inert" else "aria-disabled"
+            page.eval(f"document.getElementById('box').setAttribute('{attr}', 'true')")
+            page.eval("MiBusquedaForm.describe()")
+            assert "cc" not in scope_names(page)
+        if how == "hidden-after-write":
+            cc = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'cc').id")
+            page.eval(f"globalThis.snap = MiBusquedaForm.snapshot([{json.dumps(cc)}])")
+            page.eval("document.getElementById('box').style.display = 'none'")
+            assert page.eval("[...snap.values()].every((entry) => MiBusquedaForm.intact(entry))") is False
     finally:
         page.close()
 

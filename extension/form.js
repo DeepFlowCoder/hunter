@@ -778,10 +778,14 @@
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
-  // Whether a write can land: a page may lock the next field (read only, or inside a disabled fieldset) after the first write.
+  // Whether a write can land: a page may lock the next field after the first write (read only, a disabled fieldset, an inert or
+  // aria-disabled container) or stop showing it. A custom radio or checkbox is often drawn away on purpose, so only the
+  // other controls must be on screen.
   function editable(node) {
-    return !(node.disabled === true || node.readOnly === true || node.getAttribute("aria-disabled") === "true"
-      || (node.matches && node.matches(":disabled")));
+    if (node.disabled === true || node.readOnly === true || node.getAttribute("aria-disabled") === "true"
+      || (node.matches && node.matches(":disabled"))) return false;
+    if (node.closest("[inert], [hidden], [aria-disabled=true]")) return false;
+    return node.type === "radio" || node.type === "checkbox" || node.type === "file" || visible(node);
   }
 
   // A select whose options the agent may name. describe() lists every enabled option, one in a disabled group included,

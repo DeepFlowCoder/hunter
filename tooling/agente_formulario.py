@@ -432,7 +432,9 @@ PARAPHRASES = (
 MARK = re.compile(r"\s*(?:[(\[]\s*(?:required|optional|obligatorio|opcional|requerido)\s*[)\]]|\*+)\s*$", re.I)
 
 
-TYPOGRAPHY = frozenset("\u00a0\u2018\u2019\u201c\u201d\u2013\u2014\u2026")
+TYPOGRAPHY = frozenset("\u00a0\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u00bf\u00a1")
+# Signs that change what is asked, which `bank.norm` drops: «<30 days» and «>30 days» would read the same.
+MEANING_SIGNS = frozenset("<>=+%$#&@~^")
 
 
 def _plain(text):
@@ -442,6 +444,8 @@ def _plain(text):
     delete «required» from inside the question or after «if», which changes what is asked."""
     folded = geography.fold(str(text))
     if any(ord(c) > 127 and c not in TYPOGRAPHY for c in folded):  # a script, or a sign such as «≤» that `bank.norm` would drop
+        return ""
+    if any(c in MEANING_SIGNS for c in folded):
         return ""
     return bank.norm(MARK.sub("", folded))
 
