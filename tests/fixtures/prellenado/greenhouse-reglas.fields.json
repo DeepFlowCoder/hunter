@@ -108,12 +108,20 @@
     "id": "f12",
     "kind": "checkbox",
     "type": "checkbox",
+    "name": "bundled",
+    "label": "I accept the Privacy Policy and agree to binding arbitration of disputes",
+    "options": []
+  },
+  {
+    "id": "f13",
+    "kind": "checkbox",
+    "type": "checkbox",
     "name": "background",
     "label": "I consent to a background check",
     "options": []
   },
   {
-    "id": "f13",
+    "id": "f14",
     "kind": "checkbox",
     "type": "checkbox",
     "name": "noncompete",
@@ -121,7 +129,7 @@
     "options": []
   },
   {
-    "id": "f14",
+    "id": "f15",
     "kind": "checkbox",
     "type": "checkbox",
     "name": "mystery",
@@ -129,7 +137,7 @@
     "options": []
   },
   {
-    "id": "f15",
+    "id": "f16",
     "kind": "checkbox",
     "type": "checkbox",
     "name": "aiassist",

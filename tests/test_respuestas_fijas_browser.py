@@ -49,7 +49,7 @@ def test_ticks_exactly_the_boxes_the_rules_name_and_presses_and_sends_nothing(pa
     results = opened.eval(f"MiBusquedaForm.apply({json.dumps(decisions())}, {{}})", context, wait=True)
     assert all(r["done"] for r in results if r["action"] != "leave"), [r for r in results if not r["done"]]
     ticked = {"terms", "truth", "newsletter"}
-    for name in ("terms", "truth", "talent", "newsletter", "arbitration", "background", "noncompete", "mystery", "aiassist"):
+    for name in ("terms", "truth", "talent", "newsletter", "arbitration", "bundled", "background", "noncompete", "mystery", "aiassist"):
         assert checked(opened, name) is (name in ticked), name
     assert opened.eval("document.getElementById('question_10').value") == "1"  # «Yes» in the page's own select
     assert opened.eval("document.getElementById('question_12').value") == "MXN 90,000"

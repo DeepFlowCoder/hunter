@@ -55,7 +55,8 @@ def test_a_legal_text_outside_the_saved_types_and_an_unknown_consent_stay_left_w
     everything = {"consents": {k: "yes" for k in fijas.CONSENTS}}
     got = planned("greenhouse-reglas", everything)
     for label in ("I agree to resolve disputes through binding arbitration", "I consent to a background check",
-                  "I agree to the non-compete agreement", "I agree to the Example Co data sharing addendum"):
+                  "I agree to the non-compete agreement", "I agree to the Example Co data sharing addendum",
+                  "I accept the Privacy Policy and agree to binding arbitration of disputes"):  # a saved type's words never carry a legal text
         assert (got[label]["action"], got[label]["reason"]) == ("leave", "consentimiento"), label
 
 
