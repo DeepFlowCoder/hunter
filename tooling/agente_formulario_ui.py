@@ -10,9 +10,9 @@ from tooling.ui_base import _e, _hidden
 
 def _run_html(record):
     seen = "".join(f"<h4>{_e(label)}</h4><pre style=\"white-space:pre-wrap\">{_e(text)}</pre>" for label, text in record["sent"])
-    n = record["filled"]
+    n = record["proposed"]
     return (f"<details class=ver><summary>Ver lo que recibió {_e(record['short'])} · {_e(record['at'])} · "
-            f"{n} {'control' if n == 1 else 'controles'}</summary>{seen}"
+            f"{n} {'propuesta' if n == 1 else 'propuestas'} (Hunter decide y la página aplica cuáles se escriben)</summary>{seen}"
             f"<p class=hint>Cada intento de arriba se preparó para {_e(record['company'])} ({_e(providers.model_name(record['model']))}) con tu clave, "
             "con las instrucciones fijas y el contenido que se ve: tus datos ocultos, lo que respondió el modelo y lo que devolvió cada herramienta. "
             "Solo los marcados «respuesta recibida» tuvieron respuesta confirmada; uno «sin respuesta confirmada» pudo llegar o no si falló la red. "
@@ -54,7 +54,7 @@ class Views:
                       f"<label><input style=\"width:auto\" type=checkbox name=confirmo value=si required> "
                       f"Revisé lo que se enviará a {_e(provider['short'])}.</label>"
                       "<div class=row><button class=\"btn p\">Activar el agente del formulario</button></div></form>")
-        runs = "".join(_run_html(r) for runs in agent.kept_runs() for r in runs)
+        runs = "".join(_run_html(r) for runs in (agent.kept_runs() if h.sess.get("via") != "phone" else []) for r in runs)
         body = ("<h1>Agente del formulario</h1><p class=sub>Llena las preguntas que las reglas de «Llenar en Hunter» no "
                 "reconocen, solo con lo que ya guardaste. No envía la solicitud: tú revisas y pulsas Enviar. Al modelo sí van las preguntas y los nombres de tus datos, como dice abajo.</p>"
                 "<div class=\"box act-box\"><dl class=act-rows>"
@@ -68,7 +68,7 @@ class Views:
                 "<p>El modelo solo puede nombrar una fuente de tus datos o una respuesta tuya del mismo tema que la pregunta; el valor "
                 "lo pone Hunter. No puede abrir páginas, escribir texto propio, pasar al siguiente paso ni enviar.</p>"
                 "<p>La clave se lee solo después de activar y de reservar el costo máximo. Cada ejecución guarda en esta visita "
-                "exactamente lo que se envió.</p></details>"
+                "el contenido que Hunter preparó y si hubo respuesta confirmada; no una copia de los bytes enviados.</p></details>"
                 f"<p class=hint>{_e(cost[0].upper() + cost[1:])}.</p>{action}</div>"
                 + (f"<div class=box><h3>Lo que recibió el modelo</h3>{runs}</div>" if runs else ""))
         h.page("/perfil", "Agente del formulario", body)

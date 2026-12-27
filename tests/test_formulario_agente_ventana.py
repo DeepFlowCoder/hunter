@@ -130,7 +130,7 @@ def test_activating_needs_the_confirmation_and_the_model_shown(running, monkeypa
 
 
 def test_a_stop_from_the_page_ends_the_turn_before_any_further_request_and_hands_nothing_back(agent_on, role, monkeypatch):
-    # Review choice: the person touching the page stops the running turn before its next request, never after.
+    # The person touching the page stops the running turn before its next request, never after.
     running = agent_on
     sent = []
 
@@ -146,7 +146,7 @@ def test_a_stop_from_the_page_ends_the_turn_before_any_further_request_and_hands
 
 
 def test_with_the_agent_off_the_fill_prepares_nothing_for_it(running, role, monkeypatch):
-    # Review choice: no agent work (controls, sources, kept data) is done for a person who has not turned the agent on.
+    # No agent work (controls, sources, kept data) is done for a person who has not turned the agent on.
     monkeypatch.setattr(agent, "controls", lambda *a, **k: pytest.fail("the agent's catalogue was built while it is off"))
     running.app.passes.grant(role)
     status, out = filled(running, role)
@@ -249,3 +249,26 @@ def test_no_typical_cost_is_shown_for_the_agent_until_it_is_measured(running, mo
     settings = running.browser.get("/ajustes/claude")[2]
     activation = running.browser.get("/formulario/activar")[2]
     assert "sin medir" in settings and "≈ US$" not in activation and "sin medición del gasto real" in activation
+
+
+def test_a_turn_with_nothing_left_for_the_agent_keeps_the_one_turn_of_the_load(agent_on, role, monkeypatch):
+    # Every offered question was answered by the rules: the turn is not spent, so a later step of the load still has it.
+    running = agent_on
+    sent = []
+    monkeypatch.setattr(providers, "call_tools", script([("terminar", {})], sent=sent))
+    running.app.passes.grant(role)
+    assert filled(running, role)[1]["agente"] is True
+    assert "ya cubrieron" in ask(running, role, scope=[RAW[0]["id"]])[1]["agente_error"] and sent == []
+    assert ask(running, role)[0] == 200 and len(sent) == 1
+
+
+def test_a_phone_session_never_sees_what_a_window_turn_sent_to_the_model(agent_on, role, monkeypatch):
+    running = agent_on
+    monkeypatch.setattr(providers, "call_tools", script([("leer_formulario", {})], [("terminar", {})]))
+    running.app.passes.grant(role)
+    assert filled(running, role)[1]["agente"] is True and ask(running, role)[0] == 200
+    assert "Lo que recibió el modelo" in running.browser.get("/formulario/activar")[2]
+    for session in running.app.sessions.values():
+        session["via"] = "phone"
+    page = running.browser.get("/formulario/activar")[2]
+    assert "Lo que recibió el modelo" not in page

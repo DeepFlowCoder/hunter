@@ -238,9 +238,10 @@ def ready():
 class Control:
     """One offered control: its page reference, kind, label, options and code-assigned topic."""
 
-    def __init__(self, field, decision, tag, names=None):
+    def __init__(self, field, decision, tag, names=None, data=None):
         # Masked before any cut: a ceiling that splits an email or a number would leave a piece the mask no longer finds.
-        mask = lambda text: agente.scrub(text, names, prefill.load_data())  # noqa: E731
+        data = prefill.load_data() if data is None else data
+        mask = lambda text: agente.scrub(text, names, data)  # noqa: E731
         self.id, self.kind, self.label = field["id"], field["kind"], mask(field["label"])
         self.options, self.topic, self.reason = [mask(o) for o in field["options"]], tag, decision["reason"]
 
@@ -251,6 +252,8 @@ def offered(field, decision):
         return None
     if OTHER_PERSON.search(prefill._clean(field["label"])):
         return None
+    if len(field["label"]) >= prefill.MAX_LABEL_READ or any(len(o) >= prefill.MAX_OPTION_READ for o in field["options"]):
+        return None  # the page's text was cut before Hunter could mask it: a cut may have split a name or a number
     if LEGAL.search(prefill._clean(" ".join([field["label"], *field["options"]]))) or any(
             prefill.never({**field, "label": text, "kind": "radio"}) for text in [field["label"], *field["options"]]):
         return None  # the never-fill rules read the label and every option as a choice, whatever the control's type
@@ -261,13 +264,19 @@ def offered(field, decision):
     return None
 
 
-def controls(fields, decisions, names=None):
+def has_work(decisions):
+    """Whether the plan left a question of a kind the agent may be offered; the catalogue itself is built once, by the run."""
+    return any(d["action"] == "leave" and d["reason"] in OFFERED for d in decisions)
+
+
+def controls(fields, decisions, names=None, data=None):
+    data = prefill.load_data() if data is None else data
     by_id = {d["id"]: d for d in decisions}
     found = []
     for field in fields:
         tag = offered(field, by_id[field["id"]]) if field["id"] in by_id else None
         if tag:
-            found.append(Control(field, by_id[field["id"]], tag, names))
+            found.append(Control(field, by_id[field["id"]], tag, names, data))
     return found[:MAX_CONTROLS]
 
 
@@ -359,14 +368,19 @@ def _negated(text):
     return bool(re.search(r"\b(?:not|no|never|nunca|without|sin)\b", prefill._clean(text)))
 
 
+def _future(text):
+    return bool(re.search(r"\b(?:will|would|future|in the future|later|eventually|futuro|futura|requerir\w*|necesitar\w*)\b", prefill._clean(text)))
+
+
 def same_declaration(question, label):
-    """A saved answer to `question` may answer the page's `label` only when both name the same places and neither is
-    negated alone: «can you work in Mexico?» says nothing about Spain."""
-    return _places(question) == _places(label) and _negated(question) == _negated(label)
+    """A saved answer to `question` may answer the page's `label` only when both name the same places, neither is
+    negated alone and both speak of the same time: «can you work in Mexico?» says nothing about Spain, and a permit held
+    now says nothing about one needed later."""
+    return _places(question) == _places(label) and _negated(question) == _negated(label) and _future(question) == _future(label)
 
 
 class Tools:
-    """The six tools of one run over one form: `actions` holds the decisions that passed every guard."""
+    """The five tools of one run over one form: `actions` holds the decisions that passed every guard."""
 
     def __init__(self, items, available, names, data):
         self.items = {c.id: c for c in items}
@@ -426,6 +440,8 @@ class Tools:
         source = self._source(control, fuente)
         if source.kind == "choice" and control.kind != "menu":
             raise Refusal("Esa fuente es una respuesta de opciones: úsala con elegir en un control con opciones.")
+        if source.id.startswith("respuesta:") and not same_declaration(source.label, control.label):
+            raise Refusal("Esa respuesta guardada no es de la misma pregunta: pide ayuda.")
         self.actions.append({"id": ref, "label": control.label, "action": "fill", "value": source.value, "source": source.id,
                              "origin": "agente", "note": f"Agente · de {source.shown}"})
         return f"Listo: {ref} queda llenado con {source.id} para que la persona lo revise."
@@ -506,10 +522,16 @@ def prompt(count):
     return f"Controles que las reglas dejaron y puedes mirar: {count}."
 
 
+REQUEST_FRAMING = 600  # bytes a provider's own wrapping adds to one request beyond the instructions, tools and messages
+
+
 def _size(history):
-    """Characters one request carries in all: the fixed instructions, the tool definitions and the whole history, the
-    model's own earlier answers included."""
-    return len(SYSTEM) + len(json.dumps(TOOLS)) + len(json.dumps(history, ensure_ascii=False))
+    """UTF-8 bytes one request carries in all: the instructions, the tool definitions and the whole history, the model's
+    own earlier answers included, as `agente_key.capacity` counts them."""
+    return len((SYSTEM + json.dumps(TOOLS) + json.dumps(history, ensure_ascii=False)).encode("utf-8")) + REQUEST_FRAMING
+
+
+HIDDEN_REASONING = "(Su razonamiento interno, si lo hubo, se reenvía al proveedor y Hunter no lo guarda ni lo muestra.)"
 
 
 def _transcript(history):
@@ -519,7 +541,9 @@ def _transcript(history):
         if m["role"] == "user":
             parts.append(m["text"])
         elif m["role"] == "assistant":
-            parts.append("El modelo pidió: " + "; ".join(f"{n}({json.dumps(a, ensure_ascii=False)})" for n, a in m["calls"]))
+            said = (f"El modelo escribió: {m['text']}\n" if m.get("text") else "")
+            parts.append(said + "El modelo pidió: " + "; ".join(f"{n}({json.dumps(a, ensure_ascii=False)})" for n, a in m["calls"])
+                         + "\n" + HIDDEN_REASONING)
         elif m["role"] == "tool":
             parts += [("[rechazada] " if r["error"] else "") + r["text"] for r in m["results"]]
     return "\n\n".join(parts)
@@ -532,7 +556,7 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
     lock = lock if lock is not None else contextlib.nullcontext()
     sel = check()
     names = names_pattern() if names is None else names
-    items = controls(ctx.fields, ctx.decisions, names)
+    items = controls(ctx.fields, ctx.decisions, names, ctx.data)
     topics = {c.topic for c in items}
     available = sources(ctx.data, ctx.row["key"], restricted=ctx.restricted, topics=topics)
     items = shown_controls(items, available)
@@ -583,7 +607,8 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
             wire[-1][0] = f"Envío {step + 1} a {sel['company']} (respuesta recibida)"
             if not reply["calls"] or step == agente_key.MAX_CALLS - 1:
                 break
-            history.append({"role": "assistant", "raw": reply["raw"], "calls": [(c["name"], c["args"]) for c in reply["calls"]]})
+            history.append({"role": "assistant", "raw": reply["raw"], "text": reply.get("text", ""),
+                            "calls": [(c["name"], c["args"]) for c in reply["calls"]]})
             results = []
             for call in reply["calls"]:
                 out, failed = tools.answer(call["name"], call["args"])
@@ -597,6 +622,6 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
         with lock, sr._budget_lock():
             sr._release_call(reservation)
         remember((ctx.row["key"], ctx.load), {"at": ctx.today, "sent": wire, "company": sel["company"], "short": sel["short"],
-                                  "model": sel["model"], "filled": len(tools.actions)})
+                                  "model": sel["model"], "proposed": len(tools.actions)})
     result["tools"] = [n for n, _ in tools.calls]
     return result

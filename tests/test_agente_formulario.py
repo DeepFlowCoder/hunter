@@ -71,11 +71,10 @@ def test_a_scripted_run_fills_each_control_from_its_own_source_and_the_server_wr
         [("leer_formulario", {})],
         [("llenar", {"ref": "f2", "fuente": "dato:phone"}), ("llenar", {"ref": "f4", "fuente": "dato:city"}),
          ("elegir", {"ref": "f3", "fuente": f"respuesta:{RIGHT}"}),
-         ("elegir", {"ref": "f5", "fuente": f"respuesta:{SPONSOR}"}),
          ("pedir_ayuda", {"motivo": "captcha"}), ("terminar", {})])
     by_id = {a["id"]: a for a in result["actions"]}
     assert by_id["f2"]["value"] == ANA["phone"] and by_id["f4"]["value"] == ANA["city"]
-    assert (by_id["f3"]["value"], by_id["f5"]["value"]) == ("Yes", "No")  # the page's own spelling, not the model's
+    assert by_id["f3"]["value"] == "Yes" and "f5" not in by_id  # the page's own spelling, not the model's
     assert result["helps"] == ["captcha"] and len(api.sent) == 2  # the loop ended on terminar, with no third call
 
 
@@ -142,7 +141,7 @@ def test_what_leaves_has_no_value_of_mis_datos_no_sensitive_label_and_the_record
     assert result["sent"][0] == ["Instrucciones fijas de Hunter", agent.SYSTEM] and len(result["sent"]) == 3
     assert first == sent[0]["history"][0]["text"]
     # The second request carries the model's own call as well as the tool's answer, and the record shows both.
-    assert second == "\n\n".join([first, "El modelo pidió: leer_formulario({})",
+    assert second == "\n\n".join([first, "El modelo pidió: leer_formulario({})\n" + agent.HIDDEN_REASONING,
                                   *[r["text"] for r in sent[1]["history"][-1]["results"]]])
     assert [label for label, _ in result["sent"][1:]] == [f"Envío 1 a {result['company']} (respuesta recibida)",
                                                           f"Envío 2 a {result['company']} (respuesta recibida)"]
@@ -270,7 +269,7 @@ def replay(name):
 def test_the_standard_replies_through_the_real_wire_code_fill_what_the_guards_allow(form_world):
     result, opener = replay("estandar.json")
     assert {a["id"]: a["value"] for a in result["actions"] if a["action"] == "fill"} == {
-        "f2": ANA["phone"], "f4": ANA["city"], "f3": "Yes", "f5": "No"}
+        "f2": ANA["phone"], "f4": ANA["city"], "f3": "Yes"}
     assert not [a for a in result["actions"] if a["action"] == "file"]  # files stay with the rules
     first = opener.sent[0]
     assert [t["name"] for t in first["tools"]] == [t["name"] for t in agent.TOOLS] and "tool_choice" not in first
@@ -433,13 +432,13 @@ def test_a_failed_read_of_the_contacts_settings_stops_the_run_but_not_the_card_a
 # ---------- review choices: other people's questions, the whole request against the reservation ----------
 @pytest.mark.parametrize("label", ["Reference's phone number", "Emergency contact phone", "Your manager's email", "Teléfono de tu jefe"])
 def test_a_question_about_another_person_is_not_offered_and_never_gets_the_persons_own_data(form_world, label):
-    # Review choice: a saved phone or email must not answer a question about a reference, a manager or an emergency contact.
+    # A saved phone or email must not answer a question about a reference, a manager or an emergency contact.
     ctx = context(fields=[field("f1", "text", label, name="q1")])
     assert agent.controls(ctx.fields, ctx.decisions) == []
 
 
 def test_a_request_whose_whole_content_passes_what_was_reserved_never_starts(form_world, monkeypatch):
-    # Review choice: the check counts the instructions, tool definitions and the whole history, not only the prompt.
+    # The check counts the instructions, tool definitions and the whole history, not only the prompt.
     monkeypatch.setattr(agent.agente_key, "capacity", lambda *args: 1)
     keychain = Reads()
     with pytest.raises(agent.Unavailable, match="supera lo reservado"):
@@ -455,7 +454,7 @@ def test_the_capacity_checked_is_the_one_the_reservation_pays_for(form_world):
 
 
 def test_each_visit_keeps_its_own_record_of_what_the_model_received(form_world):
-    # Review choice: a record is kept per page load, so one visit never shows the text another sent.
+    # A record is kept per page load, so one visit never shows the text another sent.
     for load in ("load-1", "load-2"):
         ctx = context()
         ctx.load = load
@@ -465,7 +464,7 @@ def test_each_visit_keeps_its_own_record_of_what_the_model_received(form_world):
 
 
 def test_a_saved_yes_with_a_condition_is_not_taken_for_an_unconditional_yes(form_world):
-    # Review choice: reuse a saved answer only for equivalent questions and options; the rest stays for the person.
+    # Reuse a saved answer only for equivalent questions and options; the rest stays for the person.
     saved = agent.Source("respuesta:x", "autorizacion", "Do you have the legal right to work in Mexico?", "choice",
                          "Yes, with a work permit", "Yes, with a work permit")
     plain = agent.Control({"id": "f1", "kind": "radio", "label": "Authorized to work in Mexico?", "options": ["Yes", "No"]},
@@ -473,3 +472,45 @@ def test_a_saved_yes_with_a_condition_is_not_taken_for_an_unconditional_yes(form
     with pytest.raises(agent.Refusal, match="(?i)ninguna opción"):
         agent.Tools([plain], [saved], None, DATA).call("elegir", {"ref": "f1", "fuente": "respuesta:x"})
     assert agent.option_fits("Yes", "Yes") and agent.option_fits("Sí", "Yes") and not agent.option_fits("Yes, until 2027", "Yes")
+
+
+def test_a_saved_need_today_does_not_answer_a_question_about_the_future(form_world):
+    """The page asks «now or in the future»; the saved answer was given for today only, so the person answers it."""
+    tools = tools_for()
+    with pytest.raises(agent.Refusal, match="(?i)misma pregunta"):
+        tools.call("elegir", {"ref": "f5", "fuente": f"respuesta:{SPONSOR}"})
+    today = field("f20", "select", "Is visa sponsorship something you need?", ["Yes", "No"], name="question_20")
+    ctx = context(fields=[*FIELDS, today])
+    tools = agent.Tools(agent.controls(ctx.fields, ctx.decisions), agent.sources(ctx.data, ROLE["key"]), None, ctx.data)
+    tools.call("elegir", {"ref": "f20", "fuente": f"respuesta:{SPONSOR}"})
+    assert tools.actions[0]["value"] == "No"
+
+
+def test_the_requests_of_a_real_wire_run_fit_the_bytes_the_reservation_pays_for(form_world, monkeypatch):
+    held = []
+    real = sr._reserve_call
+    monkeypatch.setattr(sr, "_reserve_call", lambda text, model=None, **kw: (held.append(len((text + json.dumps(kw["schema"])).encode()) + 4096), real(text, model, **kw))[1])
+    result, opener = replay("estandar.json")
+    sent = sum(len(json.dumps(payload).encode()) for payload in opener.sent)
+    assert len(opener.sent) >= 2 and result["actions"]
+    assert held == [agente_key.capacity(agent.prompt(len(agent.controls(context().fields, context().decisions))), agent.SYSTEM, agent.TOOLS)]
+    assert sent < held[0]
+
+
+def test_what_the_model_wrote_beside_its_calls_is_in_the_record_and_its_reasoning_is_named_as_withheld(form_world):
+    history = [{"role": "user", "text": "Q"}, {"role": "assistant", "raw": [], "text": "Voy a leer.", "calls": [("leer_formulario", {})]},
+               {"role": "tool", "results": [{"id": "1", "text": "no", "error": True}]}]
+    text = agent._transcript(history)
+    assert "El modelo escribió: Voy a leer." in text and agent.HIDDEN_REASONING in text and "[rechazada] no" in text
+
+
+def test_a_cut_label_is_not_offered_because_the_cut_may_have_split_a_name(form_world):
+    cut = field("f1", "text", "Mobile number " + "x" * (prefill.MAX_LABEL_READ - len("Mobile number ")), name="q1")
+    ctx = context(fields=[cut])
+    assert agent.controls(ctx.fields, ctx.decisions) == []
+
+
+def test_work_for_the_agent_exists_only_where_the_rules_left_an_offered_question(form_world):
+    ctx = context()
+    assert agent.has_work(ctx.decisions)
+    assert not agent.has_work([{**d, "action": "fill"} for d in ctx.decisions])

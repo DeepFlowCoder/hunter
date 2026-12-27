@@ -7,7 +7,6 @@ what the person typed stays, and the sensitive controls stay empty. Synthetic pa
 """
 import base64
 import json
-import time
 from pathlib import Path
 
 import pytest
@@ -85,6 +84,7 @@ window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
       vacancy: {destinations: [action]}, fields: [{id: "f0", label: "", action: "file", which: "resume"}],
       file: {name: "CV.pdf", data: "%s"}});
   }
+  if (message.stop) return Promise.resolve({stopped: true});  // the server's stop is answered at once, apart from the pending turn
   return new Promise((resolve) => { window.release = () => resolve(window.agentReply); });
 }}}};
 """ % PDF_B64
@@ -145,7 +145,7 @@ def test_a_key_the_person_pressed_while_the_model_worked_keeps_the_agent_from_wr
         press_key(page)
         page.wait("window.sent.some((m) => m.type === 'agent' && m.stop === true)")  # the server is told to stop the turn
         page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}]}}; window.release()")
-        time.sleep(0.5)
+        page.wait(f"({PANEL_TEXT}).includes('Tomaste el control')")  # the late answer arrived and the panel says it was not applied
         assert page.eval("document.getElementsByName('q_phone')[0].value") == ""
     finally:
         page.close()
@@ -215,8 +215,108 @@ def test_a_quiet_refusal_ends_the_wait_without_writing(chrome):
     page = bridge_page(chrome)
     try:
         page.eval("window.agentReply = {quiet: true}; window.release()")
-        time.sleep(0.5)
+        page.wait(f"!({PANEL_TEXT}).includes('está revisando')")
         assert page.eval("[...document.querySelectorAll('input')].every((e) => ['file', 'radio', 'checkbox'].includes(e.type) || e.value === '')")
         assert page.eval("Boolean(document.getElementById('mi-busqueda-panel'))")
     finally:
         page.close()
+
+
+def test_a_node_the_page_swaps_for_an_identical_one_drops_the_turn(chrome):
+    page = bridge_page(chrome)
+    try:
+        phone = phone_id(page)
+        page.eval("(() => { const old = document.getElementsByName('q_phone')[0]; old.replaceWith(old.cloneNode(true)); })()")
+        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}]}}; window.release()")
+        page.wait(f"({PANEL_TEXT}).includes('La página cambió')")
+        assert page.eval("document.getElementsByName('q_phone')[0].value") == ""
+    finally:
+        page.close()
+
+
+def test_a_field_moved_to_another_form_while_the_model_worked_is_not_written(chrome):
+    page = bridge_page(chrome)
+    try:
+        phone = phone_id(page)
+        page.eval("document.getElementsByName('q_phone')[0].setAttribute('form', 'other')")
+        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}]}}; window.release()")
+        page.wait(f"({PANEL_TEXT}).includes('La página cambió')")
+        assert page.eval("document.getElementsByName('q_phone')[0].value") == ""
+    finally:
+        page.close()
+
+
+MENU_PAGE = """<form method=post action=/jobs/1/applications><label>Where do you live?
+<div class="select-control"><input role=combobox aria-haspopup=listbox aria-controls=menu1 name=q_where></div></label>
+<label>Phone <input name=q_p></label></form>
+<div id=menu1 role=listbox hidden><div role=option>Mexico City</div></div>
+<script>document.querySelector('.select-control').addEventListener('mousedown', () => { document.getElementById('menu1').hidden = false; });
+window.picked = 0; document.querySelector('[role=option]').addEventListener('click', () => { window.picked += 1; });</script>"""
+
+
+def test_a_menu_the_person_interrupted_while_it_opened_is_not_picked(chrome, tmp_path):
+    (tmp_path / "menu.html").write_text(MENU_PAGE, encoding="utf-8")
+    page = chrome.open((tmp_path / "menu.html").resolve().as_uri())
+    try:
+        page.eval(FORM_JS)
+        where = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'q_where').id")
+        page.eval("window.halt = false; document.querySelector('.select-control').addEventListener('mousedown', () => { window.halt = true; })")
+        decision = [{"id": where, "label": "", "action": "fill", "value": "Mexico City"}]
+        page.eval(f"MiBusquedaForm.apply({json.dumps(decision)}, {{}}, {{onlyEmpty: true, track: false, stop: () => window.halt}})", wait=True)
+        assert page.eval("window.picked") == 0
+    finally:
+        page.close()
+
+
+# ---------- two Workday steps in a page served from a Workday-looking host ----------
+WORKDAY_STUB = """
+window.sent = []; window.fills = 0; window.linkedin = "https://www.linkedin.com/in/ana-ficticia";
+const labelled = (label) => MiBusquedaForm.describe().filter((f) => f.label === label).map((f) => f.id);
+const action = new URL("/jobs/1234567/applications", document.baseURI).href;
+document.querySelectorAll("form").forEach((f) => { f.setAttribute("action", action); f.setAttribute("method", "post"); });
+window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
+  window.sent.push(message);
+  if (message.type === "fill") {
+    window.fills += 1;
+    const file = window.fills === 2 ? {file: {name: "CV.pdf", data: "%s"}, fields: labelled("Resume/CV").map((id) => ({id, label: "", action: "file", which: "resume"}))} : {fields: []};
+    return Promise.resolve({ok: true, company: "Example Co", title: "Role", agente: true, warnings: [], vacancy: {destinations: [action]}, ...file});
+  }
+  if (message.scope.length === 0) return Promise.resolve({ok: true, helps: [], fields: []});
+  return new Promise((resolve) => setTimeout(() => resolve({ok: true, helps: [], fields: labelled("LinkedIn Profile")
+    .map((id) => ({id, label: "", action: "fill", value: window.linkedin}))}), 300));
+}}}};
+""" % PDF_B64
+
+
+def test_two_workday_steps_each_get_their_turn_and_end_with_the_final_panel_in_chrome(tmp_path_factory):
+    import functools
+    import http.server
+    import threading
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(FIXTURES))
+    handler.log_message = lambda *args: None
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    host = "example.wd1.myworkdayjobs.com"
+    browser = Chrome(tmp_path_factory.mktemp("chrome-workday"), extra=(f"--host-resolver-rules=MAP {host} 127.0.0.1",))
+    page = None
+    try:
+        page = browser.open(f"http://{host}:{server.server_address[1]}/workday.html")
+        page.eval(OPEN_PANEL)
+        page.eval(WORKDAY_STUB)
+        page.eval(FORM_JS)
+        page.eval(BRIDGE_JS)
+        page.wait("window.sent.some((m) => m.type === 'agent')")
+        # The first step has no CV field: nothing of it is the application form, so the agent is asked about nothing.
+        assert page.eval("window.sent.find((m) => m.type === 'agent').scope") == []
+        page.eval("document.getElementById('save-continue').click()")  # the person moves on to the second step
+        page.wait("document.getElementById('input-7').value === window.linkedin", timeout=15)
+        page.wait(f"!({PANEL_TEXT}).includes('está revisando') && ({PANEL_TEXT}).includes('Hunter no envió')")
+        assert page.eval("window.sent.filter((m) => m.type === 'agent').length") == 2
+        assert page.eval("window.fills") == 2
+        assert page.eval("document.getElementById('input-7').value") == "https://www.linkedin.com/in/ana-ficticia"
+        assert page.eval("window.submitted") == 0 and page.eval("window.clickLog") == ["Save and Continue"]
+    finally:
+        if page:
+            page.close()
+        browser.close()
+        server.shutdown()

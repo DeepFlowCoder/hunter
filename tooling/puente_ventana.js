@@ -25,7 +25,6 @@
       }
     }, true);
   }
-  const identity = (f) => JSON.stringify([f.kind, f.name, f.label, f.options]);
 
   async function fill(onlyEmpty = false) {
     const page = location.href;
@@ -52,40 +51,41 @@
                       warnings: answer.warnings || [], check: window === window.top ? form.inspect : undefined };
     form.panel(summary);
     if (answer.agente && window === window.top) {
-      agent(summary, asked, page, described, mine).catch(() => { if (step === mine && form.panelOpen()) form.panel(summary); });
+      agent(summary, asked, page, mine).catch(() => { if (step === mine && form.panelOpen()) form.panel(summary); });
     }
     return { ok: true };
   }
 
   // The form agent's one turn: what the plan left, answered only from the person's own data by code. Its decisions go
   // through form.apply onto controls still empty, like every fill; nothing here presses or sends.
-  async function agent(summary, asked, page, described, mine) {
+  async function agent(summary, asked, page, mine) {
     // Nothing below draws a panel the person closed, and every way out leaves the panel without the waiting line.
     const show = (extra) => { if (step === mine && form.panelOpen()) form.panel({ ...summary, ...extra }); };
     const stopped = (why = "Tomaste el control de la página: el agente se detuvo y no escribió nada.") =>
       show({ agent: { filled: [], helps: [why] } });
     if (epoch !== asked) return stopped(); // the person already touched the page: no turn is started
     show({ working: "El agente de Hunter está revisando lo que falta…" });
+    const scope = form.scopeIds();
+    const snap = form.snapshot(scope);
     waiting = true;
-    const answer = await native.postMessage({ type: "agent", scope: form.scopeIds() }).finally(() => { waiting = false; });
+    const answer = await native.postMessage({ type: "agent", scope }).finally(() => { waiting = false; });
     if (!answer || answer.quiet) return show({});
     if (epoch !== asked) return stopped();
     if (answer.agente_error || !answer.ok) {
       return show({ agent: { filled: [], helps: [], error: answer.agente_error || answer.error || "El agente no respondió." } });
     }
-    // The same questions the model was shown: when the page replaced any of them the whole turn is dropped, never part of it.
-    const now = form.describe();
-    const kept = new Map(described.map((f) => [f.id, identity(f)]));
-    const same = location.href === page && answer.fields.every((d) => {
-      const f = now.find((x) => x.id === d.id);
-      return f && kept.get(d.id) === identity(f);
-    });
-    if (!same) return stopped("La página cambió mientras el agente trabajaba: no escribió nada.");
-    const fields = answer.fields;
-    const results = await form.apply(fields, {}, { onlyEmpty: true, track: true, vacancy: summary.vacancy, page, stop: () => epoch !== asked });
+    // The same live questions the model was shown: when the page replaced, moved or relabelled any of them the whole turn is
+    // dropped, never part of it.
+    form.describe();
+    const map = location.href === page ? form.rebind(snap, answer.fields.map((d) => d.id)) : null;
+    if (!map) return stopped("La página cambió mientras el agente trabajaba: no escribió nada.");
+    const was = new Map([...map].map(([old, now]) => [now, old]));
+    const fields = answer.fields.map((d) => ({ ...d, id: map.get(d.id) }));
+    const results = await form.apply(fields, {}, { onlyEmpty: true, track: true, vacancy: summary.vacancy, page,
+      stop: (d) => epoch !== asked || location.href !== page || !form.intact(snap.get(was.get(d.id))) });
     const done = results.filter((r) => r.done);
     done.forEach((r) => form.mark(r.id, true));
-    const ids = new Set(done.map((r) => r.id));
+    const ids = new Set(done.map((r) => was.get(r.id)));  // the summary still lists the first description's numbers
     const helps = [...answer.helps];
     if (results.length > done.length || epoch !== asked) helps.push("Hay algo que el agente no pudo escribir: revísalo tú.");
     show({ left: summary.left.filter((item) => !ids.has(item.id)), agent: { filled: done, helps } });

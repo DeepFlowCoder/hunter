@@ -346,7 +346,7 @@ receive the questions the rules left, never the values of Mis datos. The extensi
 
 ### The form agent (`agente_formulario.py`, `agente_formulario_ui.py`; use `formulario`)
 
-A run stops before each request when the pass, the activation or the selected model changed, and a `terminar` call ends its round. A Connections file that exists but cannot be read stops the run: nothing is sent when the contact names cannot be masked. A file question counts as a cover letter only by an unmistakable phrase (`prefill.NOTE_FILE_WORDS`); consent text in any control, option or saved question is never offered.
+A run stops before each request when the pass, the activation or the selected model changed, and a `terminar` call ends its round. A Connections file that exists but cannot be read stops the run: nothing is sent when the contact names cannot be masked. A file question counts as a cover letter only by an unmistakable phrase; consent text in any control, option or saved question is never offered.
 
 After the window's rule fill of a load, and only when the person switched the use on at `/formulario/activar`, one model
 turn may answer the leaves the rules kept (an unknown question, an eligibility or choice question; files stay with the rules). The window

@@ -101,17 +101,26 @@
     return named || nearby(common(items), items);
   }
 
-  // A question's label comes from its own <label>, aria-label or legend, never from the text around it, a placeholder or a
-  // title: only those labels are surely its own, and the form agent is shown no other.
-  function hasOwnLabel(items) {
+  // The label a question's own <label>, aria-label or legend gives, or "" when it has none: only such a label is surely the
+  // question's own, never text around it, a placeholder or a title, and the form agent is shown no other.
+  function ownLabelText(items) {
     const el = items[0];
-    if (items.length === 1 && el.labels && el.labels.length && ownText(el.labels[0])) return true;
-    if (el.getAttribute("aria-label") && clean(el.getAttribute("aria-label"))) return true;
+    if (items.length === 1 && el.labels && el.labels.length && ownText(el.labels[0])) return ownText(el.labels[0]);
+    if (items.length === 1 && clean(el.getAttribute("aria-label"))) return clean(el.getAttribute("aria-label"));
     const fieldset = el.closest("fieldset");
     const legend = fieldset && items.every((n) => fieldset.contains(n)) && fieldset.querySelector("legend");
-    if (legend && ownText(legend)) return true;
+    if (legend && ownText(legend)) return ownText(legend);
     const group = el.closest("[role=radiogroup], [role=group]");
-    return Boolean(group && items.every((n) => group.contains(n)) && clean(group.getAttribute("aria-label")));
+    return (group && items.every((n) => group.contains(n)) && clean(group.getAttribute("aria-label"))) || "";
+  }
+
+  // Whether the agent may be shown this question: the text it would see is its own label, and every option is its own text.
+  function agentSafe(entry, items) {
+    if (!entry.label || ownLabelText(items) !== entry.label) return false;
+    if (entry.kind === "radio" || entry.kind === "checkbox") {
+      return items.every((n) => n.labels && n.labels.length && ownText(n.labels[0]) && ownText(n.labels[0]) === clean(n.labels[0].textContent));
+    }
+    return true;
   }
 
   function optionLabel(el) {
@@ -181,7 +190,7 @@
     for (const entry of out) {
       labels.set(entry.id, entry.label);
       const target = controls.get(entry.id);
-      if (entry.label && !(target instanceof Element && entry.kind === "buttons") && hasOwnLabel([].concat(target))) ownLabeled.add(entry.id);
+      if (!(target instanceof Element && entry.kind === "buttons") && agentSafe(entry, [].concat(target))) ownLabeled.add(entry.id);
     }
     return out;
   }
@@ -247,7 +256,7 @@
 
   // react-select style menus: open the question's own menu, pick the option
   // whose text is exactly the wanted one, never type or guess.
-  async function chooseMenu(input, value, label) {
+  async function chooseMenu(input, value, label, stop = () => false) {
     // The control holds the value and the input; the question's own element is the
     // control's parent, which also holds a menu drawn beside it.
     const control = input.closest("[class*='control' i]") || input;
@@ -262,7 +271,7 @@
       wanted = box && [...box.querySelectorAll("[role=option]")].find((o) => norm(o.textContent) === norm(value));
       if (box && !wanted && tries >= 3) break;
     }
-    if (!wanted || !press(wanted, { kind: "option", owner, listbox: box, label })) {
+    if (stop() || !wanted || !press(wanted, { kind: "option", owner, listbox: box, label })) {  // the person may have taken the page while the menu opened
       input.blur();
       return false;
     }
@@ -286,11 +295,11 @@
     return Boolean(target && target.querySelector("button[aria-pressed=true], button[aria-checked=true]"));
   }
 
-  async function fill(target, value, label) {
+  async function fill(target, value, label, stop = () => false) {
     if (Array.isArray(target)) return chooseRadio(target, value, label);
     if (!target || !target.isConnected) return false;
     if (target instanceof HTMLInputElement && target.getAttribute("role") === "combobox" && kindOf(target, "text") === "menu") {
-      return chooseMenu(target, value, label);
+      return chooseMenu(target, value, label, stop);
     }
     if (target instanceof HTMLElement && !(target instanceof HTMLInputElement) && !(target instanceof HTMLSelectElement)
         && !(target instanceof HTMLTextAreaElement)) {
@@ -352,12 +361,12 @@
     guard(true);
     try {
       for (const d of decisions) {
-        if (stop()) break; // the person took the page back: not one more write
+        if (stop(d)) break; // the person took the page back, or the control is no longer the one asked about: not one more write
         const target = controls.get(d.id);
         if (onlyEmpty && answered(target)) continue;
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
-        const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
+        const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id), () => stop(d))
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
         results.push({ ...d, done });
         if (candidate && done && owner) attached.set(target, owner);
@@ -743,7 +752,37 @@
     return [...controls].filter(([id, target]) => ownLabeled.has(id) && [].concat(target).every(inForm)).map(([id]) => id);
   }
 
+  // What the form agent was asked about, by the live nodes and the form each belongs to: describe() numbers the controls anew
+  // every time, so the numbers alone never say which question an answer is for.
+  function snapshot(ids) {
+    return new Map(ids.filter((id) => controls.has(id)).map((id) => {
+      const nodes = [].concat(controls.get(id));
+      return [id, { nodes, owners: nodes.map((n) => ("form" in n ? n.form : null)), label: labels.get(id) }];
+    }));
+  }
+
+  const intact = (entry) => entry.nodes.every((n, i) => n.isConnected && ("form" in n ? n.form : null) === entry.owners[i]);
+
+  // The numbers the same nodes carry after the last describe(), or null when any of them is gone, moved to another form or
+  // asked under another label: the turn is then dropped whole.
+  function rebind(snap, ids) {
+    const now = new Map();
+    for (const [id, target] of controls) {
+      const nodes = [].concat(target);
+      now.set(nodes[0], { id, nodes });
+    }
+    const map = new Map();
+    for (const id of ids) {
+      const was = snap.get(id);
+      const here = was && now.get(was.nodes[0]);
+      const same = here && here.nodes.length === was.nodes.length && here.nodes.every((n, i) => n === was.nodes[i]);
+      if (!same || !intact(was) || labels.get(here.id) !== was.label) return null;
+      map.set(id, here.id);
+    }
+    return map;
+  }
+
   const panelOpen = () => Boolean(document.getElementById("mi-busqueda-panel"));
 
-  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, panelOpen, hasForm, press, watchSteps, inspect, scopeIds });
+  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, panelOpen, hasForm, press, watchSteps, inspect, scopeIds, snapshot, rebind, intact });
 })();

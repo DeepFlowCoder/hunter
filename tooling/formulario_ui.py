@@ -139,7 +139,7 @@ class Views:
         result = self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None, keep=kept)
         before = self.waiting.get((row["key"], load))
         if body.get("main") is True and kept and (before is None or not before["used"]):
-            if agent.controls(kept["fields"], kept["decisions"]) and agent.ready():
+            if agent.has_work(kept["decisions"]) and agent.ready():
                 with self.lock:
                     self.waiting = {k: v for k, v in self.waiting.items() if v["until"] > time.time()}
                     self.waiting[(row["key"], load)] = {"kept": kept, "until": time.time() + AGENT_TTL, "used": False}
@@ -174,9 +174,11 @@ class Views:
             fields = [f for f in kept["fields"] if f["id"] in ids]
             if not fields:
                 return {"agente_error": "No pude identificar con seguridad el formulario de la solicitud: el agente no actúa."}
-            with self.lock:
-                held["used"] = True  # spent only by a turn that has a form to work on: a first Workday step without one leaves it
             decisions = [d for d in kept["decisions"] if d["id"] in ids]
+            if not agent.has_work(decisions):
+                return {"agente_error": "Las reglas ya cubrieron lo que el agente podía llenar aquí: no actúa."}
+            with self.lock:
+                held["used"] = True  # spent only by a turn with a form and work to do: a first Workday step without one leaves it
             ctx = agent.Context(row, fields, decisions, kept["data"], self.prefill.today(),
                                 restricted=kept["system"] == prefill.ANY_SYSTEM, load=load)
 

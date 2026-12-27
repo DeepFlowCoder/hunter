@@ -15,10 +15,17 @@ MAX_LOOKUPS = 8
 MAX_TEXT = 6000  # characters of one lookup's text
 
 
+def _bound(prompt, system, tools):
+    """The text and tool schema one reservation pays for: every request resends the instructions, the prompt and the tool
+    definitions, and later ones carry every lookup text at its ceiling."""
+    carried = prompt * MAX_CALLS + "x" * (MAX_LOOKUPS * MAX_TEXT * (MAX_CALLS - 1))
+    return system * MAX_CALLS + carried, list(tools) * MAX_CALLS
+
+
 def capacity(prompt, system, tools):
-    """The characters `reserve` pays for across the whole loop: a request whose complete content would pass what is left of
-    it must not start."""
-    return (len(system) + len(prompt)) * MAX_CALLS + MAX_LOOKUPS * MAX_TEXT * (MAX_CALLS - 1) + len(json.dumps(list(tools))) * MAX_CALLS
+    """UTF-8 bytes `reserve` pays for across the whole loop, the same count `second_reader.reservation_estimate` makes."""
+    text, schema = _bound(prompt, system, tools)
+    return len((text + json.dumps(schema)).encode("utf-8")) + 4096
 
 
 def reserve(prompt, model, lock, *, system="", tools=()):
@@ -27,10 +34,9 @@ def reserve(prompt, model, lock, *, system="", tools=()):
     at its ceiling. A bound, not a forecast: with Opus it can exceed the default daily budget, and then the person
     raises it. `tools` are the tool definitions every call sends. Raises `claude_code.Failed` when the budget does not
     allow it or the model has no known price."""
-    carried = prompt * MAX_CALLS + "x" * (MAX_LOOKUPS * MAX_TEXT * (MAX_CALLS - 1))
+    text, schema = _bound(prompt, system, tools)
     with lock:
-        token, reason = sr._reserve_call(system * MAX_CALLS + carried, model, system="", schema=list(tools),
-                                         max_output=MAX_OUTPUT * MAX_CALLS)
+        token, reason = sr._reserve_call(text, model, system="", schema=schema, max_output=MAX_OUTPUT * MAX_CALLS)
     if token is None:
         assert reason is not None  # a refused reservation always names why
         raise claude_code.Failed({"budget": "El presupuesto diario no alcanza para esta pregunta; puedes subirlo en "
