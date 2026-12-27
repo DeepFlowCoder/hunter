@@ -19,6 +19,7 @@
     if (!(input instanceof HTMLInputElement) || !input.isConnected) return false;
     // The person chose a file before the window's call arrived: the picker must not open over their choice.
     if (receiving.has(input) && receiving.get(input).cancelled) return false;
+    if (receiving.has(input)) receiving.get(input).started = true;
     try {
       input.showPicker();
       return true;
@@ -27,14 +28,15 @@
     }
   };
 
-  // Fields WebKit is filling with a file the bridge handed over: its trusted input event is the bridge's own, not the person's.
+  // Fields WebKit is filling with a file the bridge handed over: once HunterEntrega has opened the picker (started), the trusted input event
+  // that follows is the bridge's own; any earlier one, even of a same-name file, is the person's.
   // manual: the person chose or dropped a file there meanwhile, so that choice is theirs and is never rewritten.
   const receiving = new Map();
 
   function ownDelivery(event) {
     const state = receiving.get(event.target);
     const input = event.target;
-    return event.type === "input" && !!state && !state.cancelled && input.files.length === 1 && input.files[0].name.normalize() === state.name;
+    return event.type === "input" && !!state && state.started && !state.cancelled && input.files.length === 1 && input.files[0].name.normalize() === state.name;
   }
 
   // -> true when the field took the PDF the window handed it, "manual" when the person put a file there instead, false
@@ -42,7 +44,7 @@
   async function handOff(input, file, which) {
     const mark = String(++marks);
     let took = false;
-    const state = { name: file.name.normalize(), manual: false, cancelled: false };
+    const state = { name: file.name.normalize(), manual: false, cancelled: false, started: false };
     // Read at WebKit's own change event, before the page's handlers, which may upload the file and empty the field.
     const saw = (event) => {
       if (event.target === input) took = input.files.length === 1 && input.files[0].name.normalize() === state.name;

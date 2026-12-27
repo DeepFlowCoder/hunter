@@ -334,6 +334,8 @@ def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the
             page.eval("document.querySelector('input[type=file]').focus()")
             press_key(page)  # the person's own key on that very field, while the hand-off is pending
         page.eval("window.changes = 0; document.addEventListener('change', () => { window.changes += 1; }, true)")
+        if who == "window":  # the window's call reaches the page first, as it does for WebKit's own delivery
+            page.eval("HTMLInputElement.prototype.showPicker = function () {}; window.HunterEntrega(window.sent.find((m) => m.type === 'attach').token)")
         if who == "dropped":
             box = page.eval("(() => { const r = document.querySelector('input[type=file]').getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
             drag = {"items": [], "files": [str(same_name)], "dragOperationsMask": 1}
@@ -464,6 +466,46 @@ def test_a_file_the_page_refuses_to_take_on_the_cv_field_stays_pending_not_chose
         assert "Elegiste tú el archivo" not in panel
         assert "No pude llenarlo" in panel  # still pending for the person
         assert page.eval("document.querySelector('input[type=file]').files.length") == 0
+        assert not page.eval("window.sent.some((m) => m.type === 'agent' && !m.stop)")
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("answer", [True, False], ids=["window-says-handed", "window-says-not-handed"])
+def test_a_same_name_file_chosen_in_the_picker_before_the_window_call_is_kept(chrome, tmp_path, answer):
+    # Intent (a field the person acted on is never rewritten): a CV.pdf they pick themselves is theirs even though its name is
+    # the one Hunter expects, when it arrives before the window opened its own picker.
+    mine = tmp_path / "elsewhere" / "CV.pdf"
+    mine.parent.mkdir()
+    mine.write_bytes(b"%PDF-1.4 the person's own CV, not Hunter's\n")
+    pdf = tmp_path / "CV.pdf"
+    pdf.write_bytes(b"%PDF-1.4 synthetic cv for tests\n")
+    page = chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
+    try:
+        page.eval(OPEN_PANEL)
+        page.eval(STUB)
+        page.eval("""
+          const send = window.webkit.messageHandlers.hunter.postMessage;
+          window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
+            ? (window.sent.push(m), new Promise((resolve) => { window.releaseFile = (handed) => resolve({handed}); }))
+            : send(m);
+          window.pickers = 0;
+          HTMLInputElement.prototype.showPicker = function () { window.pickers += 1; };""")
+        page.eval(FORM_JS)
+        page.eval(BRIDGE_JS)
+        page.wait("window.sent.some((m) => m.type === 'attach')")
+        root = page.chrome.send("DOM.getDocument", {}, page.session)["root"]["nodeId"]
+        node = page.chrome.send("DOM.querySelector", {"nodeId": root, "selector": "input[type=file]"}, page.session)["nodeId"]
+        page.eval("window.changes = 0; document.addEventListener('change', () => { window.changes += 1; }, true)")
+        page.chrome.send("DOM.setFileInputFiles", {"files": [str(mine)], "nodeId": node}, page.session)
+        token = page.eval("window.sent.find((m) => m.type === 'attach').token")
+        assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is False
+        assert page.eval("window.pickers") == 0
+        page.eval(f"window.releaseFile({json.dumps(answer)})")
+        page.wait(f"({PANEL_TEXT}).includes('Elegiste tú el archivo')")
+        kept = page.eval("(async () => { const f = document.querySelector('input[type=file]').files; return [f.length, f[0] && f[0].name, f[0] && await f[0].text()]; })()", wait=True)
+        assert kept == [1, "CV.pdf", mine.read_text()]
+        assert page.eval("window.changes") == 1
         assert not page.eval("window.sent.some((m) => m.type === 'agent' && !m.stop)")
     finally:
         page.close()
