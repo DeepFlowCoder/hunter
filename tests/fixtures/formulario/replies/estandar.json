@@ -1,0 +1,77 @@
+{
+ "note": "Written by hand in the wire format of Anthropic's tool use; not recorded from a live model. {RIGHT} and {SPONSOR} are replaced by the saved answers' ids.",
+ "replies": [
+  {
+   "type": "message",
+   "role": "assistant",
+   "model": "claude-haiku-5-5",
+   "stop_reason": "tool_use",
+   "usage": {
+    "input_tokens": 2400,
+    "output_tokens": 260
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_1",
+     "name": "leer_formulario",
+     "input": {}
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "role": "assistant",
+   "model": "claude-haiku-5-5",
+   "stop_reason": "tool_use",
+   "usage": {
+    "input_tokens": 2400,
+    "output_tokens": 260
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_2",
+     "name": "llenar",
+     "input": {
+      "ref": "f2",
+      "fuente": "dato:phone"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_3",
+     "name": "llenar",
+     "input": {
+      "ref": "f4",
+      "fuente": "dato:city"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_4",
+     "name": "elegir",
+     "input": {
+      "ref": "f3",
+      "fuente": "respuesta:{RIGHT}"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_5",
+     "name": "elegir",
+     "input": {
+      "ref": "f5",
+      "fuente": "respuesta:{SPONSOR}"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_7",
+     "name": "terminar",
+     "input": {}
+    }
+   ]
+  }
+ ]
+}

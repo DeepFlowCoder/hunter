@@ -113,9 +113,9 @@ def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, pa
     calls = []
     real = prefill_ui.Views.fill_plan
 
-    def counted(self, path, row, system, url, body, version=""):
+    def counted(self, path, row, system, url, body, version="", **kept):
         calls.append((row["key"], system, url))
-        return real(self, path, row, system, url, body, version)
+        return real(self, path, row, system, url, body, version, **kept)
     monkeypatch.setattr(prefill_ui.Views, "fill_plan", counted)
     monkeypatch.setenv("HUNTER_FORM_BASE", employer)
     monkeypatch.setenv("HUNTER_FORM_KEY", role)

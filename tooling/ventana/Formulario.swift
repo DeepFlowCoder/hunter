@@ -14,10 +14,10 @@ final class ServidorDeVentana {
     init(base: URL, clave: String) { self.base = base; self.clave = clave }
 
     /// `fin` runs on the main queue with the HTTP status (0 when nothing answered) and the JSON object of the answer.
-    func pedir(_ ruta: String, _ cuerpo: [String: Any], _ fin: @escaping (Int, [String: Any]) -> Void) {
+    func pedir(_ ruta: String, _ cuerpo: [String: Any], espera: TimeInterval = 60, _ fin: @escaping (Int, [String: Any]) -> Void) {
         guard let url = URL(string: ruta, relativeTo: base)?.absoluteURL,
               let datos = try? JSONSerialization.data(withJSONObject: cuerpo) else { fin(0, [:]); return }
-        var pedido = URLRequest(url: url, timeoutInterval: 60)
+        var pedido = URLRequest(url: url, timeoutInterval: espera)
         pedido.httpMethod = "POST"
         pedido.setValue("application/json", forHTTPHeaderField: "Content-Type")
         pedido.setValue(clave, forHTTPHeaderField: "X-Ventana-Clave")
@@ -58,6 +58,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     /// The one open panel a hand-off may answer, set only while the window's call into that frame runs.
     private var entrega: (marco: WKFrameInfo, copia: URL)?
     private var entregada = false
+    private var eligiendo = false  // the person's own file panel is open
     /// This window's private folder (0700) of the copies it handed to the page, each 0600 in a folder of its own. WebKit
     /// reads a chosen file from its path when the page sends it, so they stay until the window closes or Hunter quits.
     private(set) var carpetaDeCopias: URL?
@@ -134,7 +135,19 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         web.load(URLRequest(url: url))
     }
 
+    /// A turn of the form agent waiting for the model when the load it belongs to ends (window closed, page replaced): Hunter
+    /// is told, so no further request of that turn goes out. A request already sent is not taken back.
+    private var agenteEnCurso = false
+    /// Which request is the one in flight: a stopped turn's late reply must not clear the flag of the turn that replaced it.
+    private var turnoNumero = 0
+    private func detenerTurno() {
+        guard agenteEnCurso else { return }
+        agenteEnCurso = false
+        servidor.pedir("/llenar/ventana/agente", ["key": clave, "load": carga, "stop": true]) { _, _ in }
+    }
+
     func windowWillClose(_ n: Notification) {
+        detenerTurno()
         web.navigationDelegate = nil
         web.uiDelegate = nil
         web.configuration.userContentController.removeAllScriptMessageHandlers()
@@ -177,7 +190,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
 
     // MARK: navigation: https only, never LinkedIn, no downloads
 
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { carga = UUID().uuidString; archivos = [:] }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { detenerTurno(); carga = UUID().uuidString; archivos = [:] }
 
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let u = a.request.url else { decisionHandler(.cancel); return }
@@ -206,7 +219,10 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
             completionHandler([e.copia])
             return
         }
-        completionHandler(elegirArchivos(o))
+        eligiendo = true
+        let elegidos = elegirArchivos(o)
+        eligiendo = false
+        completionHandler(elegidos)
     }
     func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping () -> Void) {
         let a = NSAlert(); a.messageText = m; a.addButton(withTitle: "Aceptar"); a.runModal(); completionHandler()
@@ -220,11 +236,26 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
 
     /// Only the bridge of this world asks, and only about the frame it runs in. The reply is what Hunter answered.
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
-        guard m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any],
-              let marco = m.frameInfo.request.url ?? web.url, permitir(marco)
+        guard m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], let tipo = cuerpo["type"] as? String,
+              tipo == "fill" || tipo == "agent" || tipo == "attach", let marco = m.frameInfo.request.url ?? web.url, permitir(marco)
         else { replyHandler(nil, "Petición no válida."); return }
-        if cuerpo["type"] as? String == "attach" { entregar(cuerpo, en: m.frameInfo, replyHandler); return }
-        guard cuerpo["type"] as? String == "fill", let campos = cuerpo["fields"] as? [Any] else { replyHandler(nil, "Petición no válida."); return }
+        if tipo == "attach" { entregar(cuerpo, en: m.frameInfo, replyHandler); return }
+        // The form agent's turn (`agente` on the server) carries no fields: the server kept what this load's fill described.
+        if tipo == "agent" {
+            let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)),
+                                         "main": m.frameInfo.isMainFrame, "scope": (cuerpo["scope"] as? [Any]) ?? [],
+                                         "stop": (cuerpo["stop"] as? Bool) ?? false]
+            let numero = turnoNumero + 1
+            if pedido["stop"] as? Bool != true && m.frameInfo.isMainFrame { turnoNumero = numero; agenteEnCurso = true }
+            servidor.pedir("/llenar/ventana/agente", pedido, espera: 170) { [weak self] estado, json in
+                if pedido["stop"] as? Bool != true, self?.turnoNumero == numero { self?.agenteEnCurso = false }
+                if estado == 200 { replyHandler(json.merging(["ok": true]) { a, _ in a }, nil); return }
+                if estado == 403 { replyHandler(["ok": false, "quiet": true], nil); return }
+                replyHandler(["ok": false, "error": (json["error"] as? String) ?? "Hunter no respondió."], nil)
+            }
+            return
+        }
+        guard let campos = cuerpo["fields"] as? [Any] else { replyHandler(nil, "Petición no válida."); return }
         let direccion = direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)
         let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccion), "main": m.frameInfo.isMainFrame, "fields": campos]
         let cargaPedida = carga
@@ -267,6 +298,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     /// goes in through WebKit's own file chooser, answered here with a copy and no panel, as a file the person picks: the
     /// field shows its name. WebKit opens the chooser only for a user gesture, which a script the app runs counts as.
     private func entregar(_ cuerpo: [String: Any], en marco: WKFrameInfo, _ responder: @escaping (Any?, String?) -> Void) {
+        // The person already opened their own panel: Hunter's copy never goes over what they are choosing, and the bridge is told why.
+        if eligiendo { responder(["handed": false, "choosing": true], nil); return }
         guard entrega == nil, let cual = cuerpo["which"] as? String, let a = archivos[cual], let marca = cuerpo["token"] as? String,
               let copia = copiar(a) else { responder(["handed": false], nil); return }
         entrega = (marco, copia)

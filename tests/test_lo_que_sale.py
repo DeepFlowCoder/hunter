@@ -52,6 +52,9 @@ PROMISES = {
     "asistente": ("tu CV maestro sin tu nombre completo ni tus datos de contacto",
                   ["tests.test_agente_tarjeta:test_what_leaves_has_no_email_phone_link_or_contact_name_and_the_reads_"
                    "come_back_clean"]),
+    "formulario": ("sin tus datos de contacto",
+                   ["tests.test_agente_formulario:test_what_leaves_has_no_value_of_mis_datos_no_sensitive_label_and_the_record_"
+                    "equals_what_was_sent"]),
     "negociacion": ("sin ninguna cifra",
                     ["tests.test_negociacion_ai:test_the_request_names_the_terms_and_the_ask_but_carries_no_figure_"
                      "and_no_name"]),

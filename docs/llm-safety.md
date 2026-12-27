@@ -169,6 +169,7 @@ What goes through it, per use:
 | `coaching` | the whole text, links included, before names become `[PRIVADO]` | — |
 | `perfil` | Hunter's voice, «Armar mis listas» and the public profile, each whole (the public profile also hides the city) | — |
 | `asistente` | what each tool returns and what the person types, links included, then contact names | — |
+| `formulario` | the form's labels and options and the names of the saved sources, then contact names; values never | — |
 | `negociacion` | the whole text | — |
 | `correo` | the subject and an excerpt of at most `MAX_BODY`, links and codes removed | — |
 | `preparacion` | the whole text: posting, bank, pasted tips and the company page | — |
@@ -299,6 +300,23 @@ The request box of an opportunity card answers through any provider that has a k
   probe. The committed cases are replies recorded once from Claude Haiku 5.5 on invented data, replayed with the code's own checks; a disobedient model is scripted inside `tests/test_caso_peticiones.py`, since the recorded one never misbehaved.
 
 Tests: `tests/test_agente_tarjeta.py`, `tests/test_caso_peticiones.py`.
+
+### The form agent (`agente_formulario.py`, use `formulario`)
+
+One tool loop per filled page (`providers.call_tools`, the same engine and reservation as the card agent), asked by the form
+window after its rule fill. Safety rules; the screens are in `docs/prellenado.md`.
+
+- **What leaves**: the fixed prompt and an outline of the controls the rules left inside the application form (label, options,
+  the topic Hunter assigned) with the names of the saved sources of those topics (`dato:phone`, `respuesta:<id>`, never their
+  words). No company or title. Never the value of Mis datos, the CV, mail or contacts, and never a control the rules classify as
+  demographic, salary, consent or «¿usaste IA?», nor a legal term. Everything goes through `datos.scrub` and `agente.scrub`.
+  «Ver lo que recibió el modelo» on `/formulario/activar` shows, per request of one page load, the content Hunter prepared (with the model's earlier calls and each tool's answer, never a key or internal reasoning), as an attempt or, once Hunter read the reply, as a confirmed response: after a network failure it cannot know whether the provider received it, and it is not a copy of the bytes sent. Only the visit of Hunter whose press actually opened the form window sees it: the button asks `POST /formulario/visita` (session and CSRF, Mac only) for a one-use token, the window returns it when it opens the form, and a press that only brings an open window forward, a failed registration, an expired or forged token leave the receipt to nobody; another visit, and the phone, never see it. Closing the window or loading another page while the model works tells Hunter, which sends no further request of that turn (one already sent is not taken back).
+- **The reply is never trusted**: the model names a control and a source; code checks the control was offered, the source
+  is of the same topic, the option exists on the page and agrees with the saved answer, then writes the value itself. Any
+  other call is refused with a fixed sentence and adds no action. There is no navigation, free text, advance or submit tool.
+- **Money and key**: the worst case is reserved by `agente_key.reserve` before the Keychain is read, and no request starts if its complete content (instructions, tools, history) would pass what is left of that reservation (`via: "formulario"`,
+  in `BUDGET_VIAS`); one activation per provider and model; the Claude plan is refused by `providers.accepts`.
+- **Tests**: `tests/test_agente_formulario.py` (guards, hostile replies, budget before key, cost), `tests/test_lo_que_sale.py`.
 
 ### Public profile (`perfil_publico.py`, `perfil_publico_ui.py`)
 
