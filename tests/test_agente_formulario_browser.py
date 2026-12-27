@@ -398,6 +398,38 @@ def test_a_hand_off_that_arrives_after_the_person_chose_a_file_opens_no_picker_a
         page.close()
 
 
+def test_text_dropped_on_another_answer_stops_the_agent_but_not_the_pdf_hand_off(chrome, tmp_path):
+    # Intent (taking the page back is global, a chosen file belongs to one field): text dropped elsewhere must not make
+    # an empty CV field read as «Elegiste tú el archivo» nor stop the window from opening its picker.
+    page = chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
+    try:
+        page.eval(OPEN_PANEL)
+        page.eval(STUB)
+        page.eval("""
+          const send = window.webkit.messageHandlers.hunter.postMessage;
+          window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
+            ? (window.sent.push(m), new Promise((resolve) => { window.releaseFile = (handed) => resolve({handed}); }))
+            : send(m);
+          window.pickers = 0;
+          HTMLInputElement.prototype.showPicker = function () { window.pickers += 1; };""")
+        page.eval(FORM_JS)
+        page.eval(BRIDGE_JS)
+        page.wait("window.sent.some((m) => m.type === 'attach')")
+        box = page.eval("(() => { const r = document.getElementsByName('q_phone')[0].getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+        drag = {"items": [{"mimeType": "text/plain", "data": "hola"}], "files": [], "dragOperationsMask": 1}
+        for kind in ("dragEnter", "dragOver", "drop"):
+            page.chrome.send("Input.dispatchDragEvent", {"type": kind, "x": box["x"], "y": box["y"], "data": drag}, page.session)
+        token = page.eval("window.sent.find((m) => m.type === 'attach').token")
+        assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is True
+        assert page.eval("window.pickers") == 1
+        page.eval("window.releaseFile(false)")
+        page.wait(f"({PANEL_TEXT}).includes('Tomaste el control')")
+        assert "Elegiste tú el archivo" not in page.eval(PANEL_TEXT)
+        assert page.eval("document.querySelector('input[type=file]').files.length") == 1  # Hunter's fallback copy, not an empty field called chosen
+    finally:
+        page.close()
+
+
 def test_a_question_the_page_replaced_drops_the_whole_turn_not_only_that_question(chrome):
     page = bridge_page(chrome)
     try:

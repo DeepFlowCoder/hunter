@@ -80,10 +80,13 @@
   // is dropped, so a late answer never writes under their hands.
   for (const type of ["pointerdown", "keydown", "input", "drop"]) {
     document.addEventListener(type, (event) => {
-      // Another file in a field that is waiting for Hunter's is the person's choice: form.js must not write over it.
-      if (event.isTrusted && type === "input" && !ownDelivery(event) && receiving.has(event.target)) receiving.get(event.target).manual = true;
-      // A same-name file dropped on the field raises no input event of its own: any file dropped while a hand-off is pending is the person's choice.
-      if (event.isTrusted && type === "drop") for (const state of receiving.values()) state.manual = true;
+      // Taking the page back stops the agent anywhere; a file chosen or dropped counts as the person's only for the field it landed in
+      // and only when it carries a file, so text dropped on another answer never cancels a hand-off.
+      const state = receiving.get(event.target);
+      if (event.isTrusted && state && !ownDelivery(event)) {
+        const files = type === "drop" ? event.dataTransfer && event.dataTransfer.files : type === "input" ? event.target.files : null;
+        if (files && files.length > 0) state.manual = true;
+      }
       if (event.isTrusted && !ownDelivery(event) && !event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) {
         epoch += 1;
         stopWaiting();
