@@ -164,6 +164,7 @@
     watching.abort();
     watching = new AbortController();
     picked = new Set();
+    foreign = new Set();
     base = null;
     stopWhy = null;
     const described = form.describe({ windowOnly: true });
@@ -179,8 +180,10 @@
     // "manual": the person put a file in that field themselves; it is neither Hunter's attachment nor a task left for them.
     const chosen = results.filter((r) => r.action === "file" && r.done === "manual");
     const filled = results.filter((r) => r.action !== "leave" && r.done && r.done !== "manual");
+    const noteOf = (r) => (r.action === "file" && foreign.has(form.targetOf(r.id))
+      ? "Apareció un archivo que no elegiste: revisa que sea el que quieres enviar." : "No pude llenarlo: hazlo tú.");
     const left = results.filter((r) => r.action === "leave" || !r.done)
-      .map((r) => (r.action === "leave" ? r : { ...r, note: r.note || "No pude llenarlo: hazlo tú." }));
+      .map((r) => (r.action === "leave" ? r : { ...r, note: r.note || noteOf(r) }));
     results.filter((r) => r.done !== "manual").forEach((r) => form.mark(r.id, r.action !== "leave" && r.done, r.origin, true));
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
     const summary = { company: answer.company, title: answer.title, vacancy: answer.vacancy, filled, left, chosen,
