@@ -68,7 +68,7 @@
   // is dropped, so a late answer never writes under their hands.
   for (const type of ["pointerdown", "keydown", "input"]) {
     document.addEventListener(type, (event) => {
-      if (event.isTrusted && !receiving.has(event.target) && !event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) {
+      if (event.isTrusted && !(event.type === "input" && receiving.has(event.target)) && !event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) {
         epoch += 1;
         stopWaiting();
       }

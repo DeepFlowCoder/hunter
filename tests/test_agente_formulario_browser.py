@@ -304,7 +304,8 @@ def test_a_key_the_person_pressed_while_the_model_worked_keeps_the_agent_from_wr
         page.close()
 
 
-def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the_page_back(chrome, tmp_path):
+@pytest.mark.parametrize("pressed", [False, True], ids=["no-intervention", "key-on-the-field"])
+def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the_page_back(chrome, tmp_path, pressed):
     # Intent (the form agent keeps the person's immediate control and the PDF's visible name): WebKit's own delivery of the
     # document fires a trusted input event on the field; it must not end the turn before the agent asks the model.
     pdf = tmp_path / "CV.pdf"
@@ -323,13 +324,20 @@ def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the
         page.wait("window.sent.some((m) => m.type === 'attach')")
         root = page.chrome.send("DOM.getDocument", {}, page.session)["root"]["nodeId"]
         node = page.chrome.send("DOM.querySelector", {"nodeId": root, "selector": "input[type=file]"}, page.session)["nodeId"]
+        if pressed:
+            page.eval("document.querySelector('input[type=file]').focus()")
+            press_key(page)  # the person's own key on that very field, while the hand-off is pending
         page.chrome.send("DOM.setFileInputFiles", {"files": [str(pdf)], "nodeId": node}, page.session)  # trusted input and change
         page.eval("window.releaseFile()")
-        page.wait("window.sent.some((m) => m.type === 'agent' && !m.stop)")
-        page.eval("window.agentReply = {ok: true, helps: [], fields: []}; window.release()")
-        page.wait(f"({PANEL_TEXT}).includes('llenó')")
-        assert "Tomaste el control" not in page.eval(PANEL_TEXT)
-        assert not page.eval("window.sent.some((m) => m.stop === true)")
+        if pressed:
+            page.wait(f"({PANEL_TEXT}).includes('Tomaste el control')")
+            assert not page.eval("window.sent.some((m) => m.type === 'agent')")
+        else:
+            page.wait("window.sent.some((m) => m.type === 'agent' && !m.stop)")
+            page.eval("window.agentReply = {ok: true, helps: [], fields: []}; window.release()")
+            page.wait(f"({PANEL_TEXT}).includes('llenó')")
+            assert "Tomaste el control" not in page.eval(PANEL_TEXT)
+            assert not page.eval("window.sent.some((m) => m.stop === true)")
     finally:
         page.close()
 
