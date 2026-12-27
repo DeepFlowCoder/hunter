@@ -27,6 +27,7 @@ class Views:
     def routes(self):
         return [
             rutas.Route("GET", "/envio", self.show),
+            rutas.Route("GET", "/envio/pdf", self.pdf),
             rutas.Route("POST", "/envio/permitir", self.permit, mac_only="Solo desde la Mac."),
             rutas.Route("POST", "/envio/quitar", self.remove, mac_only="Solo desde la Mac."),
             rutas.Route("POST", "/envio/tope", self.set_cap, mac_only="Solo desde la Mac."),
@@ -80,6 +81,10 @@ class Views:
         except ValueError:
             return False
 
+    def _earlier_other(self, row, entry):
+        """Another attempt of this role (not the one now asking) or an unreadable folder of receipts."""
+        return any(a["key"] == row["key"] and a["id"] != entry["id"] and a["outcome"] != "cancelada" for a in envio_auto.attempts())
+
     def state_of(self, row, now=None):
         """One word for the role's permit, read by the screen and by the vacancy's page: activo, cambio (the case moved
         since it was given), enviando (the press is armed or running), enviada/rechazada/desconocida (an attempt happened)
@@ -123,7 +128,8 @@ class Views:
                "<p class=sub>Hunter llena la página de la empresa y, si todo se cumple, pulsa Enviar una sola vez. "
                "El permiso es de esta vacante, se usa una vez y vence en 24 horas. Lo quitas con un clic hasta el instante de enviar.</p>",
                "<div class=box><h3>Lo que saldría</h3><ul>"
-               f"<li>CV: {_e(files['pdf'] or 'no hay PDF: no hay nada que enviar')}</li>"
+               f"<li>CV: {_e(files['pdf'] or 'no hay PDF: no hay nada que enviar')}"
+               + (f' · <a href="/envio/pdf?k={urllib.parse.quote(row["key"], safe="")}" target=_blank>Ver este PDF</a>' if files["pdf"] else "") + "</li>"
                + "".join(f"<li>{_e(label)}: {_e(value)}</li>" for label, value in files["personal"].items())
                + (f"<li>Nota aprobada, como archivo o texto si el formulario la pide:<blockquote>{_e(files['note'])}</blockquote></li>"
                   if files["note"] else "<li>Nota: ninguna</li>")
@@ -132,7 +138,8 @@ class Views:
         conditions = ["Sigue en preparación y pasa tu puntaje, o tiene tu razón guardada para postular.",
                       "Es la página propia de esta vacante, en un sistema que ya ganó el envío y que no prohíbe los envíos automáticos.",
                       "Todo lo obligatorio tiene respuesta de tus datos; sin captcha, contraseña ni pregunta sobre IA.",
-                      "Solo acepta consentimientos que guardaste; no tocaste la página; hay un solo botón final.",
+                      "Hunter aún no consulta consentimientos guardados: si la página pide uno, el clic es tuyo. No tocaste la página; hay un solo botón final.",
+                      "Solo envía un formulario que puede comprobar: cada respuesta es una que Hunter puso y no cambió, y el único archivo es tu CV. Si no, el clic es tuyo.",
                       f"No llegaste al tope diario ({envio_auto.cap()}) y no hubo un intento antes."]
         out.append("<div class=box><h3>Hunter solo envía si todo esto se cumple</h3><ul>"
                    + "".join(f"<li>{_e(c)}</li>" for c in conditions)
@@ -150,7 +157,7 @@ class Views:
                     "desconocida": "No pude saber si llegó."}[state]
             out.append(f"<p class=warn>Esta vacante ya tuvo un intento de envío. {_e(said)} Hunter no lo repite: revisa su página tú.</p>")
             pending = envio_auto.attempt_of(row["key"])
-            if state == "enviando" and pending and not pending.get("armed"):
+            if pending and pending["outcome"] is None and not pending.get("armed"):
                 out.append(f"<form method=post action=/envio/quitar>{hidden(h, k=row['key'])}"
                            "<button class=t>Cancelar el envío antes del clic</button></form>")
         elif permit:
@@ -173,6 +180,18 @@ class Views:
                        + f'<script nonce="{_e(h.nonce)}">(() => {{ const p = window.webkit && window.webkit.messageHandlers && '
                        f'window.webkit.messageHandlers.llenar; if (p) p.postMessage({{clave: {json.dumps(row["key"])}}}); }})();</script>')
         h.page("/por-enviar", "Permiso para enviar", "".join(out))
+
+    def pdf(self, h):
+        """The exact PDF whose digest the permit is bound to, so the person can read it where they give the permission."""
+        row = self.prefill.find_row(h.q.get("k", ""))
+        if row is None or row.get("status") not in prefill.PREPARING:
+            return h._plain(404, "Esa vacante no está en preparación.")
+        saved = applications.packet(row)
+        variant = saved[1]["variant"] if saved else applications.variant(row, self.prefill.score(row))
+        path, _ = prefill.choose_pdf(row, variant)
+        if not path:
+            return h._plain(404, "No hay PDF de tu CV para esta vacante.")
+        h._send(200, path.read_bytes(), "application/pdf", [("Content-Disposition", "inline; filename=" + json.dumps(path.name))])
 
     def _back(self, h, key, kind, text, extra=""):
         h._flash(kind, text)
@@ -233,14 +252,17 @@ class Views:
         for item in raw:
             if not isinstance(item, dict) or not isinstance(item.get("label"), str) or not isinstance(item.get("value"), str):
                 raise ValueError("Lectura no válida.")
-            out.append({"label": item["label"][:300], "type": str(item.get("type") or "")[:20], "value": item["value"][:3000]})
+            if len(item["label"]) > 300 or len(item["value"]) > 3000 or len(str(item.get("type") or "")) > 20:
+                raise ValueError("Lectura no válida.")  # a receipt that would cut a value is no receipt: Hunter abstains
+            out.append({"label": item["label"], "type": str(item.get("type") or ""), "value": item["value"]})
         return out
 
     def _file_ok(self, sent, files):
         """The attached file is the CV that was shown: the name the fill gives the upload and the size of the PDF of the case.
         Hunter places those bytes itself from the shown PDF; the page only reports name and size back."""
         wanted = f"{files['upload']}|{files['size']}"
-        return any(x["type"] == "file" and x["value"] == wanted for x in sent)
+        attached = [x["value"] for x in sent if x["type"] == "file" and x["value"]]
+        return bool(attached) and all(value == wanted for value in attached)  # no other file (a cover letter, a stray one) goes out
 
     def enviar(self, body):
         """The window asks whether Hunter may press this role's send button now. No permit: silence (PermissionError);
@@ -300,6 +322,14 @@ class Views:
             reason = envio_auto.VERDICTS["caso_cambio"]
         elif body.get("forbids") is not False:
             reason = envio_auto.VERDICTS["prohibido"]
+        elif self.clock() >= entry.get("expires", 0):
+            reason = envio_auto.VERDICTS["sin_permiso"]
+        elif not self.gate_ok(row):
+            reason = envio_auto.VERDICTS["puntaje"]
+        elif envio_auto.applied(row["key"]) or self._earlier_other(row, entry):
+            reason = envio_auto.VERDICTS["intento_previo"]
+        elif envio_auto.sent_today(self.clock()) > envio_auto.cap():
+            reason = envio_auto.VERDICTS["tope"].format(cap=envio_auto.cap())
         if not reason and not entry["armed"]:
             reason = envio_auto.arm(entry["id"], str(body.get("load") or ""), self._sent(body.get("sent")))
         if reason and not entry["armed"]:
@@ -340,7 +370,7 @@ class Views:
         entry = envio_auto.attempt_of(row["key"])
         load, confirmed = str(body.get("load") or ""), body.get("confirmed")
         if body.get("attempt") is not None:
-            if entry is None or entry["outcome"] is not None or body.get("attempt") != entry["id"] or body.get("outcome") not in envio_auto.OUTCOMES:
+            if entry is None or entry["outcome"] is not None or body.get("attempt") != entry["id"] or load != entry["load"] or body.get("outcome") not in envio_auto.OUTCOMES:
                 raise ValueError("Resultado no válido.")
             outcome = body["outcome"]
         elif isinstance(confirmed, bool) and confirmed and entry and entry["outcome"] is None and entry["armed"] \

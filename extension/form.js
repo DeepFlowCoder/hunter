@@ -28,6 +28,7 @@
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
   let application;
   let applicationForm;
+  const decided = new Map(); // control -> the value it read right after the fill wrote it
   let applicationPage; // the document address when the application was identified: a same-document navigation ends the reading
   let vacancy; // {destinations}: the application addresses the app recognises for the chosen vacancy, sent with the answer
 
@@ -342,6 +343,7 @@
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
+        if (done && target) decided.set(target, d.action === "file" ? null : String(d.value ?? ""));
         results.push({ ...d, done });
         if (candidate && done && owner) attached.set(target, owner);
       }
@@ -699,22 +701,41 @@
   // What the application form would send, in its own order: the form that owns a file field, every control but hidden
   // fields, buttons and passwords (those are never read). A file is its name and size. Read-only: it writes nothing.
   const UNLISTED = new Set(["hidden", "password", "submit", "button", "image", "reset"]);
+  const valueOf = (el, type) => {
+    if (type === "file") return [...(el.files || [])].map((f) => `${f.name}|${f.size}`).join(",");
+    if (type === "checkbox" || type === "radio") return el.checked ? "sí" : "";
+    if (el instanceof HTMLSelectElement) return [...el.selectedOptions].filter((o) => o.value !== "").map((o) => clean(o.text)).join(", ");
+    return el.value;
+  };
+  // Only the application form the fill identified (the one that owns the attached CV): another form of the page is never read.
   function snapshot() {
-    const file = [...document.querySelectorAll("input[type=file]")].find((f) => f.form);
-    if (!file) return null;
+    const owner = applicationForm && applicationForm.deref();
+    if (!owner || !owner.isConnected) return null;
     const out = [];
-    for (const el of ownerList.call(file.form)) {
+    for (const el of ownerList.call(owner)) {
       if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) continue;
       const type = (el.type || "").toLowerCase();
       if (UNLISTED.has(type)) continue;
-      let value;
-      if (type === "file") value = [...(el.files || [])].map((f) => `${f.name}|${f.size}`).join(",");
-      else if (type === "checkbox" || type === "radio") value = el.checked ? "sí" : "";
-      else if (el instanceof HTMLSelectElement) value = [...el.selectedOptions].filter((o) => o.value !== "").map((o) => clean(o.text)).join(", ");
-      else value = el.value;
-      out.push({ el, label: labelOf(el) || el.getAttribute("name") || "", type, value });
+      out.push({ el, label: labelOf(el) || el.getAttribute("name") || "", type, value: valueOf(el, type) });
     }
     return out;
+  }
+
+  // What the fill wrote, control by control: the only answers Hunter vouches for. `verify` counts
+  // the controls of the identified form that hold something nobody here wrote (`unexplained`: the page's own, custom or
+  // late values) and those Hunter wrote that no longer read the same (`changed`).
+  function verify() {
+    const now = snapshot() || [];
+    const unexplained = now.filter((e) => e.value !== "" && !decided.has(e.el)).length;
+    const changed = [...decided].filter(([el, wrote]) => {
+      if (!el.isConnected) return true;
+      const type = (el.type || "").toLowerCase();
+      const value = valueOf(el, type);
+      if (wrote === null || type === "checkbox" || type === "radio") return value === ""; // a file or a choice: still there
+      if (el instanceof HTMLSelectElement) return ![...el.selectedOptions].some((o) => o.value === wrote || clean(o.text) === clean(wrote));
+      return value !== wrote;
+    }).length;
+    return { unexplained, changed, decided: decided.size };
   }
 
   // The page itself says it does not take automated applications: Hunter fills it and leaves the click to the person.
@@ -747,5 +768,5 @@
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
-  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect: () => inspect(), finalButton, snapshot, forbids, received });
+  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect: () => inspect(), finalButton, snapshot, verify, decidedCount: () => decided.size, forbids, received });
 })();

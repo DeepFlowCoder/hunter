@@ -22,21 +22,10 @@
   const show = (summary) => { lastPanel = summary; form.panel(summary); };
   const wire = (list) => (list || []).map(({ label, type, value }) => ({ label, type, value }));
 
-  // What Hunter wrote, kept in memory only so a later difference can be counted: the controls of the application form whose
-  // value the fill changed, and how many already held a value the page put there (a preselected answer is not Hunter's).
-  const kept = new Map();
-  let prefilled = 0;
-  const valuesNow = () => new Map((form.snapshot() || []).map((e) => [e.el, e.value]));
-  function baseline(before, after) {
-    prefilled = (before || []).filter((e) => e.value !== "").length;
-    const was = new Map((before || []).map((e) => [e.el, e.value]));
-    for (const e of after || []) if (e.value !== "" && was.get(e.el) !== e.value) kept.set(e.el, e.value);
-  }
-  // Fields Hunter filled that now differ (changed, emptied or replaced by the page): counts against «sin corregir».
-  function drift() {
-    const now = valuesNow();
-    return [...kept].filter(([el, value]) => !el.isConnected || now.get(el) !== value).length;
-  }
+  // What Hunter wrote is kept by form.js control by control (`verify`): anything else in the application form, such as a
+  // preselected answer or a custom control, makes the form not verifiable and the click stays the person's.
+  const drift = () => form.verify().changed;
+  const unexplained = () => form.verify().unexplained;
   globalThis.HunterPuente = Object.freeze({
     touched: () => touched,
     snapshot: () => wire(form.snapshot()),
@@ -46,11 +35,11 @@
   // The person's own click on the page's one send button, read by form.js: a script's click is not a trusted one. It is
   // only noted here; it counts once a page of a later load says the application arrived.
   window.addEventListener("click", (event) => {
-    if (!event.isTrusted || window !== window.top || !kept.size) return;
+    if (!event.isTrusted || window !== window.top || !form.decidedCount()) return;
     let button = null;
     try { button = form.finalButton(); } catch { return; }
     if (!button || !(button === event.target || button.contains(event.target))) return;
-    native.postMessage({ type: "medida", changed: drift() }).catch(() => null);
+    native.postMessage({ type: "medida", changed: drift() + unexplained() }).catch(() => null);
   }, true);
 
   // Ask whether this role's permission lets Hunter send. No permission is silence, and then the page is not read at all:
@@ -66,7 +55,7 @@
     for (let i = 0; i < 20 && form.inspect().state === "filling"; i++) await sleep(800);
     const reading = form.inspect();
     const answer = await native.postMessage({ type: "enviar", reading: {
-      state: reading.state, reason: reading.reason, touched, forbids: form.forbids(), drift: drift(), prefilled,
+      state: reading.state, reason: reading.reason, touched, forbids: form.forbids(), drift: drift(), prefilled: unexplained(),
       fields: form.describe(), sent: globalThis.HunterPuente.snapshot() } }).catch(() => null);
     if (!answer || answer.quiet || !lastPanel) return;
     if (answer.ok) show({ ...lastPanel, check: undefined, sending: true });
@@ -89,14 +78,12 @@
       form.panel({ error: answer.error || "Hunter no respondió." });
       return { ok: false };
     }
-    const before = window === window.top ? form.snapshot() : null;
     const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
       { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page });
     const filled = results.filter((r) => r.action !== "leave" && r.done);
     const left = results.filter((r) => r.action === "leave" || !r.done)
       .map((r) => (r.action === "leave" ? r : { ...r, note: "No pude llenarlo: hazlo tú." }));
     results.forEach((r) => form.mark(r.id, r.action !== "leave" && r.done));
-    if (window === window.top && !kept.size) baseline(before, form.snapshot());
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
     show({ company: answer.company, title: answer.title, filled, left,
            upload: sent("resume") ? answer.file : null, noteUpload: sent("note") ? answer.note_file : null,

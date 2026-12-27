@@ -37,12 +37,12 @@ def sent_by_person(key, system, changed, at):
     assert ea.confirm_application(key, "thanks", at + 1) is True
 
 
-def earn(system="greenhouse", other="lever", mine=10, total=20):
+def earn(system="greenhouse", other="lever", mine=10, total=20, tag=""):
     """The person's own confirmed applications: `mine` on `system`, the rest of `total` on `other`, none corrected."""
     for n in range(total - mine):
-        sent_by_person(f"https://jobs.lever.co/samplecorp/{n}", other, 0, NOW - 5000 + n)
+        sent_by_person(f"https://jobs.lever.co/samplecorp/{tag}{n}", other, 0, NOW - 5000 + n)
     for n in range(mine):
-        sent_by_person(f"{KEY}{n}", system, 0, NOW - 3000 + n)
+        sent_by_person(f"{KEY}{tag}{n}", system, 0, NOW - 3000 + n)
 
 
 def ask(**changes):
@@ -110,11 +110,11 @@ def test_a_corrected_field_hunters_own_send_or_an_unmeasured_application_ends_th
     assert ea.unlocked("greenhouse")
     sent_by_person("https://jobs.lever.co/samplecorp/z", "lever", 1, NOW)  # one field corrected, elsewhere
     assert not ea.unlocked("greenhouse") and ea.unlock_progress("greenhouse")[1] == 0
-    earn()
+    earn(tag="b")
     ea.record_application("https://jobs.ashbyhq.com/demoorg/1", "ashby", "hunter", 0, NOW + 1)
     ea.confirm_application("https://jobs.ashbyhq.com/demoorg/1", "thanks", NOW + 2)
     assert not ea.unlocked("greenhouse")  # what Hunter sent proves nothing about the person's own corrections
-    earn()
+    earn(tag="c")
     sent_by_person("https://jobs.ashbyhq.com/demoorg/2", "ashby", None, NOW + 2)
     assert not ea.unlocked("greenhouse")
 
@@ -280,3 +280,9 @@ def test_hunter_may_send_exactly_when_no_condition_is_broken_in_any_combination(
             if mask >> n & 1:
                 changes.update(breaker)
         assert (ask(**changes)[0] == "ok") == (mask == 0), changes
+
+
+def test_a_later_measurement_never_replaces_the_confirmed_send_of_a_role():
+    sent_by_person(KEY, "greenhouse", 0, NOW)
+    ea.record_application(KEY, "greenhouse", "persona", 5, NOW + 100, load="other")
+    assert ea.applied(KEY) and [x["changed"] for x in ea.registro() if x["key"] == KEY] == [0]

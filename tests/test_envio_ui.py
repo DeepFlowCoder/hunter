@@ -222,10 +222,13 @@ def test_a_role_whose_folder_already_holds_a_send_of_hunters_gets_no_new_permiss
     row = app_core.find_row(role, running.targets)
     (documents.role_root(row) / ".envio.json").write_text(json.dumps([{"id": "x", "by": "hunter", "outcome": "confirmada"}]))
     assert permit(running, role) == 303 and ea.live(role, time.time()) is None
+    receipt = documents.role_root(row) / ".envio.json"
+    receipt.unlink()
     opened(running, role)
-    ea.grant(role, ea.case_hashes(b"", "", {}), time.time())  # even a permit written by hand
+    assert permit(running, role) == 303 and ea.live(role, time.time())  # the same valid case, so the receipt is the only obstacle
+    receipt.write_text(json.dumps([{"id": "x", "by": "hunter", "outcome": "confirmada"}]))
     answer = door(running, "enviar", key=role, reading=reading())[1]
-    assert answer["ok"] is False and answer["code"] in ("caso_cambio", "intento_previo")
+    assert answer["ok"] is False and answer["code"] == "intento_previo" and ea.attempts() == []
 
 
 def test_a_load_that_took_no_pass_or_another_page_gets_no_script(running, role):
@@ -368,3 +371,69 @@ def test_unreadable_private_records_show_their_reason_and_never_a_permission_for
     finally:
         (ea.DIR / "permisos.json").chmod(0o600)
     assert status == 200 and "No pude leer tus registros de envío" in page and "Permitir que Hunter envíe" not in page
+
+
+def test_the_last_word_applies_the_expiry_of_the_permit_the_attempt_came_from(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    attempt = ea.attempt_of(role)
+    items = ea.attempts()
+    items[0]["expires"] = time.time() - 1  # the permit ran out while the press waited
+    ea._write("intentos.json", items)
+    answer = door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)[1]
+    assert answer == {"ok": False, "reason": ea.VERDICTS["sin_permiso"]} and ea.attempt_of(role) is None
+
+
+def test_an_unarmed_attempt_can_be_cancelled_from_the_screen_however_old_it_is(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    old = ea.attempts()
+    old[0]["at"] -= 7200
+    ea._write("intentos.json", old)
+    page = running.browser.get(f"/envio?k={role}")[2]
+    assert "Cancelar el envío antes del clic" in page
+    running.browser.post("/envio/quitar", {"csrf": running.browser.csrf(), "k": role})
+    assert ea.attempt_of(role) is None
+
+
+def test_another_load_cannot_close_an_attempt_it_does_not_own(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    attempt = ea.attempt_of(role)
+    answer = win(running.app, "/llenar/ventana/resultado", {"key": role, "load": "load-2", "url": FORM_URL,
+                                                          "attempt": attempt["id"], "outcome": "cancelada"}, cred=credential(running))
+    assert answer[0] >= 400 and ea.attempt_of(role)["outcome"] is None
+
+
+@pytest.mark.parametrize("sent, code", [
+    ([{"label": "CV", "type": "file", "value": f"{UPLOAD_NAME}|{len(PDF)}"}, {"label": "Cover", "type": "file", "value": "extra.pdf|9"}], "archivo"),
+    ([{"label": "Email", "type": "email", "value": "ana@example.com"}], "archivo"),  # no file at all
+])
+def test_the_only_file_that_goes_out_is_the_cv_that_was_shown(running, role, sent, code):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    answer = door(running, "enviar", key=role, reading=reading(sent=sent))[1]
+    assert answer["ok"] is False and answer["code"] == code and ea.attempts() == []
+
+
+def test_a_value_the_receipt_would_have_to_cut_is_not_sent_at_all(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    long = [*reading()["sent"], {"label": "Why", "type": "text", "value": "x" * 3001}]
+    status, _ = door(running, "enviar", key=role, reading=reading(sent=long))
+    assert status >= 400 and ea.attempts() == []
+
+
+def test_the_permit_screen_offers_the_exact_pdf_and_says_what_it_checks(running, role):
+    page, _ = shown(running, role)
+    assert "/envio/pdf?k=" in page and "Ver este PDF" in page and "Hunter aún no consulta consentimientos guardados" in page
+    status, headers, body = running.browser.get(f"/envio/pdf?k={role}")
+    assert status == 200 and bytes(body[:4] if isinstance(body, (bytes, bytearray)) else body[:4].encode()) == b"%PDF"

@@ -175,3 +175,15 @@ def test_a_page_that_says_it_takes_no_automated_applications_is_left_to_the_pers
     page, context = window(chrome)
     page.eval(f"document.body.append({json.dumps(text)})")
     assert page.eval("MiBusquedaForm.forbids()", context) is forbids
+
+
+def test_a_value_the_page_writes_into_another_field_after_the_fill_is_not_hunters(chrome):
+    """Intent: «verificables first»: only answers Hunter wrote count as verified; the page's late values are reported."""
+    page, context = window(chrome)
+    try:
+        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
+        page.eval("document.querySelector('input[name=portfolio]').value = 'https://late.example/x'")
+        reading = wait_for(page, context, "enviar")["reading"]
+        assert reading["prefilled"] == 1 and reading["drift"] == 0
+    finally:
+        page.close()

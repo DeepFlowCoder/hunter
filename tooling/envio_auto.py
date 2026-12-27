@@ -134,7 +134,7 @@ def begin_attempt(key, *, load, system, url, now, sent=()):
         if sent_today(now) >= cap():
             raise ValueError(VERDICTS["tope"].format(cap=cap()))
         entry = {"id": uuid.uuid4().hex, "key": key, "load": str(load), "system": system, "url": url, "at": now,
-                 "day": _day(now), "case": permit["case"], "sent": list(sent), "armed": False, "outcome": None}
+                 "day": _day(now), "case": permit["case"], "expires": permit["expires"], "sent": list(sent), "armed": False, "outcome": None}
         _write("intentos.json", attempts() + [entry])
         permits = _read("permisos.json", {})
         permits.pop(key, None)
@@ -191,6 +191,8 @@ def record_application(key, system, by, changed, now, load=""):
     if by not in ("persona", "hunter"):
         raise ValueError("Quién envió: persona u hunter.")
     with LOCK:
+        if applied(key):
+            return  # the first confirmed send of a role is the fact: a later measurement never replaces it
         items = [x for x in registro() if x["key"] != key]
         items.append({"key": key, "system": system, "by": by, "changed": changed, "at": now, "load": str(load),
                       "confirmed": False})
