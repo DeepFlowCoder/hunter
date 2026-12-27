@@ -58,6 +58,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     /// The one open panel a hand-off may answer, set only while the window's call into that frame runs.
     private var entrega: (marco: WKFrameInfo, copia: URL)?
     private var entregada = false
+    private var eligiendo = false  // the person's own file panel is open
     /// This window's private folder (0700) of the copies it handed to the page, each 0600 in a folder of its own. WebKit
     /// reads a chosen file from its path when the page sends it, so they stay until the window closes or Hunter quits.
     private(set) var carpetaDeCopias: URL?
@@ -218,7 +219,10 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
             completionHandler([e.copia])
             return
         }
-        completionHandler(elegirArchivos(o))
+        eligiendo = true
+        let elegidos = elegirArchivos(o)
+        eligiendo = false
+        completionHandler(elegidos)
     }
     func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping () -> Void) {
         let a = NSAlert(); a.messageText = m; a.addButton(withTitle: "Aceptar"); a.runModal(); completionHandler()
@@ -294,6 +298,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     /// goes in through WebKit's own file chooser, answered here with a copy and no panel, as a file the person picks: the
     /// field shows its name. WebKit opens the chooser only for a user gesture, which a script the app runs counts as.
     private func entregar(_ cuerpo: [String: Any], en marco: WKFrameInfo, _ responder: @escaping (Any?, String?) -> Void) {
+        // The person already opened their own panel: Hunter's copy never goes over what they are choosing, and the bridge is told why.
+        if eligiendo { responder(["handed": false, "choosing": true], nil); return }
         guard entrega == nil, let cual = cuerpo["which"] as? String, let a = archivos[cual], let marca = cuerpo["token"] as? String,
               let copia = copiar(a) else { responder(["handed": false], nil); return }
         entrega = (marco, copia)

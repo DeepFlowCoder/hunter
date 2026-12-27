@@ -262,10 +262,49 @@ def test_a_picker_that_fails_to_open_lets_the_person_keep_a_same_name_file_and_o
         page.close()
 
 
-@pytest.mark.parametrize("answer", [True, False], ids=["window-says-handed", "window-says-not-handed"])
-def test_a_picker_the_person_opened_before_the_fill_gets_no_second_picker_and_no_copy_over_their_choice(bridge_chrome, answer):
-    # Intent (a field the person acted on is never rewritten): the window answers that it did not hand the file when the
-    # person's own picker is open; that is not a technical failure, so the field stays empty and pending for them.
+@pytest.mark.parametrize("confirms", [True, False], ids=["person-confirms-a-file-later", "person-cancels"])
+def test_a_picker_the_window_saw_open_gets_no_copy_and_the_panel_follows_what_the_person_does(bridge_chrome, tmp_path, confirms):
+    # Intent (a field the person acted on is never rewritten, and the panel says who attached what): the window answers
+    # choosing when the person's own file panel is open; the field stays pending, and a file chosen afterwards leaves «Te
+    # tocan» for «Elegiste tú» without asking again.
+    mine = tmp_path / "elsewhere" / "CV.pdf"
+    mine.parent.mkdir()
+    mine.write_bytes(b"%PDF-1.4 the person's own CV, not Hunter's\n")
+    page = bridge_chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
+    try:
+        page.eval(OPEN_PANEL)
+        page.eval(STUB)
+        page.eval("""
+          const send = window.webkit.messageHandlers.hunter.postMessage;
+          window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
+            ? (window.sent.push(m), Promise.resolve({handed: false, choosing: true}))
+            : send(m);""")
+        page.eval(FORM_JS)
+        page.eval(BRIDGE_JS)
+        page.wait(f"({PANEL_TEXT}).includes('No pude llenarlo')")  # pending for the person, nothing attached by Hunter
+        assert page.eval("document.querySelector('input[type=file]').files.length") == 0
+        page.eval("window.changes = 0; document.addEventListener('change', () => { window.changes += 1; }, true)")
+        if confirms:
+            root = page.chrome.send("DOM.getDocument", {}, page.session)["root"]["nodeId"]
+            node = page.chrome.send("DOM.querySelector", {"nodeId": root, "selector": "input[type=file]"}, page.session)["nodeId"]
+            page.chrome.send("DOM.setFileInputFiles", {"files": [str(mine)], "nodeId": node}, page.session)
+            page.wait(f"({PANEL_TEXT}).includes('Elegiste tú el archivo')")
+            assert "No pude llenarlo" not in page.eval(PANEL_TEXT)
+            kept = page.eval("(async () => { const f = document.querySelector('input[type=file]').files; return [f.length, f[0] && f[0].name, f[0] && await f[0].text()]; })()", wait=True)
+            assert kept == [1, "CV.pdf", mine.read_text()]
+            assert page.eval("window.changes") == 1
+        else:
+            assert "Elegiste tú" not in page.eval(PANEL_TEXT)
+            assert page.eval("window.changes") == 0
+    finally:
+        page.close()
+
+
+def test_a_same_name_file_that_arrives_while_the_window_denies_the_hand_off_is_the_persons_not_hunters(bridge_chrome, tmp_path):
+    # Intent (the panel says «CV subido» only for a file the window delivered): a CV.pdf in the field that the window did not confirm.
+    mine = tmp_path / "elsewhere" / "CV.pdf"
+    mine.parent.mkdir()
+    mine.write_bytes(b"%PDF-1.4 the person's own CV, not Hunter's\n")
     page = bridge_chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
     try:
         page.eval(OPEN_PANEL)
@@ -275,20 +314,21 @@ def test_a_picker_the_person_opened_before_the_fill_gets_no_second_picker_and_no
           window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
             ? (window.sent.push(m), new Promise((resolve) => { window.releaseFile = (handed) => resolve({handed}); }))
             : send(m);
-          window.pickers = 0;
-          HTMLInputElement.prototype.showPicker = function () { window.pickers += 1; };""")
+          HTMLInputElement.prototype.showPicker = function () {};""")
         page.eval(FORM_JS)
         page.eval(BRIDGE_JS)
         page.wait("window.sent.some((m) => m.type === 'attach')")
-        box = page.eval("(() => { const r = document.querySelector('input[type=file]').getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
-        for kind in ("mousePressed", "mouseReleased"):  # the person presses the field to open their own picker
-            page.chrome.send("Input.dispatchMouseEvent", {"type": kind, "x": box["x"], "y": box["y"], "button": "left", "clickCount": 1}, page.session)
+        root = page.chrome.send("DOM.getDocument", {}, page.session)["root"]["nodeId"]
+        node = page.chrome.send("DOM.querySelector", {"nodeId": root, "selector": "input[type=file]"}, page.session)["nodeId"]
+        page.eval("window.changes = 0; document.addEventListener('change', () => { window.changes += 1; }, true)")
         token = page.eval("window.sent.find((m) => m.type === 'attach').token")
-        assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is False
-        assert page.eval("window.pickers") == 0
-        page.eval(f"window.releaseFile({json.dumps(answer)})")
-        page.wait(f"({PANEL_TEXT}).includes('No pude llenarlo')")  # still pending for the person, not attached by Hunter
-        assert page.eval("document.querySelector('input[type=file]').files.length") == 0
-        assert not page.eval("window.sent.some((m) => m.type === 'agent' && !m.stop)")
+        assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is True
+        page.chrome.send("DOM.setFileInputFiles", {"files": [str(mine)], "nodeId": node}, page.session)
+        page.eval("window.releaseFile(false)")
+        page.wait(f"({PANEL_TEXT}).includes('Elegiste tú el archivo')")
+        assert "CV subido" not in page.eval(PANEL_TEXT)
+        kept = page.eval("(async () => { const f = document.querySelector('input[type=file]').files; return [f.length, f[0] && f[0].name, f[0] && await f[0].text()]; })()", wait=True)
+        assert kept == [1, "CV.pdf", mine.read_text()]
+        assert page.eval("window.changes") == 1
     finally:
         page.close()
