@@ -5,7 +5,7 @@ only one with the `llenar` message handler, so everything here switches on those
 """
 import time
 
-from tooling import envio_auto
+from tooling import envio_auto, state_file
 
 
 def permit_line(key):
@@ -15,8 +15,8 @@ def permit_line(key):
             return "Hunter ya intentó enviarla: ver cómo quedó"
         if envio_auto.live(key, time.time()):
             return "Permiso para enviar: ver si sigue vigente o quitarlo"
-    except Exception:  # an unreadable private record must not break the vacancy: the screen of the permit says why
-        pass
+    except state_file.Unreadable:  # the vacancy stays; the screen of the permit says why Hunter will not send
+        return "Permiso para enviar: no pude leer tus registros"
     return "Permiso para que Hunter la envíe"
 
 

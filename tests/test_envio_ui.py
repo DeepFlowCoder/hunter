@@ -346,3 +346,25 @@ def test_a_press_that_never_reported_stops_reading_as_sending_and_a_role_without
     page = running.browser.get(f"/envio?k={role}")[2]
     assert "No pude saber si llegó" in page and "enviándola ahora" not in page  # not «sending now» for ever
     assert envio_ui.Views._earlier({"key": "https://nowhere.example/jobs/1"}) is False
+
+
+def test_a_second_ask_for_the_last_word_never_cancels_a_press_already_authorized(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    attempt = ea.attempt_of(role)
+    assert door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)[1]["ok"] is True
+    again = door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)[1]
+    assert again["ok"] is False and ea.attempt_of(role)["armed"] and ea.attempt_of(role)["outcome"] is None
+
+
+def test_unreadable_private_records_show_their_reason_and_never_a_permission_form(running, role):
+    (ea.DIR).mkdir(parents=True, exist_ok=True)
+    (ea.DIR / "permisos.json").write_bytes(b"\xff\xfe not json")
+    (ea.DIR / "permisos.json").chmod(0)
+    try:
+        status, _, page = running.browser.get(f"/envio?k={role}")
+    finally:
+        (ea.DIR / "permisos.json").chmod(0o600)
+    assert status == 200 and "No pude leer tus registros de envío" in page and "Permitir que Hunter envíe" not in page

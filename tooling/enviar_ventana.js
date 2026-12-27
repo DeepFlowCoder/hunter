@@ -37,7 +37,7 @@
     if (!word || !word.ok) { await report(attempt, "cancelada"); return; }
     // Nothing between this check and the click awaits: what was approved is what is pressed.
     const button = form.finalButton();
-    if (touched() || !button || JSON.stringify(wire()) !== JSON.stringify(shown) || form.forbids()) { await report(attempt, "cancelada"); return; }
+    if (touched() || !button || JSON.stringify(wire()) !== JSON.stringify(shown) || form.forbids() || form.inspect().state !== "ready") { await report(attempt, "cancelada"); return; }
     const already = form.received();
     button.click();
     // Most systems leave the page here, and the next load reports what it shows. A page that stays says so itself.

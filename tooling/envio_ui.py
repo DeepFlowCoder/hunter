@@ -11,7 +11,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from tooling import applications, documents, envio_auto, failures, prefill
+from tooling import applications, documents, envio_auto, failures, prefill, state_file
 from tooling.bank_ui import hidden
 from tooling.ui_base import _e, fill_here_html
 
@@ -103,6 +103,15 @@ class Views:
         row = self.prefill.find_row(h.q.get("k", ""))
         if row is None or row.get("status") not in prefill.PREPARING:
             return h._plain(404, "Esa vacante no está en preparación.")
+        try:
+            return self._show(h, row)
+        except state_file.Unreadable as exc:
+            failures.record("envio", exc)
+            h.page("/por-enviar", "Permiso para enviar",
+                   "<h1>Permiso para enviar</h1><p class=warn>No pude leer tus registros de envío en esta Mac, así que Hunter no envía "
+                   "nada. Llenar y enviar a mano sigue igual. Revisa que la carpeta de datos de Hunter se pueda leer.</p>")
+
+    def _show(self, h, row):
         now = self.clock()
         permit = envio_auto.live(row["key"], now)
         hashes, files, answers = self.case(row)
@@ -283,15 +292,17 @@ class Views:
         if entry is None or str(body.get("attempt")) != entry["id"]:
             raise PermissionError("Nada que enviar.")
         reason = ""
-        if row.get("status") not in prefill.PREPARING:
+        if entry["armed"]:
+            reason = "Este envío ya se intentó: Hunter no lo repite."  # a second ask never cancels a press already authorized
+        elif row.get("status") not in prefill.PREPARING:
             reason = envio_auto.VERDICTS["estado"]
         elif self.case(row)[0] != entry["case"]:
             reason = envio_auto.VERDICTS["caso_cambio"]
         elif body.get("forbids") is not False:
             reason = envio_auto.VERDICTS["prohibido"]
-        if not reason:
+        if not reason and not entry["armed"]:
             reason = envio_auto.arm(entry["id"], str(body.get("load") or ""), self._sent(body.get("sent")))
-        if reason:
+        if reason and not entry["armed"]:
             envio_auto.finish(entry["id"], "cancelada", self.clock())
             self._receipt(row)
         return {"ok": not reason, "reason": reason}

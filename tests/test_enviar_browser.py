@@ -104,8 +104,8 @@ def test_a_page_that_stays_and_flags_a_problem_after_the_press_is_reported_rejec
     try:
         page.eval("document.querySelector('form').addEventListener('submit', () => { document.querySelector('input[name=name]').value = ''; });")
         page.eval("HunterEnviar.press('attempt-1')", context, wait=True)
-        assert page.eval("window.submitted") == 1
-        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "cancelada"}]
+        assert page.eval("window.submitted") == 1  # it was pressed: a rejection, not a cancellation
+        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "rechazada"}]
     finally:
         page.close()
 

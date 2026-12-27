@@ -235,7 +235,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     private func tratarEnvio(_ tipo: String, _ cuerpo: [String: Any], _ m: WKScriptMessage, _ replyHandler: @escaping (Any?, String?) -> Void) {
         guard m.frameInfo.isMainFrame, let marco = web.url, permitir(marco) else { replyHandler(["ok": false, "quiet": true], nil); return }
         var pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccionAlServidor(marco))]
-        for campo in ["reading", "changed", "confirmed", "attempt", "outcome", "sent"] {
+        for campo in ["reading", "changed", "confirmed", "attempt", "outcome", "sent", "forbids"] {
             if let valor = cuerpo[campo] { pedido[campo] = valor }
         }
         servidor.pedir("/llenar/ventana/\(tipo)", pedido) { [weak self] estado, json in
