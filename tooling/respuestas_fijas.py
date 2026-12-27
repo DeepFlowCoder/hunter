@@ -231,6 +231,8 @@ def consent_kind(label, *, required=True):
     kind = next(iter(kinds)) if len(kinds) == 1 else None
     if kind and not CONSENT_ACT.search(text):
         return None
+    if kind and kind != "consent_required" and re.search(r"\bkeep (?!me\b)", sender):
+        return None  # «keep my application» is keeping a record, a different permission from receiving mail
     if kind and kind != "consent_required" and not (OPTIN_ACT.search(text) and _one_statement(sender)):
         return None
     if kind and kind != "consent_required" and not _only(sender, CONSENT_ACT, CONSENT_WORDS, OPTIN_WORDS, *(rx for _, rx in CONSENT_TYPES)):

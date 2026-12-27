@@ -179,6 +179,7 @@ PRESS = """((label, typed) => {
     const field = form.elements[name];
     if (!field || field.disabled) throw new Error(`no field ${name} beside ${label}`);
     field.value = value;
+    field.dispatchEvent(new Event('change', {bubbles: true}));  // as choosing it in the menu would
   }
   let sent;
   document.addEventListener('submit', (event) => { event.preventDefault(); sent = {action: event.target.getAttribute('action'),
@@ -237,26 +238,28 @@ def test_save_edit_and_delete_a_salary_and_an_eligibility_rule_with_the_real_but
 
 
 def test_the_demographic_text_is_sent_only_with_its_own_choice_and_both_transitions_save(window_chrome, running, tmp_path):
-    """Intent (decided design: one answer per question, nothing dropped silently): the text box is enabled only beside «Esta
-    respuesta»; moving from a written answer to «Prefiero no decir» saves that choice, and typing under «Sin decidir» cannot happen."""
+    """Intent (decided design: one answer per question, nothing dropped silently): each transition presses the screen's own
+    Guardar with the fields the browser really sends; a written answer moves to «Prefiero no decir» and to «Sin decidir»,
+    and the saved preference (or its absence) is what the screen shows when it is loaded again."""
     b = running.browser
     assert b.post(BASE, {"csrf": b.csrf(), "demo_race": "text", "demo_race_text": "Mestizo"})[0] == 303
-    path = tmp_path / "screen.html"
-    path.write_text(b.get(BASE)[2], encoding="utf-8")
-    page = window_chrome.open(path.as_uri())
-    try:
-        state = "[document.querySelector('select[name=demo_race]').value, document.querySelector('input[name=demo_race_text]').disabled]"
-        assert page.eval(state) == ["text", False]
-        page.eval("""(() => { const s = document.querySelector('select[name=demo_race]'); s.value = 'prefer_not'; s.dispatchEvent(new Event('change')); })()""")
-        assert page.eval(state) == ["prefer_not", True]
-        sent = page.eval("[...new FormData(document.querySelector('select[name=demo_race]').form).keys()].filter((k) => k.startsWith('demo_race'))")
-        assert sent == ["demo_race"]  # the earlier text is not sent: the explicit choice is what is saved
-        page.eval("""(() => { const s = document.querySelector('select[name=demo_race]'); s.value = ''; s.dispatchEvent(new Event('change')); })()""")
-        assert page.eval(state) == ["", True]
-    finally:
-        page.close()
-    assert b.post(BASE, {"csrf": b.csrf(), "demo_race": "prefer_not"})[0] == 303
-    assert prefill.load_data()["standing"]["demographic"] == {"race": "prefer_not"}
+    for typed, saved in (({"demo_race": "prefer_not"}, {"race": "prefer_not"}), ({"demo_race": ""}, {}),
+                         ({"demo_race": "text", "demo_race_text": "Mestizo"}, {"race": "Mestizo"})):
+        action, fields = press_button(window_chrome, tmp_path, b.get(BASE)[2], "Guardar mis respuestas", **typed)
+        assert fields["demo_race"] == typed["demo_race"] and ("demo_race_text" in fields) == (typed["demo_race"] == "text")
+        assert b.post(action, fields)[0] == 303
+        assert prefill.load_data()["standing"]["demographic"] == saved
+        page = window_chrome.open(_screen(tmp_path, b.get(BASE)[2]))
+        try:
+            assert page.eval("document.querySelector('select[name=demo_race]').value") == typed["demo_race"]
+        finally:
+            page.close()
+
+
+def _screen(tmp_path, html):
+    path = tmp_path / f"reload-{next(LOADS)}.html"
+    path.write_text(html, encoding="utf-8")
+    return path.as_uri()
 
 
 def test_a_lone_form_that_posts_somewhere_else_gets_no_rule(window_chrome, running, role):
@@ -624,20 +627,22 @@ PAIR = """document.getElementById('application-form').insertAdjacentHTML('before
   for (const b of document.querySelectorAll('#ash button')) b.addEventListener('click', () => { for (const o of document.querySelectorAll('#ash button')) o.setAttribute('aria-pressed', String(o === b)); })"""
 
 
-@pytest.mark.parametrize("change", ["document.querySelector('#ash button').style.display = 'none'",
-                                    "for (const b of document.querySelectorAll('#ash button')) b.addEventListener('click', () => b.parentElement.querySelectorAll('button').forEach((o) => o.removeAttribute('aria-pressed')))"],
+@pytest.mark.parametrize("change, clicks", [("document.querySelector('#ash button').style.display = 'none'", 0),
+                                    ("for (const b of document.querySelectorAll('#ash button')) b.addEventListener('click', () => b.parentElement.querySelectorAll('button').forEach((o) => o.removeAttribute('aria-pressed')))", 1)],
                          ids=["yes-button-hidden", "pair-loses-its-state-after-the-press"])
-def test_a_yes_no_pair_that_hides_its_yes_or_loses_its_pressed_state_is_not_called_the_rule(window_chrome, running, role, change):
+def test_a_yes_no_pair_that_hides_its_yes_or_loses_its_pressed_state_is_not_called_the_rule(window_chrome, running, role, change, clicks):
     """Intent (plan: «resaltado para revisar»): a button the person cannot see is not pressed, and a pair whose choice can no
-    longer be read after the press is left for review, not listed as the rule."""
+    longer be read after the press is reported as not applied."""
     page, context = run_bridge(window_chrome, running, role)
     try:
         page.eval(PAIR)
         question = next(f for f in page.eval("MiBusquedaForm.describe({windowOnly: true})", context) if f["kind"] == "buttons")
         page.eval(change)
+        page.eval("window.clicks = 0; document.querySelectorAll('#ash button').forEach((b) => b.addEventListener('click', () => window.clicks += 1, true))")
         rule = {"id": question["id"], "label": question["label"], "action": "fill", "value": "Yes", "origin": "regla", "category": "demografica"}
         assert page.eval(f"MiBusquedaForm.apply([{json.dumps(rule)}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)[0]["done"] is False
         assert page.eval("document.getElementById('ash').style.outline") == ""
+        assert page.eval("window.clicks") == clicks  # a hidden button is never pressed; the pair that lost its state was pressed, then refused
     finally:
         page.close()
 
@@ -749,5 +754,48 @@ def test_pressing_the_radio_the_rule_already_chose_again_keeps_the_rule(window_c
         page.eval("document.getElementById('dpno').click()")
         assert "dashed" not in page.eval(outline) and not listed()
         assert "I accept the data processing terms*" in left_rows(page, context)
+    finally:
+        page.close()
+
+
+def test_a_salary_option_the_menu_hides_is_not_chosen_and_stays_with_the_person(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): a menu option the page hides while the door answers is not one the person is
+    offered, so the rule never selects it."""
+    page, context = run_bridge(window_chrome, running, role, saved={"salary": PAY},
+                               at_answer="[...document.getElementById('question_15').options].find((o) => o.text === 'MXN 90,000 per month').hidden = true")
+    try:
+        assert page.eval("document.getElementById('question_15').value") == ""
+        assert "What is your expected salary range?" in left_rows(page, context)
+    finally:
+        page.close()
+
+
+def test_a_box_whose_whole_label_the_form_hides_is_not_ticked_nor_is_the_form_outlined(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): with the terms box and its label gone from the screen, nothing is ticked and no
+    ancestor that holds other questions takes the rule's outline."""
+    page, context = run_bridge(window_chrome, running, role, saved={"consent_consent_required": "yes"},
+                               at_answer="document.getElementById('terms').closest('label').style.display = 'none'")
+    try:
+        assert checked(page, "terms") is False
+        assert page.eval("[document.getElementById('terms').closest('label'), document.getElementById('terms').closest('label').parentElement, "
+                         "document.getElementById('application-form')].map((n) => n.style.outline).join('')") == ""
+    finally:
+        page.close()
+
+
+def test_a_person_who_changes_an_answer_and_puts_the_saved_one_back_while_hunter_waits_keeps_it_as_theirs(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): while Hunter writes the salary, the person changes an earlier answer and
+    chooses the saved option again; the answer is no longer listed as the rule's nor outlined, and keeps the option."""
+    page, context = run_bridge(window_chrome, running, role, before="""(() => { const earlier = document.getElementById('question_10');
+      document.addEventListener('input', (event) => { if (event.target.id !== 'question_15' || earlier.dataset.edited) return;
+        earlier.dataset.edited = '1'; const saved = earlier.value; earlier.selectedIndex = 0; earlier.dispatchEvent(new Event('change', {bubbles: true}));
+        earlier.value = saved; earlier.dispatchEvent(new Event('change', {bubbles: true})); }, true); })()""")
+    try:
+        assert page.eval("document.getElementById('question_10').dataset.edited") == "1"
+        assert page.eval("document.getElementById('question_10').value") != ""
+        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")  # the salary is still the rule's
+        assert "dashed" not in page.eval("document.getElementById('question_10').style.outline")  # pending in amber, not the rule's green
+        assert not any("I have read and accept the Privacy Policy" in row for row in rows(page, context))
+        assert any("I have read and accept the Privacy Policy" in row for row in left_rows(page, context))
     finally:
         page.close()

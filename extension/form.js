@@ -139,10 +139,7 @@
   // windowOnly: the form window's reading, which also records what the standing answers are judged on and watches the
   // person's edits; the extension's reading is the one it always was.
   function describe({ windowOnly = false } = {}) {
-    controls = new Map();
-    labels = new Map();
-    readings = new Map();
-    appForm = null;
+    [controls, labels, readings, appForm] = [new Map(), new Map(), new Map(), null];
     if (windowOnly) {
       wholeOptions = true;
       watchEdits();
@@ -247,16 +244,18 @@
     return [target];
   }
 
+  // A menu's option the page offers: enabled and, for the window's rules, not hidden by the page (the menu does not show it).
+  const offered = (o, strict) => !o.matches(":disabled") && !(strict && o.closest("option[hidden], optgroup[hidden]"));
+
   // The options a choice offers: a menu's enabled ones, all of a radio group's, a Yes/No pair's buttons.
   function optionsOf(target) {
-    if (target instanceof HTMLSelectElement) return [...target.options].filter((o) => o.value !== "" && !o.matches(":disabled")).map((o) => clean(o.text));
+    if (target instanceof HTMLSelectElement) return [...target.options].filter((o) => o.value !== "" && offered(o, wholeOptions)).map((o) => clean(o.text));
     if (Array.isArray(target)) return target.map(optionLabel);
     return target instanceof HTMLElement && !(target instanceof HTMLInputElement) ? [...target.querySelectorAll("button")].map((b) => clean(b.textContent)) : [];
   }
 
-  // A control the person touched, even if they put it back as it was, is theirs: every edit event marks it and its question,
-  // apart from this script's own writes to that question. A Yes/No button that only changes its class sends no input or
-  // change event, so a click counts too. Only the element and the question's identity are kept, never what it holds.
+  // A control the person touched, even if they put it back as it was, is theirs; this script's own writes are not edits.
+  // A Yes/No button that only changes its class sends no input or change, so its click counts. Never what it holds is kept.
   function edited(event) {
     const hit = event.target;
     if (!(hit instanceof Element) || writingNow.some((el) => el === hit || el.contains(hit))) return;
@@ -316,9 +315,7 @@
       || (target.matches("button") && YES_NO.test(clean(target.textContent)));
     const opener = target.matches("input[role=combobox]") || Boolean(target.querySelector("input[role=combobox]"));
     if (ctx.kind === "option" ? !option : !(opener && !option)) return false;
-    for (const type of ["mousedown", "mouseup", "click"]) {
-      target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
-    }
+    for (const type of ["mousedown", "mouseup", "click"]) target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
     return true;
   }
 
@@ -330,9 +327,8 @@
     return radio.checked;
   }
 
-  // The window's standing answers (apply's `windowOnly`; the extension never passes it): a lone checkbox they say to tick, or
-  // to keep off. One check serves both: the checkbox must still sit in the label it had when describe() read it, with the
-  // same question text, be connected and effectively enabled (a disabled fieldset counts), and not be a link or refused.
+  // A lone checkbox the window's standing answers say to tick or keep off (the extension never reaches it): it must still sit in
+  // the label describe() read, with the same text, be connected and effectively enabled, and not be a link or refused.
   function boxIsUsable(id, box) {
     const seen = readings.get(id);
     if (!seen || !seen.owner || !(box instanceof HTMLInputElement) || box.type !== "checkbox" || !box.isConnected || box.matches(":disabled")) return false;
@@ -345,16 +341,13 @@
   function tick(id, box) {
     if (!boxIsUsable(id, box)) return false;
     if (box.checked) return true;
-    for (const type of ["mousedown", "mouseup", "click"]) {
-      box.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
-    }
+    for (const type of ["mousedown", "mouseup", "click"]) box.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
     return box.checked;
   }
 
-  // A rule's write is only for the question describe() read: read() again must give the same question (text, field, form,
-  // destination, group, options the plan judged and the usable ones), the form must be the vacancy's own application form by
-  // the rule «Comprobar» uses, with no button sending elsewhere, and the control enabled and never edited by the person. One
-  // definition of «the same question» serves both the write and the mark; anything else is left to the person.
+  // A rule's write and mark are only for the question describe() read: read() again must give the same question and options,
+  // in the vacancy's own application form by the rule «Comprobar» uses, with no button sending elsewhere; anything else is left
+  // to the person.
   function sameQuestion(d, target, page, given) {
     const was = readings.get(d.id);
     const items = realControls(target);
@@ -372,6 +365,7 @@
 
   // Whether the option a rule would choose is on screen: a radio or button, or the label of a radio the page styles away.
   function optionSeen(d, target) {
+    if (target instanceof HTMLSelectElement) return [...target.options].some((o) => clean(o.text) === d.value && offered(o, true));
     const options = Array.isArray(target) ? target : realControls(target).filter((el) => el instanceof HTMLButtonElement);
     const one = options.find((el) => (Array.isArray(target) ? optionLabel(el) : clean(el.textContent)) === d.value);
     return !one || visible(one) || Boolean(one.labels && [...one.labels].some(visible));
@@ -498,7 +492,7 @@
       return chooseButton(target, value, label);
     }
     if (target instanceof HTMLSelectElement) {
-      const option = [...target.options].find((o) => o.value !== "" && !(rule ? o.matches(":disabled") : o.disabled) && clean(o.text) === value);
+      const option = [...target.options].find((o) => o.value !== "" && !(rule ? !offered(o, true) : o.disabled) && clean(o.text) === value);
       if (!option) return false;
       // A rule's choice must be that very option: another one sharing its value would be taken instead.
       if (rule && [...target.options].filter((o) => o.value === option.value).length > 1) return false;
@@ -547,12 +541,10 @@
     if (!on && guards === 0) window.removeEventListener("submit", block, true);
   }
 
-  // files: {resume, note}, the PDFs the app sent; each decision says which one. track: set only for the window's main
-  // document, the only place a check is offered; the CV field filled there remembers its form as the candidate for the
-  // application (a cover letter never stands for it, and the label that picked the CV field identifies nothing by itself), and nothing is read for it elsewhere.
-  // vacancy: the application addresses the app knows for the chosen vacancy, the only thing a form's route is compared with.
-  // page: the document address when the plan was asked for: a navigation inside the document while the answer or file was pending ends the reading.
-  // onlyEmpty (a step that appeared later): controls already answered are skipped and not reported.
+  // files: {resume, note}, the PDFs the app sent. track: the window's main document only; the CV field filled there is the
+  // candidate for the application form (a cover letter never is). vacancy: the application addresses the app knows for the
+  // chosen vacancy. page: the address the plan was asked for; navigating while it was pending ends the reading. onlyEmpty
+  // (a step that appeared later): controls already answered are skipped.
   // What a question shows as chosen, for judging that a rule's answer is still the one standing.
   function shownAnswer(target) {
     if (target instanceof HTMLSelectElement) return target.selectedOptions[0] ? clean(target.selectedOptions[0].text) : "";
@@ -578,11 +570,12 @@
     && !(target instanceof HTMLSelectElement && target.selectedOptions[0] && target.selectedOptions[0].matches(":disabled"))
     && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && readable(target) && shownAnswer(target) === d.value);
 
-  // The mark of an answer that stopped being the rule's (the person changed it) goes with it.
+  // The mark of an answer that stopped being the rule's goes with it; only an outline of this script's own colours is taken
+  // away, never a page's style on a node. The node outlined may have been hidden since, so the question's own node loses it too.
+  const ours = (node) => Boolean(node) && node.style.getPropertyPriority("outline") === "important"
+    && /^3px (?:dashed|solid) rgb\((?:26, 127, 55|196, 127, 0)\)$/.test(node.style.getPropertyValue("outline"));
   function unmark(target) {
-    // The node that was outlined may have been hidden since: the one it is now drawn at and the question's own node both lose it.
-    const own = Array.isArray(target) ? common(target) : target;
-    for (const node of [shown(target), own]) if (node && node !== document.body) node.style.removeProperty("outline");
+    for (const node of [shown(target, true), Array.isArray(target) ? common(target) : target]) if (ours(node)) node.style.removeProperty("outline");
   }
 
   async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, handOff } = {}) {
@@ -645,7 +638,9 @@
     for (const r of results) {
       const target = controls.get(r.id);
       if (!(windowOnly && r.origin === "regla" && r.done)) continue;
-      if (stillApplied(r, target, page, given)) applied.set((readings.get(r.id) || {}).key, `${r.action}\n${r.value}`);
+      const key = (readings.get(r.id) || {}).key;
+      // A person's edit while Hunter waited on another field stays theirs even if they chose the saved value again.
+      if (!handled.has(key) && stillApplied(r, target, page, given)) applied.set(key, `${r.action}\n${r.value}`);
       else {
         r.done = false;
         unmark(target);
@@ -684,10 +679,12 @@
   }
 
   function shown(target, strict = false) {
-    // A menu or field that is itself hidden has nothing to outline: its visible ancestor holds other questions.
-    if (strict && (target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement
-        || (target instanceof HTMLInputElement && !["checkbox", "radio"].includes(target.type)))) {
-      return visible(target) ? target : null;
+    // A rule's mark stays on the question itself or its own visible label: a hidden menu, group or box has nothing to
+    // outline, and its visible ancestor (up to the whole form) holds other questions.
+    if (strict) {
+      const own = Array.isArray(target) ? common(target) : target;
+      if (own && own !== document.body && visible(own)) return own;
+      return own instanceof HTMLInputElement ? [...(own.labels || [])].find(visible) || null : null;
     }
     let node = Array.isArray(target) ? common(target) : target;
     while (node && node !== document.body && !visible(node)) node = node.parentElement;
