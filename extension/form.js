@@ -26,7 +26,7 @@
   const touched = new WeakSet();  // controls the person edited, for any answer, at any time: a rule never writes there
   let writingNow = [];  // the real controls of the question this script is writing: only their events are its own
   const [handled, byPerson] = [new Set(), new Set()];  // questions corrected after a rule (by identity, so a replaced node cannot lose it); byPerson: by a real user action
-  const ruled = new Set();  // question identity -> a rule's answer stood there once: only then is a later change «no longer your rule»
+  const [lastAnswer, ruled] = [new Map(), new Set()];  // lastAnswer: question identity -> the answer last read (a change of selection vs a notification); ruled: a rule's answer stood there once, so only then is a later change «no longer your rule»
   const whose = (key) => (byPerson.has(key) ? (ruled.has(key) ? "Lo cambiaste tú: ya no es tu regla." : "Lo cambiaste tú: revísala.") : "La página cambió esta respuesta: revísala tú.");
   const applied = new Map();  // question identity -> the rule answer this script put there, kept in the panel while it stands
   let [guards, watching] = [0, false];
@@ -191,6 +191,7 @@
     for (const entry of out) {
       const seen = read(controls.get(entry.id));
       readings.set(entry.id, seen);
+      lastAnswer.set(seen.key, stateOf(controls.get(entry.id)));
       // A named group is offered as the page has it, wherever its members sit: hidden and other-form members count for «exactly one».
       if (Array.isArray(controls.get(entry.id)) && seen.peers.length > 1 && seen.peers[0].name) entry.options = seen.usable;
     }
@@ -260,12 +261,16 @@
         if (el === hit || el.contains(hit)) {
           // A native control says by its own input or change event that its value changed (pressing the selected radio again or opening a menu does not); only a button pair, which sends neither, counts by its click.
           if (event.type === "click" && (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) continue;
-          touched.add(el);
           const key = readings.get(id).key;
+          // An event that leaves the answer as it was last read (a script choosing the same option again) is a notification, not a change.
+          if (event.type !== "click" && lastAnswer.get(key) === stateOf(target)) continue;
+          lastAnswer.set(key, stateOf(target));
+          touched.add(el);
           handled.add(key);
           byPerson[event.isTrusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
           // Rows that already say who changed the answer follow the latest change; any other pending row keeps its own reason.
-          if (applied.delete(key) || drawn?.left.some((item) => item.key === key && (ruled.has(key) || /^(?:Lo cambiaste tú|La página cambió)/.test(item.note || "")))) correct(key, target);
+          const retire = applied.delete(key);  // only an applied rule has a mark to take off; a pending row keeps its amber and updates its note
+          if (retire || drawn?.left.some((item) => item.key === key && (ruled.has(key) || /^(?:Lo cambiaste tú|La página cambió)/.test(item.note || "")))) correct(key, target, retire);
         }
       }
     }
@@ -274,8 +279,8 @@
   // What the window's panel shows, kept (rows and names only, never values or files) so a correction can move a row from
   // «Con tu regla» to what is left; rows are matched by the question's identity, since ids change with each reading.
   let drawn = null;
-  function correct(key, target) {
-    unmark(target);
+  function correct(key, target, retire) {
+    if (retire) unmark(target);
     if (!drawn || !document.getElementById("mi-busqueda-panel")) return;
     const row = drawn.filled.find((item) => item.key === key);
     if (!row && !drawn.left.some((item) => item.key === key)) return;
@@ -534,6 +539,7 @@
     if (!on && guards === 0) window.removeEventListener("submit", block, true);
   }
 
+  const stateOf = (target) => (target instanceof HTMLInputElement && target.type === "checkbox" ? String(target.checked) : shownAnswer(target));
   // What a question shows as chosen, for judging that a rule's answer is still the one standing.
   function shownAnswer(target) {
     if (target instanceof HTMLSelectElement) return target.selectedOptions[0] ? optionText(target.selectedOptions[0]) : "";
@@ -635,7 +641,7 @@
       if (!(windowOnly && r.origin === "regla" && r.done)) continue;
       const key = (readings.get(r.id) || {}).key;
       // A person's edit while Hunter waited on another field stays theirs even if they chose the saved value again.
-      if (!handled.has(key) && stillApplied(r, target, page, given)) { applied.set(key, `${r.action}\n${r.value}`); ruled.add(key); }
+      if (!handled.has(key) && stillApplied(r, target, page, given)) { applied.set(key, `${r.action}\n${r.value}`); ruled.add(key); lastAnswer.set(key, stateOf(target)); }
       else { r.done = false; unmark(target); }
     }
     return results;
