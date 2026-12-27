@@ -249,7 +249,13 @@ def unlocked(system):
 
 
 # ---------- every condition ----------
+# The window cannot yet withdraw a permit in the instant between Hunter's last word and the click, so the click stays the
+# person's until that is proven (the person's decision on «Dejarme el clic hasta garantizar la retirada»). Tests of the press
+# turn it on; nothing in production does.
+WITHDRAWAL_PROVEN = False
+
 VERDICTS = {
+    "retirada": "Hunter aún no puede retirar tu permiso hasta el último instante, así que el clic de enviar sigue siendo tuyo.",
     "sin_permiso": "No hay un permiso tuyo vigente para esta vacante.",
     "caso_cambio": "Cambió algo de lo que viste (el PDF o las respuestas): vuelve a dar el permiso.",
     "estado": "La vacante ya no está en preparación.",

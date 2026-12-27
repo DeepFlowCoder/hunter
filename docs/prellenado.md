@@ -423,6 +423,7 @@ inside Hunter: the only way to a send is this permit. `tooling/envio_auto.py` ow
 - **Unlock per system.** 10 applications on that system and 20 overall that you sent yourself without correcting a field
   Hunter filled. The click is noted with or without a permit (`/llenar/ventana/medida`) and counts only when a page of a later
   load says the application arrived; a correction or an unconfirmed or unmeasured click ends or never starts the run; a Hunter send in between is ignored (it neither counts nor erases).
+- **The click stays yours for now.** Until the window can withdraw a permit up to the instant of the press (`envio_auto.WITHDRAWAL_PROVEN`, off), `/llenar/ventana/enviar` answers `retirada`, the permit is not spent and the panel says the click is yours. A send button with a name and value, or a hidden field named like an answer, leaves the click to you too: the receipt could not record it.
 - **The press.** The attempt and its receipt (`.envio.json`: the labels, values and file names of the form that goes out, never
   a password; each file as its name, size and the SHA-256 of the bytes the window read from the field, and only the CV of the
   case may be the one file) are written first; if the receipt cannot be written nothing is pressed. The server returns
@@ -430,7 +431,7 @@ inside Hunter: the only way to a send is this permit. `tooling/envio_auto.py` ow
   `/llenar/ventana/clic` for the last word (removing the permit until then cancels the attempt; the form must still show the
   receipt's values; it also re-checks the system's unlock, an earlier send or receipt of the role, and the daily cap on the day
   of the click) and checks that you did not touch the page. Each answer Hunter wrote stays bound to the question it answered, its transmitted name, its option value and (for the CV) the very file it attached; a required answer that would not be sent, a renamed or disabled control, a menu option inside a disabled group, or a custom control that appears after the reading leaves the click to you (the press ends as «sin_clic», shown as cancelada). A load filled from an older case than the permit's is left to
-  you. The outcome (confirmada, rechazada, desconocida; cancelada if nothing was pressed) comes from the same page or from a
+  you. The outcome (confirmada or rechazada from the page that stayed, desconocida; cancelada if nothing was pressed) comes from the same page, or is desconocida from a
   later load that is this vacancy's own page saying it arrived, never from another vacancy of the same site, and an attempt is never retried. The
   window refuses a reload or Back that would send the POST again.
 - `tests/test_enviar_estatico.py` fails if any script that reaches a company's page, in any language, clicks anywhere else.

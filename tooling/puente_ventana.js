@@ -27,6 +27,8 @@
   globalThis.HunterPuente = Object.freeze({
     touched: () => touched,
     snapshot: () => wire(form.snapshot()),
+    notice: () => (lastPanel && lastPanel.notice) || "",  // what the panel says about a refused send; the window harness reads it
+    resume: () => trySend().catch(() => null),
     result: (text) => show({ ...(lastPanel || {}), check: undefined, sending: false, notice: undefined, after: text }),
   });
 
@@ -40,26 +42,31 @@
     native.postMessage({ type: "medida", changed: (({ changed, unexplained }) => changed + unexplained)(form.verify()) }).catch(() => null);
   }, true);
 
-  // Ask whether this role's permission lets Hunter send. No permission is silence, and then the page is not read at all:
-  // the question repeats while the pass lasts, so a permission given after the window opened is found.
+  // Ask whether this role's permission lets Hunter send. No permission is silence, and then the page is not read at all.
+  // There is no timer: a permission given after the window opened is found when the person brings this window forward
+  // again (the window program calls `resume`), and one ask is never answered twice at once.
+  let wasFilled = false, asking = false;
+  const refused = (reason) => lastPanel && show({ ...lastPanel, notice: `Hunter no envió: ${reason || "no pude comprobarlo"} Queda lista para tu clic.` });
   async function trySend() {
-    if (window !== window.top) return;
-    for (let i = 0; i < 180; i++) {
+    if (window !== window.top || !wasFilled || asking) return;
+    asking = true;
+    try {
       const first = await native.postMessage({ type: "enviar" }).catch(() => null);
-      if (first && first.need === "reading") break;
-      if (i === 179) return;
-      await sleep(10000);
+      if (!first || first.quiet) return;
+      if (first.need !== "reading") { if (first.reason) refused(first.reason); return; }
+      for (let i = 0; i < 20 && form.inspect().state === "filling"; i++) await sleep(800);
+      const reading = form.inspect();
+      await form.hashFiles().catch(() => null);
+      const { changed, unexplained } = form.verify();
+      const answer = await native.postMessage({ type: "enviar", reading: {
+        state: reading.state, reason: reading.reason, touched, forbids: form.forbids(), drift: changed, prefilled: unexplained,
+        fields: form.describe(), sent: globalThis.HunterPuente.snapshot() } }).catch(() => null);
+      if (!answer || answer.quiet || !lastPanel) return;
+      if (answer.ok) show({ ...lastPanel, check: undefined, sending: true });
+      else refused(answer.reason);
+    } finally {
+      asking = false;
     }
-    for (let i = 0; i < 20 && form.inspect().state === "filling"; i++) await sleep(800);
-    const reading = form.inspect();
-    await form.hashFiles().catch(() => null);
-    const { changed, unexplained } = form.verify();
-    const answer = await native.postMessage({ type: "enviar", reading: {
-      state: reading.state, reason: reading.reason, touched, forbids: form.forbids(), drift: changed, prefilled: unexplained,
-      fields: form.describe(), sent: globalThis.HunterPuente.snapshot() } }).catch(() => null);
-    if (!answer || answer.quiet || !lastPanel) return;
-    if (answer.ok) show({ ...lastPanel, check: undefined, sending: true });
-    else show({ ...lastPanel, notice: `Hunter no envió: ${answer.reason || "no pude comprobarlo"} Queda lista para tu clic.` });
   }
 
   // A page loaded after a click: tell Hunter when it says the application arrived (which also settles a send of the
@@ -99,7 +106,7 @@
     started = true;
     fill().then((result) => {
       if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) form.watchSteps(() => fill(true).catch(() => null));
-      if (result.ok) trySend().catch(() => null);
+      if (result.ok) { wasFilled = true; trySend().catch(() => null); }
     }, () => null);
     return true;
   }

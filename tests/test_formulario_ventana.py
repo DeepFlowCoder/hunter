@@ -15,6 +15,8 @@ import subprocess
 import sys
 import threading
 import time
+from email.parser import BytesParser
+from email.policy import default as email_policy
 from pathlib import Path
 
 import pytest
@@ -22,7 +24,7 @@ import pytest
 from tests.support_formulario_ui import credential
 from tests.support_prefill import FIXTURES, FORM_URL
 from tests.support_ventana import _remove_harness_plist, run_harness, write_vive
-from tooling import app_core, envio_auto, prefill, prefill_ui
+from tooling import app_core, envio_auto, envio_ui, prefill, prefill_ui
 
 pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc")
 
@@ -55,11 +57,19 @@ LATE = ("<!doctype html><meta charset=utf-8><title>Late</title><h1>Senior Progra
         "<script>let n = 0; setInterval(() => { document.getElementById('tick').textContent = ++n; }, 100);"
         " setTimeout(() => { document.body.insertAdjacentHTML('beforeend', '" + FIELDS + "'); }, 2500);</script>")
 # The Greenhouse fixture without the two questions that are always the person's (AI use, SMS consent) and without the hidden
-# captcha field, and a confirmation the way a page shows one after a send: the form a permitted send may press.
+# captcha field. Its form really posts, to the test's loopback receiver, and the page tells the receiver what it knew: the
+# clicks that reached it, its submit count and whether the press script was ever visible to it. The form keeps the
+# role's own application address, which Hunter requires before it presses anything; only at the moment of the send does the
+# page aim the post at the receiver. The window itself reaches loopback and nothing else in these scenarios.
 QUIET = (Path(FIXTURES, "greenhouse.html").read_text(encoding="utf-8")
          .replace('<script src="harness.js"></script>', '<script src="harness.js"></script>'
-                  "<script>document.getElementById('application-form').addEventListener('submit', () =>"
-                  " document.body.append('Thank you for applying'));</script>"))
+                  "<script>document.getElementById('application-form').addEventListener('submit', (event) => {"
+                  " const form = event.currentTarget;"
+                  " for (const [name, value] of [['clicks', JSON.stringify(window.clickLog)], ['submits', String(window.submitted)],"
+                  " ['press_in_page', typeof HunterEnviar], ['first_name', document.getElementById('first_name').value]]) {"
+                  " const input = document.createElement('input'); input.type = 'hidden'; input.name = name; input.value = value;"
+                  " form.append(input); }"
+                  " form.action = '@RECEIVER@/recibir'; form.submit(); });</script>"))
 QUIET = (QUIET.replace('<form id="application-form" data-react>', f'<form id="application-form" data-react method="post" enctype="multipart/form-data" action="{FORM_URL}">')
          .replace('<input id="resume" type="file"', '<input id="resume" name="resume" type="file"')
          .replace('the United States?<span class="required">*</span>', 'the United States?'))  # no saved answer: left optional
@@ -68,8 +78,55 @@ QUIET = re.sub(r'<label><input type="checkbox" id="sms_consent".*?</label>\n|<te
 PAGES = {"/silenciosa.html": QUIET, "/enlaces.html": LINKS, "/marcos.html": frames_page(True), "/marcos-vacia.html": frames_page(False), "/widget.html": WIDGET, "/tarde.html": LATE}
 
 
+class Receiver:
+    """What the employer's server would receive, kept by the test: every POST with its fields, and any other request."""
+
+    def __init__(self):
+        self.posts, self.others = [], []
+
+
 @pytest.fixture
-def employer(tmp_path):
+def receiver():
+    """A server on loopback only that answers a send with a confirmation page and keeps what reached it. Nothing else of the
+    sending scenarios can leave the Mac: the window under test is told to reach loopback and nothing more."""
+    got = Receiver()
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            message = BytesParser(policy=email_policy).parsebytes(
+                b"Content-Type: " + self.headers["Content-Type"].encode() + b"\r\nMIME-Version: 1.0\r\n\r\n" + raw)
+            fields = {}
+            for part in message.iter_parts():
+                name = part.get_param("name", header="content-disposition")
+                fields[name] = part.get_filename() or part.get_content()
+            got.posts.append({"path": self.path, "fields": fields, "bytes": len(raw)})
+            body = b"<!doctype html><meta charset=utf-8><title>Gracias</title><p>Thank you for applying</p>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            got.others.append(self.path)
+            self.send_response(404)
+            self.end_headers()
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    got.base = f"http://127.0.0.1:{server.server_address[1]}"
+    assert server.server_address[0] == "127.0.0.1"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield got
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def employer(tmp_path, receiver):
     """The employer's site: the fixture pages, plus the links page, an attachment and a redirect to LinkedIn."""
     class H(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *a, **k):
@@ -80,7 +137,7 @@ def employer(tmp_path):
 
         def do_GET(self):
             if self.path in PAGES:
-                body = PAGES[self.path].encode()
+                body = PAGES[self.path].replace("@RECEIVER@", receiver.base).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -122,12 +179,15 @@ def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, pa
         calls.append((row["key"], system, url))
         return real(self, path, row, system, url, body, version)
     monkeypatch.setattr(prefill_ui.Views, "fill_plan", counted)
+    monkeypatch.setattr(envio_auto, "WITHDRAWAL_PROVEN", True)  # the press mechanics are under test here
     monkeypatch.setenv("HUNTER_FORM_BASE", employer)
     monkeypatch.setenv("HUNTER_FORM_KEY", role)
     monkeypatch.setenv("HUNTER_FORM_PAGE", page)
     monkeypatch.setenv("HUNTER_FORM_LOGICAL", logical)
     monkeypatch.setenv("HUNTER_FORM_EMBEDDED", FORM_URL)
     monkeypatch.setenv("HUNTER_FORM_CONFIRM", confirm)
+    (tmp_path / "senal").mkdir(exist_ok=True)
+    monkeypatch.setenv("HUNTER_FORM_SENAL", str(tmp_path / "senal"))
     link = f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}&v={credential(running)}"
     servidor = tmp_path / "servidor"
     servidor.write_text(f'#!/bin/sh\n[ "$1" = "--log" ] && {{ echo "{tmp_path / "app.log"}"; exit 0; }}\n'
@@ -318,29 +378,86 @@ def earn_sending(monkeypatch, tmp_path):
         assert envio_auto.confirm_application(key, "thanks", 1001.0 + i)
 
 
-def test_with_a_live_permit_the_window_asks_runs_the_script_and_presses_the_one_final_button_once(harness, running, role, employer, tmp_path, monkeypatch):
-    """Intent (the permit's whole path in the real window): the bridge asks once after the fill, the server answers with the
-    press script for this load, the window runs it in its own world, and exactly one click reaches the page's final button."""
-    earn_sending(monkeypatch, tmp_path)
+def grant(running, role):
+    """The person's own click on «Dar permiso» of the role's page, through the real door."""
     b = running.browser
     vista = re.search(r'name="vista" value="([0-9a-f]{64})"', b.get(f"/envio?k={role}")[2]).group(1)
     assert b.post("/envio/permitir", {"csrf": b.csrf(), "k": role, "vista": vista})[0] == 303
-    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-permiso", "silenciosa.html")
-    assert got["lleno"] and got["presiono"], got["lectura"]
-    values, (submitted, clicked, click_log, _) = page_state(got, "alFinal")
-    assert values["first_name"] == "Ana" and submitted == "1", got  # one submit
-    assert json.loads(click_log) == ["Submit application"], got  # and the only click on the page is that button
-    assert got["envioNativo"] == "object" and got["envioEnLaPagina"] == "undefined", got  # the script lives in the window's own world
+
+
+def assert_sent_once(got, receiver, role):
+    """One POST reached the receiver, from the press of the one final button alone, with the answers of the form."""
+    assert len(receiver.posts) == 1, json.dumps(got, default=str)
+    post, = receiver.posts
+    assert post["fields"]["first_name"] == "Ana" and post["fields"]["submits"] == "1", post  # one submit
+    assert json.loads(post["fields"]["clicks"]) == ["Submit application"], post  # and the only click on the page is that button
+    assert post["fields"]["press_in_page"] == "undefined", post  # the press script lives in the window's own world
+    assert receiver.others == [], receiver.others  # the page's own confirmation is the only thing the window asked of it
     attempt, = envio_auto.attempts()
-    assert attempt["key"] == role and attempt["outcome"] == "confirmada", attempt
+    assert attempt["key"] == role and attempt["outcome"] == "desconocida", attempt  # the answer page is a later load: nothing ties it to the press
     assert envio_auto.live(role, time.time()) is None  # single use
+    assert got["presiono"] and got["trasEnviar"] == ["/recibir", "1"], got
+    # Reload and Back on the answer to a send never send it again, and the answer is still what the window shows.
+    assert got["trasRecargar"] == ["/recibir", "1"] and got["cargaIgual"], got
+    assert got["trasVolver"] == ["/recibir", "1"] and got["trasAdelante"][0] == "/bien.html", got  # Back shows the answer, never posts it again
+    assert got["avisos"] == ["Esta página es la respuesta a un envío: Hunter no la envía otra vez. Si quieres volver a intentarlo, abre la vacante de nuevo."], got
 
 
-def test_with_no_permit_the_server_stays_silent_and_the_window_clicks_nothing(harness, running, role, employer, tmp_path, monkeypatch):
+def test_with_a_live_permit_the_window_asks_runs_the_script_and_presses_the_one_final_button_once(harness, running, role, employer, receiver, tmp_path, monkeypatch):
+    """Intent (the permit's whole path in the real window): the bridge asks once after the fill, the server answers with the
+    press script for this load, the window runs it in its own world, and exactly one click reaches the page's final button."""
+    earn_sending(monkeypatch, tmp_path)
+    grant(running, role)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-permiso", "silenciosa.html")
+    assert got["lleno"], got
+    assert_sent_once(got, receiver, role)
+
+
+def test_with_no_permit_the_server_stays_silent_and_the_window_clicks_nothing(harness, running, role, employer, receiver, tmp_path, monkeypatch):
     earn_sending(monkeypatch, tmp_path)
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-sin-permiso", "silenciosa.html")
     assert got["lleno"], got
     values, (submitted, clicked, click_log, _) = page_state(got, "alFinal")
     assert values["first_name"] == "Ana" and (submitted, clicked) == ("0", "0") and json.loads(click_log) == [], got
     assert got["envioNativo"] == "undefined" and got["envioEnLaPagina"] == "undefined", got  # no script ever came back
-    assert envio_auto.attempts() == []
+    assert envio_auto.attempts() == [] and receiver.posts == [] and receiver.others == []
+
+
+def test_a_permit_given_while_the_window_is_open_is_found_when_the_window_comes_forward_without_any_timer(harness, running, role, employer, receiver, tmp_path, monkeypatch):
+    earn_sending(monkeypatch, tmp_path)
+    asked = []
+    real = envio_ui.Views.enviar
+
+    def counted(self, body):
+        asked.append(body.get("reading") is not None)
+        return real(self, body)
+    monkeypatch.setattr(envio_ui.Views, "enviar", counted)
+    quiet_asks = []
+
+    def give_it_after_a_quiet_while():
+        marker = tmp_path / "senal" / "lleno"
+        for _ in range(600):
+            if marker.exists():
+                break
+            time.sleep(0.1)
+        time.sleep(12)  # long enough for any timer of the bridge to have asked again
+        quiet_asks.extend(asked)
+        grant(running, role)
+        (tmp_path / "senal" / "permiso").write_bytes(b"")
+    giver = threading.Thread(target=give_it_after_a_quiet_while, daemon=True)
+    giver.start()
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-reanuda", "silenciosa.html")
+    giver.join(timeout=30)
+    assert quiet_asks == [False], quiet_asks  # the one ask after the fill; no permit, so silence and no second ask
+    assert got["lleno"] and got["permisoDado"], got
+    assert_sent_once(got, receiver, role)
+
+
+def test_a_refused_send_says_why_in_the_window_and_clicks_nothing(harness, running, role, employer, receiver, tmp_path, monkeypatch):
+    """A live permit on a system that has not earned sending: the server refuses with its reason, the window shows it in
+    the panel instead of staying silent, and nothing is pressed."""
+    monkeypatch.setattr(envio_auto, "DIR", tmp_path / "envio")
+    grant(running, role)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-rechazo", "silenciosa.html")
+    assert "Hunter no envió:" in got["panelTexto"] and "Queda lista para tu clic." in got["panelTexto"], got
+    assert receiver.posts == [] and receiver.others == []

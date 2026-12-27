@@ -113,6 +113,9 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         traer()
+        // The person may have given this role's permission since the window opened: the bridge asks once, no timer.
+        web.evaluateJavaScript("void (globalThis.HunterPuente && globalThis.HunterPuente.resume && globalThis.HunterPuente.resume())",
+                               in: nil, in: VentanaFormulario.mundo) { _ in }
     }
 
     func abrir(_ url: URL, colocar: (NSWindow) -> Void, traerAlFrente: () -> Void) {
@@ -173,7 +176,11 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         if ["about:blank", "about:srcdoc"].contains(u.absoluteString) { decisionHandler(.allow); return }
         if !permitir(u) || a.shouldPerformDownload { decisionHandler(.cancel); return }
         // Reload and Back/Forward on a page that came from a POST would send the application again, with no permission asked.
-        if a.navigationType == .formResubmitted { decisionHandler(.cancel); return }
+        if a.navigationType == .formResubmitted {
+            decisionHandler(.cancel)
+            avisar("Esta página es la respuesta a un envío: Hunter no la envía otra vez. Si quieres volver a intentarlo, abre la vacante de nuevo.")
+            return
+        }
         if a.targetFrame == nil { w.load(a.request); decisionHandler(.cancel); return }
         decisionHandler(.allow)
     }
@@ -233,13 +240,23 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     /// carries its reason, no permission is silence), and that text runs here, in the content world, never in the page's.
     static let mensajesDeEnvio: Set<String> = ["enviar", "medida", "clic", "resultado"]
     private func tratarEnvio(_ tipo: String, _ cuerpo: [String: Any], _ m: WKScriptMessage, _ replyHandler: @escaping (Any?, String?) -> Void) {
-        guard m.frameInfo.isMainFrame, let marco = web.url, permitir(marco) else { replyHandler(["ok": false, "quiet": true], nil); return }
+        guard m.frameInfo.isMainFrame else { replyHandler(["ok": false, "quiet": true], nil); return }
+        guard let marco = web.url, permitir(marco) else {
+            replyHandler(["ok": false, "reason": "Hunter no puede comprobar esta página."], nil)
+            return
+        }
         var pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccionAlServidor(marco))]
         for campo in ["reading", "changed", "confirmed", "attempt", "outcome", "sent", "forbids"] {
             if let valor = cuerpo[campo] { pedido[campo] = valor }
         }
         servidor.pedir("/llenar/ventana/\(tipo)", pedido) { [weak self] estado, json in
-            guard estado == 200, let self = self else { replyHandler(["ok": false, "quiet": true], nil); return }
+            guard let self = self else { replyHandler(["ok": false, "quiet": true], nil); return }
+            // 403 is «no permission for this page»: silence, never a failure. Any other refusal says why.
+            if estado == 403 { replyHandler(["ok": false, "quiet": true], nil); return }
+            guard estado == 200 else {
+                replyHandler(["ok": false, "reason": (json["error"] as? String) ?? "Hunter no respondió."], nil)
+                return
+            }
             if let guion = json["script"] as? String {
                 // The answer says whether the script ran: a refused run is shown to the person, never announced as a send.
                 self.web.evaluateJavaScript(guion, in: m.frameInfo, in: VentanaFormulario.mundo) { resultado in

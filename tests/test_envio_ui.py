@@ -26,6 +26,7 @@ FILE = f"{UPLOAD_NAME}|{len(PDF)}|{hashlib.sha256(PDF).hexdigest()}"  # name, si
 @pytest.fixture(autouse=True)
 def private_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(ea, "DIR", tmp_path / "envio")
+    monkeypatch.setattr(ea, "WITHDRAWAL_PROVEN", True)  # the press itself is under test; the switch has its own test below
 
 
 def earn(system="greenhouse", n=20):
@@ -273,11 +274,11 @@ def test_the_outcome_comes_from_the_page_that_stayed_or_from_a_later_load_of_the
     other_site = door(running, "resultado", key=role, load="load-2", confirmed=True, url="https://evil.example/thanks")
     assert other_site[0] == 403 and ea.attempt_of(role)["outcome"] is None
     assert door(running, "resultado", key=role, load="load-2", confirmed=True,
-                url="https://job-boards.greenhouse.io/exampleco/jobs/4001001/confirmation")[1]["outcome"] == "confirmada"
+                url="https://job-boards.greenhouse.io/exampleco/jobs/4001001/confirmation")[1]["outcome"] == "desconocida"
     assert door(running, "resultado", key=role, load="load-3", confirmed=True)[0] == 403  # a second report changes nothing
     row = app_core.find_row(role, running.targets)
     mine = json.loads((documents.role_root(row) / ".envio.json").read_text())
-    assert [(x["id"], x["outcome"], x["by"]) for x in mine] == [(attempt["id"], "confirmada", "hunter")]
+    assert [(x["id"], x["outcome"], x["by"]) for x in mine] == [(attempt["id"], "desconocida", "hunter")]
 
 
 def test_a_page_that_stays_reports_its_own_outcome_with_the_attempt_id(running, role):
@@ -543,3 +544,14 @@ def test_a_second_pass_of_the_same_load_with_another_case_is_a_mixed_form_left_t
     permit(running, role)
     answer = door(running, "enviar", key=role, reading=reading())[1]
     assert answer["ok"] is False and answer["code"] == "llenado_previo" and ea.attempts() == []
+
+
+def test_while_the_withdrawal_up_to_the_press_is_not_proven_hunter_leaves_the_click_and_keeps_the_permit(running, role, monkeypatch):
+    """Intent: the person chose «dejarme el clic hasta garantizar la retirada»: nothing is armed and the permit is not spent."""
+    monkeypatch.setattr(ea, "WITHDRAWAL_PROVEN", False)
+    earn()
+    opened(running, role)
+    permit(running, role)
+    status, answer = door(running, "enviar", key=role, reading=reading())
+    assert status == 200 and answer["ok"] is False and answer["code"] == "retirada"
+    assert ea.attempts() == [] and ea.live(role, time.time())

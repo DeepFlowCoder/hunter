@@ -761,6 +761,7 @@
   // late values) and those Hunter wrote that no longer read the same (`changed`).
   // A control Hunter cannot read as one value (a custom menu, switch or yes/no pair) is never vouched for: it counts as unexplained.
   const OPAQUE = "[role=radio], [role=checkbox], [role=switch], [role=listbox], [role=combobox]:not(input):not(select), [aria-checked], [aria-pressed], [aria-selected], button[aria-haspopup], [contenteditable]:not([contenteditable=false])";
+  const ANSWERLIKE = /answer|question|response|custom|field_?\d/i;
   function verify() {
     const owner = applicationForm && applicationForm.deref();
     const now = snapshot() || [];
@@ -770,7 +771,11 @@
     const unsent = owner && owner.isConnected ? [...ownerList.call(owner)].filter((el) => (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)
       && !el.name && !UNLISTED.has((el.type || "").toLowerCase()) && !el.matches(":disabled") && (el.required || el.getAttribute("aria-required") === "true")
       && (el.type === "checkbox" || el.type === "radio" ? el.checked : valueOf(el, (el.type || "").toLowerCase()) !== "")).length : 0;
-    const unexplained = now.filter((e) => e.value !== "" && !decided.has(e.el)).length + opaque + unsent;
+    // Answers the receipt cannot record: a send button that carries a name and value, or a hidden field named like an answer.
+    // Technical hidden fields (tokens, ids) are not answers and are never read.
+    const unrecorded = owner && owner.isConnected ? [...ownerList.call(owner)].filter((el) => el instanceof HTMLButtonElement || el instanceof HTMLInputElement)
+      .filter((el) => (el.type === "hidden" ? ANSWERLIKE.test(el.name) : ["submit", "image"].includes(el.type) && el.name) && el.value !== "" && !el.matches(":disabled")).length : 0;
+    const unexplained = now.filter((e) => e.value !== "" && !decided.has(e.el)).length + opaque + unsent + unrecorded;
     const changed = [...decided].filter(([el, d]) => {
       // An answer that would not be sent (no name, disabled) is not one Hunter can vouch for either.
       if (!el.isConnected || !owner || el.form !== owner || edited.has(el) || !el.name || el.name !== d.name || el.matches(":disabled")) return true;

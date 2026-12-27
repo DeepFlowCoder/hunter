@@ -269,3 +269,18 @@ def test_a_file_swapped_for_another_is_neither_read_nor_vouched_for(chrome):
         assert page.eval("MiBusquedaForm.verify().changed", context) == 1
     finally:
         page.close()
+
+
+@pytest.mark.parametrize("markup, count", [
+    ("<button type=submit name=decision value=yes>Apply</button>", 1),  # a named send button transmits its value
+    ("<input type=hidden name='job_application[answers][0][value]' value=Yes>", 1),  # a hidden answer
+    ("<input type=hidden name=authenticity_token value=abc>", 0),  # a technical field is not an answer
+])
+def test_an_answer_the_receipt_cannot_record_leaves_the_click_to_the_person(chrome, markup, count):
+    """Intent: the person's choice «dejarme ese clic» when a portal sends a response Hunter cannot record."""
+    page, context = ready_window(chrome)
+    try:
+        page.eval(f"document.querySelector('input[name=email]').form.insertAdjacentHTML('beforeend', {json.dumps(markup)})")
+        assert page.eval("MiBusquedaForm.verify().unexplained", context) == count
+    finally:
+        page.close()

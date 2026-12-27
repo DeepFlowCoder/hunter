@@ -137,7 +137,9 @@ class Views:
         earlier = state not in ("ninguno", "activo", "cambio")
         out = [f"<h1>Permiso para enviar · {_e(row.get('company'))} — {_e(row.get('title'))}</h1>",
                "<p class=sub>Hunter llena la página de la empresa y, si todo se cumple, pulsa Enviar una sola vez. "
-               "El permiso es de esta vacante, se usa una vez y vence en 24 horas. Lo quitas con un clic hasta el instante de enviar.</p>",
+               "El permiso es de esta vacante, se usa una vez y vence en 24 horas. Lo quitas con un clic hasta el instante de enviar.</p>"
+               + ("" if envio_auto.WITHDRAWAL_PROVEN else "<p class=hint>Por ahora Hunter solo llena y deja lista la página: "
+                  "el clic de enviar sigue siendo tuyo hasta que pueda retirar el permiso hasta el último instante.</p>"),
                "<div class=box><h3>Lo que saldría</h3><ul>"
                f"<li>CV: {_e(files['pdf'] or 'no hay PDF: no hay nada que enviar')}"
                + (f' · <a href="/envio/pdf?k={urllib.parse.quote(row["key"], safe="")}&v={hashes["cv"]}" target=_blank>Ver este PDF</a>' if files["pdf"] else "") + "</li>"
@@ -308,6 +310,8 @@ class Views:
                      "forbids": reading["forbids"], "drift": reading["drift"], "prefilled": reading["prefilled"]})
         if code == "ok" and not self._file_ok(sent, files, hashes["cv"]):
             code, line = "archivo", envio_auto.VERDICTS["archivo"]
+        if code == "ok" and not envio_auto.WITHDRAWAL_PROVEN:
+            code, line = "retirada", envio_auto.VERDICTS["retirada"]
         if code != "ok":
             return {"ok": False, "reason": line, "code": code}
         try:
@@ -381,8 +385,8 @@ class Views:
         return {"ok": True, "recorded": True}
 
     def resultado(self, body):
-        """How an attempt ended: from the page itself (same load, with its attempt id) or from a page of a later load that
-        says the application arrived. A later load never closes an old attempt, nor on another site."""
+        """How an attempt ended: from the page itself (same load, with its attempt id), or unknown when a page of a later load
+        says the application arrived (nothing ties that page to this press). It is never on another site or vacancy."""
         row = self._role(body)
         now = self.clock()
         entry = envio_auto.attempt_of(row["key"])
@@ -399,7 +403,7 @@ class Views:
                 raise ValueError("Resultado no válido.")  # a page cannot report a result of a press that was never authorized
         elif isinstance(confirmed, bool) and confirmed and entry and entry["outcome"] is None and entry["armed"] \
                 and load != entry["load"] and now - entry["at"] <= 3600 and self._attributable(row, body):
-            outcome = "confirmada"
+            outcome = "desconocida"  # a thank-you of a later load may be an old one: only the page that stayed proves its own press
         elif isinstance(confirmed, bool) and confirmed and self._attributable(row, body) and envio_auto.confirm_application(row["key"], load, now):
             return {"ok": True, "outcome": "medida"}
         else:
