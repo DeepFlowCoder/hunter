@@ -747,6 +747,9 @@ def _text(value, limit):
     return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
 
 
+MAX_LABEL_READ, MAX_OPTION_READ = 500, 200  # what `descriptors` keeps of a label and of an option
+
+
 def descriptors(raw):
     """Validated, bounded copies of what the extension saw: labels and options only, never values."""
     if not isinstance(raw, list) or len(raw) > MAX_FIELDS:
@@ -758,8 +761,8 @@ def descriptors(raw):
         options = item.get("options") or []
         kind = _text(item.get("kind"), 20)
         out.append({"id": item["id"], "kind": kind if kind in KINDS else "other", "type": _text(item.get("type"), 20).lower(),
-                    "name": _text(item.get("name"), 200), "label": _text(item.get("label"), 500),
-                    "options": [_text(o, 200) for o in options[:100]] if isinstance(options, list) else []})
+                    "name": _text(item.get("name"), 200), "label": _text(item.get("label"), MAX_LABEL_READ),
+                    "options": [_text(o, MAX_OPTION_READ) for o in options[:100]] if isinstance(options, list) else []})
     return out
 
 

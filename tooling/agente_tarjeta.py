@@ -26,7 +26,7 @@ import re
 import time
 
 from tooling import (agente, agente_key, bank, caso, claude_code, copiloto, cv_gen, datos, documents, drafting,
-                     interview_coach as coach, linkedin_connections, llm_send, prep, providers, second_reader as sr)
+                     interview_coach as coach, llm_send, prep, providers, second_reader as sr)
 
 USE = copiloto.USE
 MAX_TOOL_CALLS = 8
@@ -198,17 +198,7 @@ def thread_for(sess, key, clock=time.monotonic):
 
 
 # ---------- what leaves ----------
-def names_pattern(targets_path=None):
-    """One pattern for the names of the person's contacts and their own name, or None when there are none."""
-    try:
-        contacts = linkedin_connections.load(targets_path=targets_path)
-        people = [c["name"] for group in contacts.by_company.values() for c in group]
-    except (OSError, ValueError, AttributeError):
-        people = []
-    values = datos.current() or {}
-    own = [values.get(k) for k in ("first_name", "last_name", "preferred_name", "name") if values.get(k)]
-    own += [f"{values['first_name']} {values['last_name']}"] if values.get("first_name") and values.get("last_name") else []
-    return agente.name_pattern(people, own)
+names_pattern = agente.names_pattern
 
 
 def clean(text, names):

@@ -119,7 +119,7 @@ def test_the_press_stops_when_hunter_refuses_the_last_word_and_asks_it_with_the_
     try:
         page.eval("clicAnswer = {ok: false, refused: true, reason: 'El envío se canceló antes del clic.'}", context)
         page.eval("globalThis.HunterPuente = Object.freeze({touched: () => false, result: (t) => { window.shown = t; },"
-                  " snapshot: () => MiBusquedaForm.snapshot().map(({label, name, type, value}) => ({label, name, type, value}))})", context)
+                  " snapshot: () => MiBusquedaForm.sentSnapshot().map(({label, name, type, value}) => ({label, name, type, value}))})", context)
         page.eval("HunterEnviar.press('attempt-1')", context, wait=True)
         assert page.eval("window.clicked") == 0 and page.eval("window.submitted") == 0
         assert page.eval("window.shown", context) == "Hunter no envió: El envío se canceló antes del clic. Queda lista para tu clic."  # the reason on record, not «desconocida»

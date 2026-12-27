@@ -23,6 +23,7 @@
   };
   let controls = new Map();
   let labels = new Map();
+  let entries = new Map(); // the last describe(): what scopeIds judges only when the form agent asks
   let guards = 0;
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
@@ -52,11 +53,20 @@
   const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
   const norm = (text) => clean(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-  function ownText(node) {
+  const EDITABLE = "[contenteditable]:not([contenteditable=false]), [role=textbox]";
+
+  // A node's text with notices, typed values and controls removed at the source, so it can never carry what the person
+  // typed or what the page said about it.
+  function quietText(node) {
+    // A label that is itself the page's notice, or inside an editor, carries what the person typed.
+    if (node.closest(`${PAGE_ERRORS}, ${EDITABLE}`)) return "";
     const copy = node.cloneNode(true);
-    copy.querySelectorAll("input, select, textarea, option, button, script, style").forEach((n) => n.remove());
+    copy.querySelectorAll(`${PAGE_ERRORS}, input, select, textarea, option, button, script, style, ${EDITABLE}`).forEach((n) => n.remove());
     return clean(copy.textContent);
   }
+
+  // Every label the page's own words give goes through quietText: a label the agent is shown never carries a notice or typed text.
+  const ownText = quietText;
 
   function visible(el) {
     const style = getComputedStyle(el);
@@ -74,15 +84,6 @@
     let node = items[0].parentElement;
     while (node && !items.every((el) => node.contains(el))) node = node.parentElement;
     return node || document.body;
-  }
-
-  // A node's text with notices, typed values and controls removed at the source, so it can never carry what the person
-  // typed or what the page said about it.
-  function quietText(node) {
-    if (node.closest(PAGE_ERRORS)) return ""; // a label that is itself the page's notice carries what the person typed
-    const copy = node.cloneNode(true);
-    copy.querySelectorAll(`${PAGE_ERRORS}, input, select, textarea, option, button, script, style`).forEach((n) => n.remove());
-    return clean(copy.textContent);
   }
 
   function nearby(start, inside, quiet = false) {
@@ -119,6 +120,30 @@
     const group = items[0].closest("[role=radiogroup], [role=group]");
     const named = group && (byIds(group.getAttribute("aria-labelledby")) || clean(group.getAttribute("aria-label")));
     return named || nearby(common(items), items);
+  }
+
+  // The label a question's own <label>, aria-label or legend gives, or "" when it has none: only such a label is surely the
+  // question's own, never text around it, a placeholder or a title, and the form agent is shown no other.
+  function ownLabelText(items) {
+    const el = items[0];
+    if (items.length === 1 && el.labels && el.labels.length && ownText(el.labels[0])) return ownText(el.labels[0]);
+    if (items.length === 1 && clean(el.getAttribute("aria-label"))) return clean(el.getAttribute("aria-label"));
+    const fieldset = el.closest("fieldset");
+    const legend = fieldset && items.every((n) => fieldset.contains(n)) && fieldset.querySelector("legend");
+    if (legend && ownText(legend)) return ownText(legend);
+    const group = el.closest("[role=radiogroup], [role=group]");
+    return (group && items.every((n) => group.contains(n)) && clean(group.getAttribute("aria-label"))) || "";
+  }
+
+  // Whether the agent may be shown this question: the text it would see is its own label, and every option is its own text.
+  function agentSafe(entry, items, typed) {
+    if (!entry.label || ownLabelText(items) !== entry.label) return false;
+    // A label that repeats something typed on the page (a notice that echoes a city) is the person's text, not the question.
+    if (typed.some((text) => entry.label.toLowerCase().includes(text) || entry.options.some((o) => o.toLowerCase().includes(text)))) return false;
+    if (entry.kind === "radio" || entry.kind === "checkbox") {
+      return items.every((n) => n.labels && n.labels.length && ownText(n.labels[0]) && ownText(n.labels[0]) === clean(n.labels[0].textContent));
+    }
+    return true;
   }
 
   function optionLabel(el) {
@@ -184,7 +209,11 @@
       controls.set(entry.id, parent);
       out.push(entry);
     }
-    for (const entry of out) labels.set(entry.id, entry.label);
+    entries = new Map();
+    for (const entry of out) {
+      labels.set(entry.id, entry.label);
+      entries.set(entry.id, entry);
+    }
     return out;
   }
 
@@ -238,7 +267,8 @@
 
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  function listboxOf(input, owner) {
+  // The rules' reading of the menu, unchanged: the first list the control points to, else the owner's own.
+  function firstListbox(input, owner) {
     const ids = `${input.getAttribute("aria-controls") || ""} ${input.getAttribute("aria-owns") || ""}`.split(/\s+/);
     for (const id of ids) {
       const node = id && document.getElementById(id);
@@ -247,9 +277,39 @@
     return owner.querySelector("[role=listbox]");
   }
 
+  // The agent's stricter reading: one identified list, never the first of several; two different lists named by
+  // aria-controls and aria-owns, or none found, give none, so the menu is left to the person rather than guessed.
+  function uniqueListbox(input, owner) {
+    const ids = [input.getAttribute("aria-controls"), input.getAttribute("aria-owns")].flatMap((v) => (v || "").split(/\s+/)).filter(Boolean);
+    const nodes = [...new Set(ids.map((id) => document.getElementById(id)).filter(Boolean))];
+    if (nodes.length > 1) return null;
+    if (ids.length) return nodes[0] && nodes[0].getAttribute("role") === "listbox" ? nodes[0] : null;
+    const local = owner.querySelectorAll("[role=listbox]");
+    return local.length === 1 ? local[0] : null;
+  }
+
+  // Whether the person could see and press this option: not disabled, hidden, inert or drawn away by the page's styles,
+  // its own or any ancestor's (a fully transparent ancestor hides everything inside it).
+  function pressable(option) {
+    if (option.getAttribute("aria-disabled") === "true" || option.closest("[hidden], [aria-hidden=true], [inert], [aria-disabled=true]")) return false;
+    for (let node = option; node instanceof Element; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+      if (node === option && style.pointerEvents === "none") return false;
+    }
+    const box = option.getBoundingClientRect();
+    return box.width > 0 && box.height > 0;
+  }
+
+  // The one option of the list that shows exactly this text and can be chosen; a duplicate or an unusable twin is no match.
+  function usableOption(box, value) {
+    const found = [...box.querySelectorAll("[role=option]")].filter((o) => norm(o.textContent) === norm(value));
+    return found.length === 1 && pressable(found[0]) ? found[0] : null;
+  }
+
   // react-select style menus: open the question's own menu, pick the option
   // whose text is exactly the wanted one, never type or guess.
-  async function chooseMenu(input, value, label) {
+  async function chooseMenu(input, value, label, stop = () => false, strict = false) {
     // The control holds the value and the input; the question's own element is the
     // control's parent, which also holds a menu drawn beside it.
     const control = input.closest("[class*='control' i]") || input;
@@ -260,11 +320,12 @@
     let wanted = null;
     for (let tries = 0; tries < 15 && !wanted; tries += 1) {
       await pause(100);
-      box = listboxOf(input, owner);
-      wanted = box && [...box.querySelectorAll("[role=option]")].find((o) => norm(o.textContent) === norm(value));
+      box = strict ? uniqueListbox(input, owner) : firstListbox(input, owner);
+      wanted = box && (strict ? usableOption(box, value)
+        : [...box.querySelectorAll("[role=option]")].find((o) => norm(o.textContent) === norm(value)));
       if (box && !wanted && tries >= 3) break;
     }
-    if (!wanted || !press(wanted, { kind: "option", owner, listbox: box, label })) {
+    if (stop() || !wanted || !press(wanted, { kind: "option", owner, listbox: box, label })) {  // the person may have taken the page while the menu opened
       input.blur();
       return false;
     }
@@ -288,23 +349,24 @@
     return Boolean(target && target.querySelector("button[aria-pressed=true], button[aria-checked=true]"));
   }
 
-  async function fill(target, value, label) {
+  async function fill(target, value, label, stop = () => false, strict = false) {
     if (Array.isArray(target)) return chooseRadio(target, value, label);
     if (!target || !target.isConnected) return false;
     if (target instanceof HTMLInputElement && target.getAttribute("role") === "combobox" && kindOf(target, "text") === "menu") {
-      return chooseMenu(target, value, label);
+      return chooseMenu(target, value, label, stop, strict);
     }
     if (target instanceof HTMLElement && !(target instanceof HTMLInputElement) && !(target instanceof HTMLSelectElement)
         && !(target instanceof HTMLTextAreaElement)) {
       return chooseButton(target, value, label);
     }
     if (target instanceof HTMLSelectElement) {
-      const option = [...target.options].find((o) => o.value !== "" && !o.disabled && clean(o.text) === value);
-      if (!option) return false;
+      const option = [...target.options].find((o) => o.value !== "" && !o.disabled && clean(o.text) === value
+        && !(strict && o.closest("optgroup[disabled]")));
+      if (!option || (strict && [...target.options].filter((o) => o.value === option.value).length !== 1)) return false;
       native.select.call(target, option.value);
       written = { option: option.value, text: clean(option.text) };
       notify(target);
-      return target.value === option.value;
+      return strict ? target.selectedOptions[0] === option : target.value === option.value;
     }
     if (target instanceof HTMLTextAreaElement) {
       native.textarea.call(target, value);
@@ -319,8 +381,14 @@
     return target.value !== "";
   }
 
-  function attach(input, file) {
+  // handOff: the form window's own way in (puente_ventana.js), which says whether the field took the PDF (or that the person chose a file there instead); WebKit then told
+  // the page itself, as for a file the person picks. Without it, or when it fails, the file is made here.
+  async function attach(input, file, which, handOff) {
     if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.isConnected || !file) return false;
+    const handed = handOff ? await handOff(input, file, which) : false;
+    if (handed === true) return true;
+    if (handed === "held") return false;  // the person acted on the field and no file arrived: nothing is written over it, and it stays for them
+    if (handed === "manual") return "manual";  // the person chose another file in that field: it stays, and is reported apart
     const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
     const transfer = new DataTransfer();
     transfer.items.add(new File([bytes], file.name, { type: "application/pdf", lastModified: Date.now() }));
@@ -350,12 +418,13 @@
   // file was pending ends the reading.
   // onlyEmpty (a step that appeared later): controls already answered are skipped
   // and not reported, so the person's own edits and the CV already attached stay.
-  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, stop = () => false, strict = false, handOff } = {}) {
     const results = [];
     const attached = new Map();
     guard(true);
     try {
       for (const d of decisions) {
+        if (stop(d)) break; // the person took the page back, or the control is no longer the one asked about: not one more write
         const target = controls.get(d.id);
         if (onlyEmpty && answered(target)) continue;
         const candidate = track && d.action === "file" && d.which === "resume";
@@ -363,11 +432,11 @@
         written = null;
         const nameBefore = target && !Array.isArray(target) ? target.name || "" : "";
         const typeBefore = target && !Array.isArray(target) ? (target.type || "").toLowerCase() : "";
-        const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
-          : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
+        const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id), () => stop(d), strict)
+          : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
         if (done && target && track) decided.set(target, remember(target, d, labels.get(d.id), written, nameBefore, typeBefore));
         results.push({ ...d, done });
-        if (candidate && done && owner) attached.set(target, owner);
+        if (candidate && done === true && owner) attached.set(target, owner);
       }
     } finally {
       setTimeout(() => guard(false), 1500); // first: nothing below may keep the person's send blocked
@@ -454,8 +523,39 @@
     return `La página marca algo para revisar: ${list(r.flagged)}.`;
   }
 
+  // The parts of the open panel that change when the person chooses a file in a field left pending.
+  let chosenBox = null, leftList = null, countLine = null, readingOut = null;
+  function fillChosen(summary) {
+    chosenBox.replaceChildren(...(summary.chosen || []).map((item) =>
+      el("p", `Elegiste tú el archivo de «${item.label || "(sin etiqueta)"}»: Hunter no lo reemplazó.`, "margin:4px 0")));
+  }
+  function fillLeft(summary) {
+    leftList.replaceChildren(...summary.left.map((item) => {
+      const li = el("li", "", "margin:4px 0;cursor:pointer");
+      li.append(el("b", item.label || "(sin etiqueta)"), el("span", ` · ${item.note || ""}`, "color:#6d6c66"));
+      li.addEventListener("click", () => {
+        const node = shown(item.target || controls.get(item.id));
+        if (node) node.scrollIntoView({ block: "center", behavior: "smooth" });
+      });
+      return li;
+    }));
+  }
+  // Changes the open panel in place (its rows, its mark and its count) so focus, scroll and the last reading stay; a reading
+  // made before the change is marked as no longer current, never replaced by a new one.
+  function update(summary) {
+    if (!panelOpen() || !chosenBox || !leftList || !countLine) return false;
+    countLine.textContent = `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`;
+    fillChosen(summary);
+    fillLeft(summary);
+    if (readingOut && readingOut.textContent && !readingOut.textContent.includes("Cambió algo")) {
+      readingOut.textContent = `${readingOut.textContent.replace(/ Si cambias algo, vuelve a comprobar\.$/, "")} Cambió algo después: vuelve a comprobar.`;
+    }
+    return true;
+  }
+
   function panel(summary) {
     document.getElementById("mi-busqueda-panel")?.remove();
+    chosenBox = leftList = countLine = readingOut = null;
     const host = el("div");
     host.id = "mi-busqueda-panel";
     const root = host.attachShadow({ mode: "closed" });
@@ -473,30 +573,36 @@
       // A page that only says thanks has no fill behind it: the lists are then empty and the line about them is left out.
       summary = { ...summary, filled: summary.filled || [], left: summary.left || [], warnings: summary.warnings || [] };
       if (summary.company) box.append(el("div", `${summary.company} · ${summary.title}`, "color:#6d6c66;margin-bottom:6px"));
-      if (summary.company || summary.filled.length || summary.left.length) box.append(el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0"));
+      if (summary.company || summary.filled.length || summary.left.length) {
+        countLine = el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0");
+        box.append(countLine);
+      }
       if (summary.upload) box.append(el("p", `CV subido: ${summary.upload.name} (${summary.upload.source})`, "margin:4px 0"));
+      chosenBox = el("div");
+      box.append(chosenBox);
+      fillChosen(summary);
       if (summary.noteUpload) box.append(el("p", `Nota subida como archivo: ${summary.noteUpload.name}`, "margin:4px 0"));
+      if (summary.working) box.append(el("p", summary.working, "color:#1f5f8b;margin:4px 0"));
+      if (summary.agent) {
+        box.append(el("p", `Agente: llenó ${summary.agent.filled.length} más (revísalo)`, "font-weight:600;margin:6px 0 2px"));
+        for (const item of summary.agent.filled) box.append(el("p", `✓ ${item.label} · ${item.note || ""}`, "margin:2px 0;color:#1a7f37"));
+        for (const text of summary.agent.helps) box.append(el("p", `⚠ ${text}`, "color:#a35f00;margin:4px 0"));
+        if (summary.agent.error) box.append(el("p", summary.agent.error, "color:#a33a2a;margin:4px 0"));
+      }
       for (const warning of summary.warnings) box.append(el("p", `⚠ ${warning}`, "color:#a35f00;margin:4px 0"));
       if (summary.notice) box.append(el("p", summary.notice, "font-weight:600;margin:6px 0"));
-      const list = el("ul", "", "padding-left:16px;margin:6px 0");
-      for (const item of summary.left) {
-        const li = el("li", "", "margin:4px 0;cursor:pointer");
-        li.append(el("b", item.label || "(sin etiqueta)"), el("span", ` · ${item.note || ""}`, "color:#6d6c66"));
-        li.addEventListener("click", () => {
-          const node = shown(controls.get(item.id));
-          if (node) node.scrollIntoView({ block: "center", behavior: "smooth" });
-        });
-        list.append(li);
-      }
-      box.append(list);
+      leftList = el("ul", "", "padding-left:16px;margin:6px 0");
+      fillLeft(summary);
+      box.append(leftList);
     }
     const note = el("p", summary.after || (summary.sending ? "Hunter está enviando esta vacante con el permiso que le diste."
-      : "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. No se envió nada."),
+      : "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. Hunter no envió la solicitud."),
       "font-weight:600;color:#1f5f8b;margin:8px 0 0");
     // Only the form window passes `check`: a reading on the person's own press, never on a timer, that presses nothing.
     if (typeof summary.check === "function") {
       const out = el("p", "", "margin:6px 0;font-weight:600");
       out.setAttribute("aria-live", "polite");
+      readingOut = out;
       const again = el("button", "Comprobar ahora", "margin:8px 0 0;padding:8px 12px;min-height:44px;cursor:pointer;"
         + "background:#fff;color:#1c1c1a;border:1px solid #1f5f8b;border-radius:6px;font:inherit");
       again.addEventListener("click", () => {
@@ -734,7 +840,7 @@
     return el.value;
   };
   // The bytes behind each file the identified form holds, so what leaves is the CV Hunter attached and no other with the
-  // same name and size. Call it before `snapshot`; a File that was replaced afterwards reads «?» there.
+  // same name and size. Call it before `sentSnapshot`; a File that was replaced afterwards reads «?» there.
   async function hashFiles() {
     const before = applicationForm && applicationForm.deref();
     if (!before || !before.isConnected || !vacancy || applicationPage !== location.href) return; // the vacancy was identified and the page is still the one filled
@@ -757,7 +863,7 @@
   const MAX_CV_BYTES = 20 * 1024 * 1024;
   // Only the application form the fill identified (the one that owns the attached CV): another form of the page is never read.
   // What the browser would send: named, enabled controls, a checked box or radio by its value, a menu by its option values.
-  function snapshot() {
+  function sentSnapshot() {
     const owner = applicationForm && applicationForm.deref();
     if (!owner || !owner.isConnected) return null;
     const out = [];
@@ -789,7 +895,7 @@
   const TECHNICAL = /^(_?csrf\w*|_?token|authenticity_token|_method|utf8|nonce|gh_jid|gh_src|jid|job_id|requisition_id|board_token|fingerprint|recaptcha\w*)$/i;
   function verify() {
     const owner = applicationForm && applicationForm.deref();
-    const now = snapshot() || [];
+    const now = sentSnapshot() || [];
     const opaque = owner && owner.isConnected ? [...owner.querySelectorAll(OPAQUE)].filter((n) => !n.matches("input, select, textarea")).length
       + [...owner.querySelectorAll("button")].filter((b) => YES_NO.test(clean(b.textContent))).length : 0;
     // A required answer that carries no name is not sent: it cannot be vouched for, decided or not.
@@ -864,5 +970,115 @@
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
-  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect: () => inspect(), finalButton, snapshot, hashFiles, verify, decidedCount: () => decided.size, technical: (name) => TECHNICAL.test(name), digestOf: (file) => digests.get(file) || null, forbids, received });
+  // Whether the person can see this control or, for a radio or checkbox the page draws its own way, its label: nothing
+  // from the control up is display none, hidden, or fully transparent, and it takes up room. A file input is exempt (pages
+  // hide it behind a button).
+  function seen(node) {
+    const clear = (n) => {
+      for (let e = n; e instanceof Element; e = e.parentElement) {
+        const style = getComputedStyle(e);
+        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+      }
+      const box = n.getBoundingClientRect();
+      return box.width > 0 && box.height > 0;
+    };
+    if (node.type === "file") return true;
+    if (node.type === "radio" || node.type === "checkbox") return clear(node) || [...(node.labels || [])].some(clear);
+    return visible(node) && clear(node);
+  }
+
+  // Whether a write can land: a page may lock the next field after the first write (read only, a disabled fieldset, an inert or
+  // aria-disabled container) or stop showing it.
+  function editable(node) {
+    if (node.disabled === true || node.readOnly === true || node.getAttribute("aria-disabled") === "true"
+      || (node.matches && node.matches(":disabled"))) return false;
+    return !node.closest("[inert], [hidden], [aria-disabled=true]") && seen(node);
+  }
+
+  // A select whose options the agent may name. describe() lists every enabled option, one in a disabled group included,
+  // while a strict write refuses that one: a select with such an option is not offered at all, so the question the model
+  // sees holds only what the write can press. Assigning a value also picks the first option holding it, so two options
+  // sharing a value, or a text, cannot be told apart by their words.
+  function namesOneOption(node) {
+    if (!(node instanceof HTMLSelectElement)) return true;
+    const values = new Set();
+    const texts = new Set();
+    for (const o of node.options) {
+      if (o.value === "") continue;
+      if (values.has(o.value)) return false;
+      values.add(o.value);
+      if (o.disabled) continue;
+      const text = clean(o.text);
+      if (o.closest("optgroup[disabled]") || texts.has(text)) return false;
+      texts.add(text);
+    }
+    return true;
+  }
+
+  // The ids of the controls inside the form identified as the vacancy's application (see inspect), as the last describe()
+  // numbered them: what the form agent may be shown. Empty while the application is not identified.
+  function scopeIds() {
+    const form = applicationForm && applicationForm.deref();
+    if (!form || !form.isConnected || location.href !== applicationPage || !ofThisVacancy(form)) return [];
+    // By the form's own owner list (the form attribute counts, not the place in the tree), and only a question whose label
+    // is its own: a label borrowed from the text around it or a placeholder could belong to a neighbour.
+    const inForm = (n) => ("form" in n ? n.form === form : form.contains(n));
+    const typed = [...document.querySelectorAll(`input, textarea, ${EDITABLE}`)].filter((n) => !["radio", "checkbox", "hidden", "file", "password"].includes(n.type))
+      .map((n) => clean("value" in n ? n.value : n.textContent).toLowerCase()).filter((text) => text.length >= 3);
+    // Only a question `apply` would write: the same `answered` it skips by, so no question is offered that it then leaves.
+    return [...controls].filter(([id, target]) => {
+      const nodes = [].concat(target);
+      const entry = entries.get(id);
+      return entry && entry.kind !== "buttons" && nodes.every((n) => n instanceof Element) && agentSafe(entry, nodes, typed)
+        && nodes.every(namesOneOption) && nodes.every(editable) && !answered(target) && nodes.every(inForm);
+    }).map(([id]) => id);
+  }
+
+  // What the form agent was asked about, by the live nodes and the form each belongs to: describe() numbers the controls anew
+  // every time, so the numbers alone never say which question an answer is for.
+  function snapshot(ids) {
+    return new Map(ids.filter((id) => controls.has(id)).map((id) => {
+      const nodes = [].concat(controls.get(id));
+      return [id, { nodes, owners: nodes.map((n) => ("form" in n ? n.form : null)), label: labels.get(id), shape: shapeOf(nodes) }];
+    }));
+  }
+
+  // What makes a live question the one the agent was shown: each node's type and options, its own label and the address the
+  // form sends to. A page that rewrote any of them under the same nodes is a different question.
+  function shapeOf(nodes) {
+    return JSON.stringify([ownLabelText(nodes), nodes.map((n) => [n.type || "", n.getAttribute("name") || "", !editable(n),
+      n.getAttribute("role") || "", n.getAttribute("aria-controls") || "", n.getAttribute("aria-owns") || "",
+      n instanceof HTMLSelectElement ? [...n.options].map((o) => [clean(o.text), o.value, o.disabled, Boolean(o.closest("optgroup[disabled]"))])
+        : (n.type === "radio" || n.type === "checkbox" ? [optionLabel(n), n.value] : ""),  // a typed value (and the label made of it) is the write itself, not a change of question
+      "form" in n && n.form ? [n.form.getAttribute("action") || "", (n.form.getAttribute("method") || "").toLowerCase()] : null])]);
+  }
+
+  const intact = (entry) => applicationPage === location.href
+    && entry.nodes.every((n, i) => n.isConnected && ("form" in n ? n.form : null) === entry.owners[i]
+      && (!entry.owners[i] || ofThisVacancy(entry.owners[i])))
+    && shapeOf(entry.nodes) === entry.shape;
+
+  // The numbers the same nodes carry after the last describe(), or null when any of them is gone, moved to another form or
+  // asked under another label: the turn is then dropped whole.
+  function rebind(snap, ids) {
+    const now = new Map();
+    for (const [id, target] of controls) {
+      const nodes = [].concat(target);
+      now.set(nodes[0], { id, nodes });
+    }
+    const map = new Map();
+    for (const id of ids) {
+      const was = snap.get(id);
+      const here = was && now.get(was.nodes[0]);
+      const same = here && here.nodes.length === was.nodes.length && here.nodes.every((n, i) => n === was.nodes[i]);
+      if (!same || !intact(was) || labels.get(here.id) !== was.label) return null;
+      map.set(id, here.id);
+    }
+    return map;
+  }
+
+  const panelOpen = () => Boolean(document.getElementById("mi-busqueda-panel"));
+
+  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, panelOpen, hasForm, press, watchSteps, inspect: () => inspect(), scopeIds, snapshot, rebind, intact, update, targetOf: (id) => controls.get(id),
+    finalButton, sentSnapshot, hashFiles, verify, decidedCount: () => decided.size, technical: (name) => TECHNICAL.test(name), digestOf: (file) => digests.get(file) || null, forbids, received });
 })();

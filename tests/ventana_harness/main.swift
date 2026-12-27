@@ -8,6 +8,7 @@
 import AppKit
 import ObjectiveC
 import PDFKit
+import Vision
 import WebKit
 
 let args = CommandLine.arguments
@@ -188,6 +189,58 @@ nonisolated(unsafe) var busquedas = 0
         }
     }
 }
+/// Stands between a form window's web view and the window for the open panel only: every panel WebKit asks for, and what
+/// answered it, is recorded; anything else WebKit asks goes to the window itself.
+final class EspiaDelPanel: NSObject, WKUIDelegate {
+    let real: VentanaFormulario
+    init(_ real: VentanaFormulario) { self.real = real }
+    override func responds(to s: Selector!) -> Bool { super.responds(to: s) || real.responds(to: s) }
+    override func forwardingTarget(for s: Selector!) -> Any? { real.responds(to: s) ? real : nil }
+    func webView(_ w: WKWebView, runOpenPanelWith o: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        real.webView(w, runOpenPanelWith: o, initiatedByFrame: f) { urls in
+            anotar("paneles", urls.map { $0.map(\.lastPathComponent).joined(separator: ",") } ?? "ninguno")
+            completionHandler(urls)
+        }
+    }
+}
+var espia: EspiaDelPanel?
+
+/// What WebKit paints in a file field, as macOS's own text recognition reads it from a picture of the field. The pictures
+/// stay in the scenario's folder: the whole page (pagina-cv.png) and the field (campo-cv.png).
+@MainActor func textoDelCampo(_ f: VentanaFormulario, _ id: String) async -> String {
+    let caja = await jsF("JSON.stringify((r => [r.x, r.y, r.width, r.height])(document.getElementById('\(id)').getBoundingClientRect()))")
+    guard let n = (try? JSONSerialization.jsonObject(with: Data(caja.utf8))) as? [Double], n.count == 4 else { return "sin-campo" }
+    try? await Task.sleep(nanoseconds: 800_000_000)
+    // WebKit's own snapshot, not the window's cacheDisplay: an off-screen window caches its frame without the page.
+    // Twice the size, since small type reads better.
+    let ajuste = WKSnapshotConfiguration()
+    ajuste.snapshotWidth = NSNumber(value: Double(f.web.bounds.width) * 2)
+    let foto: NSImage? = await withCheckedContinuation { c in f.web.takeSnapshot(with: ajuste) { i, _ in c.resume(returning: i) } }
+    guard let imagen = foto?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return "sin-foto" }
+    try? NSBitmapImageRep(cgImage: imagen).representation(using: .png, properties: [:])!.write(to: carpeta.appendingPathComponent("pagina-cv.png"))
+    let escala = Double(imagen.width) / Double(f.web.bounds.width)
+    // 10 px around the box: the fill's outline reaches 5 px past it (form.js).
+    guard let campo = imagen.cropping(to: CGRect(x: (n[0] - 10) * escala, y: (n[1] - 10) * escala,
+                                                 width: (n[2] + 20) * escala, height: (n[3] + 20) * escala)) else { return "sin-recorte" }
+    try? NSBitmapImageRep(cgImage: campo).representation(using: .png, properties: [:])!.write(to: carpeta.appendingPathComponent("campo-cv.png"))
+    let lectura = VNRecognizeTextRequest()
+    lectura.recognitionLevel = .accurate
+    lectura.usesLanguageCorrection = false
+    try? VNImageRequestHandler(cgImage: campo).perform([lectura])
+    return (lectura.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+}
+/// Each entry under a form window's folder of copies with its permissions, the folder itself first; each hand-off's own
+/// folder has a random name, shown as *.
+func copiasEn(_ raiz: URL?) -> [String] {
+    let fm = FileManager.default
+    guard let raiz = raiz, fm.fileExists(atPath: raiz.path) else { return [] }
+    func modo(_ ruta: String) -> String { String(((try? fm.attributesOfItem(atPath: ruta))?[.posixPermissions] as? Int) ?? 0, radix: 8) }
+    let dentro = (fm.enumerator(atPath: raiz.path)?.allObjects as? [String] ?? []).sorted()
+    return [". " + modo(raiz.path)] + dentro.map { ruta in
+        (["*"] + ruta.split(separator: "/").dropFirst().map(String.init)).joined(separator: "/") + " " + modo(raiz.appendingPathComponent(ruta).path)
+    }
+}
+
 let valoresDelFormulario = "JSON.stringify(Object.fromEntries([...document.querySelectorAll('input:not([type=file]):not([type=radio]):not([type=checkbox]), textarea')].map(e => [e.name || e.id, e.value])))"
 let ofertaEstable = OfertaDeVersion(version: "1.5", mostrada: "1.5", canal: "")
 let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-prueba.1", canal: "prueba")
@@ -907,6 +960,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         exit(9)  // the way out did not end the app
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
          "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono",
+         "formulario-cv", "formulario-cv-salir",
          "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo", "envio-manual":
         // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
         // so the window's address rule lets loopback through and reports the employer address the server knows the role by.
@@ -921,7 +975,25 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         v.almacenDeFormularios = .nonPersistent()
         v.colocarFormulario = { $0.setFrameOrigin(fueraDePantalla) }
         v.urlDelFormulario = { _ in base.appendingPathComponent(escenario == "formulario-enlaces" ? "enlaces.html" : pagina) }
+        // The copies of the PDFs the window hands to a page go to the scenario's folder, never the person's temporary one.
+        let temporal = carpeta.appendingPathComponent("temporal")
+        try? FileManager.default.createDirectory(at: temporal, withIntermediateDirectories: true)
+        // formulario-cv: what a Hunter that crashed left (its process is gone), what a running one keeps (this harness's own
+        // parent, the test), and a folder that is no copy of Hunter's.
+        let huerfana = temporal.appendingPathComponent("hunter-formulario-99999999-\(UUID().uuidString)")
+        let viva = temporal.appendingPathComponent("hunter-formulario-\(getppid())-\(UUID().uuidString)")
+        let ajena = temporal.appendingPathComponent("hunter-formulario-de-otra-app")
+        if escenario == "formulario-cv" {
+            for c in [huerfana, viva, ajena] { try? FileManager.default.createDirectory(at: c.appendingPathComponent("x"), withIntermediateDirectories: true) }
+        }
         v.configurarFormulario = { f in
+            f.temporal = temporal
+            f.elegirArchivos = { _ in anotar("pidioArchivo", "formulario"); return nil }
+            if escenario.hasPrefix("formulario-cv") {
+                espia = EspiaDelPanel(f)
+                f.web.uiDelegate = espia
+                f.window.appearance = NSAppearance(named: .aqua)  // the same light field on every Mac, whatever its own setting
+            }
             // The sending scenarios reach loopback only: the page's form posts to a receiver of the test, never to a real site.
             f.permitir = { $0.host == "127.0.0.1" || (!esEnvio && DestinoFormulario.permite($0)) }
             // The person's answer to «¿Llenar tus datos en …?», and every host it was asked about.
@@ -1082,6 +1154,22 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             _ = await esperar(15) { await jsF("window.micro") != "esperando" }
             registro["microfono"] = await jsF("window.micro")
             registro["delegado"] = f.responds(to: #selector(WKUIDelegate.webView(_:requestMediaCapturePermissionFor:initiatedByFrame:type:decisionHandler:)))
+        case "formulario-cv", "formulario-cv-salir":
+            registro["lleno"] = await esperar(15) { await panel() }
+            await mirar("alCargar")
+            registro["textoDelCampo"] = await textoDelCampo(f, "resume")
+            registro["subidas"] = await jsF("JSON.stringify(window.uploads)")
+            let raiz = f.carpetaDeCopias
+            registro["copias"] = copiasEn(raiz)
+            registro["otrasCarpetas"] = [huerfana, viva, ajena].map { FileManager.default.fileExists(atPath: $0.path) }
+            if escenario == "formulario-cv-salir" {
+                v.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+            } else {
+                f.window.close()
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            registro["copiasDespues"] = copiasEn(raiz)
+            registro["carpetaDespues"] = raiz.map { FileManager.default.fileExists(atPath: $0.path) } ?? true
         case "formulario-tarde":
             registro["lleno"] = await esperar(20) { await panel() }
             await mirar("alCargar")

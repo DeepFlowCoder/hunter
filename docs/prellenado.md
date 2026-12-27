@@ -282,7 +282,9 @@ inside Hunter's own window (the button is hidden until the window's own message 
 never shows it). It opens the role's application page in a second Hunter window (WebKit, its own title bar with Back,
 Forward and **Abrir en Chrome**, which hands the page on screen to the default browser) and fills it on load with the same
 `extension/form.js` the extension uses. **Submit, captchas and every field prefill leaves stay yours**; Hunter presses
-Enviar only for a role you gave a permit (see «Permiso para enviar» below), and no model reads the page.
+Enviar only for a role you gave a permit (see «Permiso para enviar» below), and with the rules alone no model reads the page;
+only if the person switched on the form agent (below) does a model they chose receive the questions the rules left, never the
+values of Mis datos. The extension never sends anything to a model.
 
 - **Which page opens.** `prefill.apply_url`: Lever `/apply`, Ashby `/application`, Workable `/apply`, Teamtailor
   `/applications/new`, Eightfold `/apply`; Greenhouse, Workday and BambooHR show the form from the posting itself. Any other
@@ -328,6 +330,19 @@ Enviar only for a role you gave a permit (see «Permiso para enviar» below), an
   (reCAPTCHA, Turnstile, a frame titled «captcha») or more than one sending button it asks for your help and never says
   «lista». If the reading itself fails, the old answer is replaced by «No pude comprobar esta página». While the fill
   still blocks submit events (1.5 s after its last write) it says Hunter is still filling. The check itself keeps no receipt; the form window's bridge (not the Chrome extension, which never presses Enviar) measures your own clicks, with or without a permit.
+- **The CV in the page's file field.** The window hands each PDF the plan attaches through WebKit's own file chooser: the
+  bridge marks the field, the window calls into that frame as a user gesture so WebKit asks for the field's files
+  (`showPicker`), and `VentanaFormulario` answers that one request, with no panel, with a copy of the PDF Hunter's server
+  sent for this page load. The field then holds a file with a path, so WebKit paints its name beside the button (for a file
+  a page script makes, macOS 15's WebKit paints `com.apple.WebKit.WebContent.xpc` instead), and WebKit itself tells the
+  page with `input` and `change`, as for a file you pick. WebKit reads a chosen file when the page sends it, so the copies
+  stay in a private folder of your temporary folder (`hunter-formulario-<process>-…`, 0700, each copy 0600) until the
+  window closes or Hunter quits; a folder whose Hunter ended without closing its windows (a crash) goes the next time a
+  copy is made. When the hand-off does not take, `form.js` makes the file in the page, as the extension does (a file in the field that the window did not confirm is never counted as Hunter's). A file you choose or drop in
+  that field while the hand-off is pending stays as it is (a drop the page refuses leaves the field empty and pending for you,
+  with no picker and no copy of Hunter's; the same when your own file panel is open, which the window itself observes and tells the bridge: it answers `choosing`, and a file you choose afterwards, even while Hunter still waits on another field, moves that field from the questions left to your own choice, changing that row and the counts in place (focus, scroll and the last «Comprobar ahora» reading stay, the reading marked as out of date); the window sees your choice before the page's own handlers, which may empty the field; a file only the page announced (before or after Hunter's picker was asked to open) is kept and counted as nobody's, so it stays pending (the window opens no picker over a file already there), and with the agent on its line says it appeared without your choosing; a hand-off that ends after the page moved to another step touches nothing of that step; in all these cases the agent's turn ends and no request reaches the model): the window opens no picker over it and `form.js` never rewrites it
+  with Hunter's. The panel names it apart («Elegiste tú el archivo de …»), not among the attachments Hunter made and not among
+  the questions left for you.
 - **Closing.** Closing the window shows the role's «¿La enviaste?» step in the main window; it changes no stage.
 - **Credentials.** The window's own credential is minted by the server with each entry link and written beside it
   (`entrada-ventana`); `app.sh` adds it to the link as `&v=` only when the Hunter window launched it (`BUSQUEDA_VENTANA`), so a
@@ -343,17 +358,54 @@ Enviar only for a role you gave a permit (see «Permiso para enviar» below), an
   That folder is not Hunter's data folder, so **Tus datos never exports it**. There is no «forget
   sign-ins» button yet. Chrome's sign-ins are separate; **Abrir en Chrome** is for a page that needs them.
 
+### The form agent (`agente_formulario.py`, `agente_formulario_ui.py`; use `formulario`)
+
+A run stops before each request when the pass, the activation or the selected model changed, and a `terminar` call ends its round. A Connections file that exists but cannot be read stops the run: nothing is sent when the contact names cannot be masked. A file question counts as a cover letter only by an unmistakable phrase; consent text in any control, option or saved question is never offered.
+
+After the window's rule fill of a load, and only when the person switched the use on at `/formulario/activar`, one model
+turn may answer the leaves the rules kept (an unknown question, an eligibility or choice question; files stay with the rules). The window
+asks `POST /llenar/ventana/agente` once per role and page load, for the main frame and the same address, after that
+load's fill; the answer is plain `fill` decisions the page applies with `onlyEmpty` (what the person typed stays)
+and the same guards as any fill. The panel then says what the agent filled and why (`Agente · de <source>`).
+
+- **Fixed tools** (`agente_formulario.TOOLS`): `leer_formulario` (an outline of labels and options, never a value),
+  `llenar(ref, fuente)` with `dato:<key>`, `elegir(ref, fuente)` with `respuesta:<id>` or `dato:<key>` (Hunter resolves the option),
+  `pedir_ayuda(motivo)` from a closed list, `terminar`. There is no tool to open a page, type text,
+  advance a step or submit. What the model writes beside a call is never applied; it is forwarded in later requests and shown in «Ver lo que recibió el modelo» (its hidden reasoning is neither kept nor shown). Attachments stay with the rules.
+- **Guards, in code**: Hunter assigns each control and each source a topic (`TOPICS`, exactly one); a source works only
+  for a control of its own topic; the server writes the value; a choice must name an option on the page that agrees with
+  the saved answer, reads the same as the page's question word for word, after a short explicit list of paraphrases for work authorization and sponsorship (`agente_formulario.PARAPHRASES`; «now or in the future» and «required» inside a question or after «if» are never dropped, only a closing «(required)», «[optional]» or «*» mark; a question or option in a script Hunter cannot read abstains); any other difference (a place or its order, «or» for «and», another time, a condition, a negation, needing for having) leaves it to the person. A saved answer has no condition after its yes or no (a bare yes or no matches only a bare yes or no); a turn is spent only when some offered choice has exactly one option such an answer fits. A Mis datos field answers a question about the person's own datum only when the label, after one of the request openings of `agente_formulario.REQUEST` («your…», «what is your…», «please enter…»), has nothing beyond that datum's words and the few that mark it as the person's own («School phone», «City of birth», «Phone area code», «Please, do you have a mobile phone?» and a bare «Country code» abstain; only «include country code» still asks for the whole number); work authorization and notice answer only the labels the rules already know as that datum, and «Mexico or Canada» is never «Mexico and Canada». «Name» counts as the person's own words only for the name fields, so «GitHub name» is never the link, and a select that lists an option in a disabled group is not offered. A page whose only offered questions no source can answer spends no turn, and with no visit that can read the receipt no request goes out. A question it would leave anyway (already answered, by the same check the fill uses) is not offered. A question about another person (a reference, an emergency contact, a manager) is never offered. The rules' never-fill categories
+  (demographic, salary, consent, «¿usaste IA?»), consent or signature wording in a label or an option, legal terms and controls
+  with many options never reach the model. Only the controls the page reports inside the identified application form (by the form's own owner list) and with a label of their own (a label, aria-label or legend, never the text around or a placeholder) are
+  described, and on a page nobody listed only the data `prefill.ANY_KEYS` gives and no saved answer. Ceilings: 40 tool calls,
+  6 reads, 20 actions, 40 controls, 30 sources, and an outline of whole lines that keeps every source.
+- **Taking control**: a trusted click, key or typing outside the panel while the model works drops the turn: the window tells Hunter to stop (so does the page replacing the step inside the document, and closing or leaving the page), which sends no further request, and the page checks before each write; a late answer
+  never writes. The agent's menu pick is stricter than the rules' (one identified list, one option the person could press), and a select whose options share a value or a text is never offered to it; the rules' own menu and select fill are unchanged. A page that changes while the model works (checked every 100 ms even on a page that never rests, and once more when the answer arrives, over every question the model was shown) ends the turn with «La página cambió», not with the person's takeover. If the page replaced any asked question, the whole turn is dropped, never part of it. The server hands
+  nothing back if the pass, Mis datos, or the role changed meanwhile, and asks the pass before each request. Attaching a CV or a cover letter stays with the rules and «Comprobar ahora»; the agent has no tool for it.
+- **What leaves, what it costs**: see `docs/llm-safety.md` «The form agent». No cost figure is shown until the agent's real use is measured (`providers.USES[...]["unmeasured"]`: Ajustes says «sin medir»); the activation screen names the reserved maximum. No `avanzar` tool exists because the step
+  advance table of the plan was not built (the window only checks on request); readiness stays «Comprobar ahora».
+- **Mac only, unverified here**: the Swift side (`pedir(... espera:)` and the `agent` message) was written on a Linux
+  computer and compiles only in CI and on the maker's Mac.
+
+Tests: `tests/test_agente_formulario.py` (outline, guards, replayed replies, budget before key),
+`tests/test_formulario_agente_ventana.py` (door, one turn per load, activation screen) and
+`tests/test_agente_formulario_browser.py` (a hostile page in Chrome). The replies in `tests/fixtures/formulario/replies/`
+are written by hand in Anthropic's wire format; nobody recorded them from a live model.
+
 Tests: `tests/test_comprobar.py` (the check on request, in Chrome), `tests/test_formulario_ui.py` (door, pass, receipt, Workday), `tests/test_formulario_ventana.py` (the real window,
 `tests/ventana_harness` scenarios `formulario-*` on `tests/fixtures/prellenado` pages: fills with a pass and not without, one
 fill per load, no submit and no click outside `press()`, page world without the bridge, refused links, the off-site
-question answered yes and no through the `confirmarSitio` recorder, the question's own buttons with Return on «No llenar»),
+question answered yes and no through the `confirmarSitio` recorder, the question's own buttons with Return on «No llenar»,
+the CV field's painted name read back from a picture of it with macOS's text recognition, and the copy's permissions and
+removal on close and on quit in `formulario-cv` and `formulario-cv-salir`),
 `test_the_form_windows_door_is_pinned` in `tests/test_app_routes.py`, and `tests/test_launcher.py` for `&v=`.
 
 In the code: the window is `VentanaFormulario` (`tooling/ventana/Formulario.swift`), and `DestinoFormulario.permite`
 judges every frame's address. `App.mint_entry` writes `entrada-ventana` before the entry link, and the window's
 `ServidorDeVentana` keeps the credential in native code. The harness gives the window a `nonPersistent()` store, and its
-`urlDelFormulario`, `direccionAlServidor` and `permitir` seams map a loopback fixture onto the employer's address, and
-`confirmarSitio` answers the off-site question.
+`urlDelFormulario`, `direccionAlServidor` and `permitir` seams map a loopback fixture onto the employer's address,
+`confirmarSitio` answers the off-site question, `temporal` puts the copies in the scenario's folder and `elegirArchivos`
+records any panel the person would have seen.
 
 ## Fases siguientes (no incluidas)
 

@@ -7,15 +7,15 @@ import datetime as dt
 
 from tooling import notas_version, providers
 
-ANTHROPIC, DEEPSEEK = dt.date(2026, 12, 21), dt.date(2026, 12, 1)  # the dates written in providers.py's comment today
+ANTHROPIC, DEEPSEEK = dt.date(2026, 12, 21), dt.date(2026, 12, 27)  # the dates written in providers.py's comment today
 
 
 def test_real_table_passes_the_day_it_was_verified_and_fails_when_stale():
     assert notas_version.verification_dates() == {"Anthropic": ANTHROPIC, "DeepSeek": DEEPSEEK}
-    assert notas_version.price_problems(DEEPSEEK + dt.timedelta(days=45)) == []
-    older = notas_version.price_problems(DEEPSEEK + dt.timedelta(days=46))
-    assert len(older) == 1 and "DeepSeek" in older[0]
-    stale = notas_version.price_problems(ANTHROPIC + dt.timedelta(days=46))
+    assert notas_version.price_problems(ANTHROPIC + dt.timedelta(days=45)) == []
+    older = notas_version.price_problems(ANTHROPIC + dt.timedelta(days=46))
+    assert len(older) == 1 and "Anthropic" in older[0]
+    stale = notas_version.price_problems(DEEPSEEK + dt.timedelta(days=46))
     assert len(stale) == 2 and "Anthropic" in stale[0] and "DeepSeek" in stale[1]
 
 
@@ -73,6 +73,6 @@ def test_cli_refuses_without_notes_or_on_stale_prices_and_writes_nothing(tmp_pat
     assert not out.exists() and "Falta la nota «Qué hay de nuevo» de la versión 1.0" in capsys.readouterr().err
     (novedades / "1.0.md").write_text(NOTA, encoding="utf-8")
     assert notas_version.main([*base, "--hoy", "2027-06-01"]) == 1
-    assert not out.exists() and "se verificaron el 2026-12-01" in capsys.readouterr().err
+    assert not out.exists() and "se verificaron el 2026-12-21" in capsys.readouterr().err
     assert notas_version.main([*base, "--hoy", "2026-12-02"]) == 0
     assert "\n# Hunter 1.0\n" in out.read_text(encoding="utf-8")

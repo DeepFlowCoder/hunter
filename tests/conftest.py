@@ -26,6 +26,8 @@ from tests.chrome_pipe import NO_CHROME_REASON  # noqa: E402
 # Shared fixtures live in these modules, registered here once: a test file never imports a fixture from another
 # test file. They import tooling, so they load only after the private paths above point at the scratch folder.
 pytest_plugins = [
+    "tests.support_agente_formulario",
+    "tests.support_agente_puente",
     "tests.support_agente_tarjeta",
     "tests.support_discover",
     "tests.support_gmail_alerts",
@@ -52,7 +54,7 @@ pytest_plugins = [
 # The pull-request gate's budget for the pytest step, in seconds; AGENTS.md states the same number.
 PR_BUDGET_SECONDS = 300
 # Tests skipped on the Linux CI runner. Shrink-only: a run that skips more fails; lower it when fewer are skipped.
-LINUX_SKIP_BASELINE = 113
+LINUX_SKIP_BASELINE = 115
 MACOS_SKIP_BASELINE = 1
 _STARTED = time.monotonic()
 

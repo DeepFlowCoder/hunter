@@ -665,7 +665,8 @@ if (pdfForm) {
 """
 def fill_here_html(key, nonce, primary=False):
     """«Llenar en Hunter»: hidden until Hunter's own window answers (it alone has the `llenar` message handler), so a
-    browser or the phone never shows it. The window's only input is the role's key; the server picks the address."""
+    browser or the phone never shows it. The window gets the role's key and a one-use token naming this visit (`fill_window.SCRIPT`);
+    the server picks the address."""
     return (f'<div data-llenar-hunter hidden><p><button type=button class="btn t" data-llenar-clave="{_e(key)}"'
             f'{" data-primario" if primary else ""}>Llenar en Hunter</button></p>'
             '<p class=hint>Abre la página de la empresa en una ventana de Hunter y llena tus datos al cargar. '

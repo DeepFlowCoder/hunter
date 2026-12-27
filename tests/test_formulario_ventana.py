@@ -73,9 +73,17 @@ addEventListener('click', e => { window.clicked++; window.clickLog.push(e.target
 addEventListener('change', e => { if (e.target.type === 'file') window.uploads.push(e.target.files.length); });
 addEventListener('submit', () => { sessionStorage.observed = JSON.stringify([++window.submitted, window.clickLog, typeof HunterEnviar]); });
 </script>"""
+# A Greenhouse form whose CV field is the browser's own control, wide enough that WebKit shortens no name, as an employer
+# page may show it (the known Greenhouse page hides it behind its own Attach button).
+CURRICULUM = ("<!doctype html><meta charset=utf-8><title>Apply</title><style>label, button { display: block; margin: 1.2em 0 .4em }</style>"
+              "<h1>Senior Program Manager, Operations</h1>"
+              "<form id=application-form><label for=first_name>First Name</label><input id=first_name type=text>"
+              "<label for=email>Email</label><input id=email type=email>"
+              "<label for=resume>Resume/CV</label><input id=resume type=file accept=.pdf style='width:30em'>"
+              "<button type=submit>Submit application</button></form><script src=/harness.js></script>")
 # A form that posts into another frame keeps the original page available for resume and a real GET reload.
 MANUAL = QUIET.replace('<form method=', '<iframe hidden name="answer"></iframe><form target="answer" method=')
-PAGES = {"/manual.html": MANUAL, "/silenciosa.html": QUIET, "/enlaces.html": LINKS, "/marcos.html": frames_page(True), "/marcos-vacia.html": frames_page(False), "/widget.html": WIDGET, "/tarde.html": LATE}
+PAGES = {"/manual.html": MANUAL, "/silenciosa.html": QUIET, "/enlaces.html": LINKS, "/curriculum.html": CURRICULUM, "/marcos.html": frames_page(True), "/marcos-vacia.html": frames_page(False), "/widget.html": WIDGET, "/tarde.html": LATE}
 
 
 class Receiver:
@@ -176,9 +184,9 @@ def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, pa
     calls = []
     real = prefill_ui.Views.fill_plan
 
-    def counted(self, path, row, system, url, body, version="", read=None):
+    def counted(self, path, row, system, url, body, version="", **kept):
         calls.append((row["key"], system, url))
-        plan = real(self, path, row, system, url, body, version, read)
+        plan = real(self, path, row, system, url, body, version, **kept)
         # Translate just the recognized vacancy destination at the fixture boundary, never the form at submit time.
         if receiver and plan.get("vacancy") == {"destinations": [FORM_URL]}:
             plan["vacancy"] = {"destinations": [receiver.base + CONFIRMATION_PATH]}
@@ -237,6 +245,33 @@ def test_the_window_fills_the_page_on_load_with_the_pass_and_submits_nothing(har
     receipt, = prefill.receipts(row)
     assert receipt["url"] == FORM_URL and receipt["file"]["name"] == "CV_Ana_Ficticia.pdf"
     assert row["status"] == "To Apply"  # filling says nothing about sending
+
+
+def test_the_cv_field_shows_the_pdfs_own_name_and_its_copy_leaves_with_the_window(harness, running, role, employer, tmp_path, monkeypatch):
+    """Intent: a person reviewing the filled form before Submit sees the CV's own name in a CV field the page shows, never
+    com.apple.WebKit.WebContent.xpc, which an older WebKit (macOS 15's) paints for a file a page script made. The PDF goes
+    in through WebKit's own file chooser, answered by the window with a private copy and no panel; the copy goes when the
+    window closes, and one a crashed Hunter left goes with the first copy made. The pictures stay in the test's folder."""
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-cv", "curriculum.html")
+    assert got["lleno"], got
+    assert got["paneles"] == ["CV_Ana_Ficticia.pdf"] and "pidioArchivo" not in got, got  # the copy answered; no panel was shown
+    text = got["textoDelCampo"]  # what WebKit painted beside the button, read from a picture of the field
+    assert "Ficticia" in text and "xpc" not in text.lower() and "webcontent" not in text.lower().replace(" ", ""), text
+    uploads = json.loads(got["subidas"])  # what the page's own change handler read: the PDF, once
+    assert [(u["field"], u["name"], u["type"], u["head"]) for u in uploads] == [("resume", "CV_Ana_Ficticia.pdf", "application/pdf", "%PDF-")]
+    assert got["copias"] == [". 700", "* 700", "*/CV_Ana_Ficticia.pdf 600"], got
+    assert got["otrasCarpetas"] == [False, True, True], got  # a crashed Hunter's copy went; a running one's and another app's stay
+    assert got["copiasDespues"] == [] and got["carpetaDespues"] is False, got
+    values, (submitted, clicked, click_log, _) = page_state(got, "alCargar")
+    assert values["first_name"] == "Ana" and values["email"] == "ana@example.com"
+    assert (submitted, clicked, json.loads(click_log)) == ("0", "0", [])  # the chooser opened without a click; nothing sent
+    assert len(calls) == 1
+
+
+def test_quitting_hunter_with_a_form_window_open_removes_the_copy_of_the_cv(harness, running, role, employer, tmp_path, monkeypatch):
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-cv-salir", "curriculum.html")
+    assert got["paneles"] == ["CV_Ana_Ficticia.pdf"] and got["copias"][-1] == "*/CV_Ana_Ficticia.pdf 600", got
+    assert got["copiasDespues"] == [] and got["carpetaDespues"] is False, got
 
 
 def test_a_second_press_for_the_same_role_brings_the_open_window_forward_and_fills_nothing_again(harness, running, role, employer, tmp_path, monkeypatch):

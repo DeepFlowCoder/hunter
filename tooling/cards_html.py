@@ -2,7 +2,7 @@
 import hashlib
 import re
 import urllib.parse
-from tooling import mail_llm, claude_code, consent_ui, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_tarjeta, negociacion_ai
+from tooling import mail_llm, claude_code, consent_ui, copiloto, evaluator, facts, providers, second_reader, triage, workflow, applications, fit_ui, ui_text, grouping, voz, agente_formulario, agente_tarjeta, negociacion_ai
 from tooling.ui_base import DIM_ES, NEW_CHIP, REC_ES, _e, _fmt, _hidden, _is_linkedin, is_new, ruler_html
 
 
@@ -618,6 +618,8 @@ def _chip(text, kind=""):
 
 
 def _cost(use, provider, model):
+    if providers.USES[use].get("unmeasured"):
+        return "sin medir"  # a figure from assumed sizes would read as a measurement
     return "en tu plan" if provider == "claude_plan" else ui_text.cents(providers.estimate(use, provider, model))
 
 
@@ -659,7 +661,7 @@ def models_box_html(csrf, budget=None):
         flag = " " + _chip("China", "warn") if sel["provider"] == "deepseek" else ""
         newer = providers.successor(sel["model"])
         upgrade = (f"<p class=hint>{_e(providers.model_name(newer))}, más nuevo, cuesta "
-                   f"{_e(ui_text.cents(providers.estimate(use, 'anthropic', newer)))} {_e(meta['unit'])}.</p>" if newer else "")
+                   f"{_e(ui_text.cents(providers.estimate(use, 'anthropic', newer)))} {_e(meta['unit'])}.</p>" if newer and not meta.get("unmeasured") else "")
         uses.append(
             f"<div class=mrow><div class=mhead><div class=mwho><b>{_e(meta['name'])}</b><span class=hint>{_e(meta['does'])}</span></div>"
             f"<div class=mnow><b>{_e(providers.model_name(sel['model']))}</b>{flag}<span class=hint>{_e(info.get('tag', ''))}</span></div>"
@@ -680,6 +682,10 @@ def models_box_html(csrf, budget=None):
                "<div class=row><button>Apagar la redacción de la contraoferta</button><span class=hint>Hunter sigue con la "
                "plantilla y no envía nada; tus ofertas y términos no se tocan.</span></div></form>"
                if use == negociacion_ai.USE and negociacion_ai.any_activated() else "")
+            + (f"<form method=post action=/perfil/modelo>{_hidden(csrf, uso=use, apagar_formulario=1)}"
+               "<div class=row><button>Apagar el agente del formulario</button><span class=hint>La ventana de Hunter llena solo "
+               "con las reglas y no se envía nada; tus datos no se tocan.</span></div></form>"
+               if use == agente_formulario.USE and agente_formulario.any_activated() else "")
             + (f"<form method=post action=/perfil/modelo>{_hidden(csrf, uso=use, apagar_correo=1)}"
                "<div class=row><button>Apagar la lectura del correo</button><span class=hint>Hunter sigue con sus reglas y "
                "no envía nada; tus correos y avisos no se tocan.</span></div></form>"

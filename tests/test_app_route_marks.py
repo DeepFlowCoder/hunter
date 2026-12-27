@@ -40,6 +40,7 @@ PINNED = {
     ("POST", "/oferta/pedir"): {"lock": "own"},
     ("POST", "/oferta/pegar"): {"lock": "own"},
     ("POST", "/ajustes/buscar-version"): {"lock": "own"},
+    ("POST", "/formulario/visita"): {"mac_only": "Llenar en Hunter es solo de la Mac."},
     ("POST", "/ajustes/exportar"): {"lock": "own", "mac_only": "Tus datos se exportan e importan solo desde la Mac."},
     ("POST", "/preparar/empresa"): {"lock": "own"},
     ("POST", "/preparar/pdf"): {"lock": "own"},

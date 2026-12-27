@@ -40,7 +40,23 @@ SCRIPT = """
     if (button.hasAttribute('data-primario')) { button.classList.replace('t', 'p');
       // Runs before the rest of the page is parsed, so the other button is found once it is.
       document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('[data-secundario-en-ventana]').forEach(o => o.classList.replace('p', 't'))); }
-    button.addEventListener('click', () => puente.postMessage({clave: button.dataset.llenarClave}));
+    button.addEventListener('click', () => {
+      const clave = button.dataset.llenarClave;
+      // The window has no session of its own: Hunter gives this visit a token the window returns when it opens the form,
+      // and a failed registration opens nothing.
+      const csrf = document.querySelector('input[name=csrf]');
+      const box = button.closest('[data-llenar-hunter]');
+      let note = box.querySelector('[data-llenar-estado]');
+      if (!note) { note = document.createElement('p'); note.className = 'hint'; note.setAttribute('role', 'status'); note.dataset.llenarEstado = ''; box.appendChild(note); }
+      const failed = () => { note.textContent = 'No pude abrir el formulario: recarga la página e inténtalo de nuevo.'; };
+      note.textContent = '';
+      if (!csrf) { failed(); return; }
+      fetch('/formulario/visita', {method: 'POST', credentials: 'same-origin',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: new URLSearchParams({csrf: csrf.value, clave})})
+        .then(r => r.ok ? r.json() : null).then(j => { if (j && j.visita) puente.postMessage({clave, visita: j.visita}); else failed(); })
+        .catch(failed);
+    });
   });
 })();
 """

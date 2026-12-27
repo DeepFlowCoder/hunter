@@ -492,7 +492,7 @@ def test_a_menu_whose_chosen_option_would_not_be_sent_gives_no_entry(chrome):
     try:
         page.eval("const f = document.querySelector('input[name=email]').form; const s = document.createElement('select'); s.name = 'extra'; "
                   "s.innerHTML = '<optgroup disabled label=g><option value=a selected>A</option></optgroup>'; f.append(s)")
-        names = [e["name"] for e in page.eval("MiBusquedaForm.snapshot().map(e => ({name: e.name}))", context)]
+        names = [e["name"] for e in page.eval("MiBusquedaForm.sentSnapshot().map(e => ({name: e.name}))", context)]
         assert "extra" not in names and "name" in names
     finally:
         page.close()
@@ -505,7 +505,7 @@ def test_a_file_swapped_for_another_is_neither_read_nor_vouched_for(chrome):
         page.eval("const i = document.querySelector('input[type=file]'); const t = new DataTransfer(); "
                   "t.items.add(new File(['other'], 'CV.pdf', {type: 'application/pdf'})); i.files = t.files")
         page.eval("MiBusquedaForm.hashFiles()", context, wait=True)
-        assert page.eval("MiBusquedaForm.snapshot().find(e => e.type === 'file').value.endsWith('|?')", context)
+        assert page.eval("MiBusquedaForm.sentSnapshot().find(e => e.type === 'file').value.endsWith('|?')", context)
         assert page.eval("MiBusquedaForm.verify().changed", context) == 1
     finally:
         page.close()
@@ -519,7 +519,7 @@ def test_an_attachment_over_the_size_limit_is_never_read_and_is_not_vouched_for(
     try:
         page.eval("MiBusquedaForm.hashFiles()", context, wait=True)
         assert page.eval("reads", context) == 0
-        assert page.eval("MiBusquedaForm.snapshot().find(e => e.type === 'file').value.endsWith('|?')", context)
+        assert page.eval("MiBusquedaForm.sentSnapshot().find(e => e.type === 'file').value.endsWith('|?')", context)
     finally:
         page.close()
 
@@ -532,7 +532,7 @@ def test_a_file_the_page_swaps_in_while_the_fill_notifies_it_is_never_read_nor_v
                                  "Blob.prototype.arrayBuffer = function () { reads += 1; return real.call(this); };")
     try:
         page.eval("MiBusquedaForm.hashFiles()", context, wait=True)
-        assert page.eval("MiBusquedaForm.snapshot().find(e => e.type === 'file').value.endsWith('|?')", context)
+        assert page.eval("MiBusquedaForm.sentSnapshot().find(e => e.type === 'file').value.endsWith('|?')", context)
         assert page.eval("MiBusquedaForm.verify().changed", context) == 1
         assert page.eval("reads", context) == 0
     finally:

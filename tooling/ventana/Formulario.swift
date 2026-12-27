@@ -14,10 +14,10 @@ final class ServidorDeVentana {
     init(base: URL, clave: String) { self.base = base; self.clave = clave }
 
     /// `fin` runs on the main queue with the HTTP status (0 when nothing answered) and the JSON object of the answer.
-    func pedir(_ ruta: String, _ cuerpo: [String: Any], _ fin: @escaping (Int, [String: Any]) -> Void) {
+    func pedir(_ ruta: String, _ cuerpo: [String: Any], espera: TimeInterval = 60, _ fin: @escaping (Int, [String: Any]) -> Void) {
         guard let url = URL(string: ruta, relativeTo: base)?.absoluteURL,
               let datos = try? JSONSerialization.data(withJSONObject: cuerpo) else { fin(0, [:]); return }
-        var pedido = URLRequest(url: url, timeoutInterval: 60)
+        var pedido = URLRequest(url: url, timeoutInterval: espera)
         pedido.httpMethod = "POST"
         pedido.setValue("application/json", forHTTPHeaderField: "Content-Type")
         pedido.setValue(clave, forHTTPHeaderField: "X-Ventana-Clave")
@@ -52,8 +52,20 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     private(set) var botonAtras: NSToolbarItem?
     private(set) var botonAdelante: NSToolbarItem?
     private var observadores: [NSKeyValueObservation] = []
+    /// The PDFs Hunter's server answered for this page load, by the bridge's name for them ("resume", "note"): the only
+    /// files this window ever hands to a page.
+    private var archivos: [String: (nombre: String, datos: Data)] = [:]
+    /// The one open panel a hand-off may answer, set only while the window's call into that frame runs.
+    private var entrega: (marco: WKFrameInfo, copia: URL)?
+    private var entregada = false
+    private var eligiendo = false  // the person's own file panel is open
+    /// This window's private folder (0700) of the copies it handed to the page, each 0600 in a folder of its own. WebKit
+    /// reads a chosen file from its path when the page sends it, so they stay until the window closes or Hunter quits.
+    private(set) var carpetaDeCopias: URL?
 
     // What touches the person's Mac outside this window; tests/ventana_harness replaces them.
+    /// Where that folder is made: the person's own temporary folder.
+    var temporal: URL = FileManager.default.temporaryDirectory
     var permitir: (URL) -> Bool = DestinoFormulario.permite
     /// The address Hunter's server is told for a page. The app reports what WebKit shows, unchanged; the harness maps its
     /// loopback fixture pages onto the employer addresses they stand for.
@@ -126,10 +138,23 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         web.load(URLRequest(url: url))
     }
 
+    /// A turn of the form agent waiting for the model when the load it belongs to ends (window closed, page replaced): Hunter
+    /// is told, so no further request of that turn goes out. A request already sent is not taken back.
+    private var agenteEnCurso = false
+    /// Which request is the one in flight: a stopped turn's late reply must not clear the flag of the turn that replaced it.
+    private var turnoNumero = 0
+    private func detenerTurno() {
+        guard agenteEnCurso else { return }
+        agenteEnCurso = false
+        servidor.pedir("/llenar/ventana/agente", ["key": clave, "load": carga, "stop": true]) { _, _ in }
+    }
+
     func windowWillClose(_ n: Notification) {
+        detenerTurno()
         web.navigationDelegate = nil
         web.uiDelegate = nil
         web.configuration.userContentController.removeAllScriptMessageHandlers()
+        borrarCopias()
         alCerrar?(self)
     }
 
@@ -168,7 +193,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
 
     // MARK: navigation: https only, never LinkedIn, no downloads
 
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { carga = UUID().uuidString }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { detenerTurno(); carga = UUID().uuidString; archivos = [:] }
 
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let u = a.request.url else { decisionHandler(.cancel); return }
@@ -197,7 +222,16 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         decisionHandler(.deny)
     }
     func webView(_ w: WKWebView, runOpenPanelWith o: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
-        completionHandler(elegirArchivos(o))
+        if let e = entrega, VentanaFormulario.mismoMarco(e.marco, f) {
+            entrega = nil
+            entregada = true
+            completionHandler([e.copia])
+            return
+        }
+        eligiendo = true
+        let elegidos = elegirArchivos(o)
+        eligiendo = false
+        completionHandler(elegidos)
     }
     func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping () -> Void) {
         let a = NSAlert(); a.messageText = m; a.addButton(withTitle: "Aceptar"); a.runModal(); completionHandler()
@@ -216,15 +250,37 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
             tratarEnvio(tipo, cuerpo, m, replyHandler)
             return
         }
-        guard m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], cuerpo["type"] as? String == "fill",
-              let campos = cuerpo["fields"] as? [Any], let marco = m.frameInfo.request.url ?? web.url, permitir(marco)
+        guard m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], let tipo = cuerpo["type"] as? String,
+              tipo == "fill" || tipo == "agent" || tipo == "attach", let marco = m.frameInfo.request.url ?? web.url, permitir(marco)
         else { replyHandler(nil, "Petición no válida."); return }
+        if tipo == "attach" { entregar(cuerpo, en: m.frameInfo, replyHandler); return }
+        // The form agent's turn (`agente` on the server) carries no fields: the server kept what this load's fill described.
+        if tipo == "agent" {
+            let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)),
+                                         "main": m.frameInfo.isMainFrame, "scope": (cuerpo["scope"] as? [Any]) ?? [],
+                                         "stop": (cuerpo["stop"] as? Bool) ?? false]
+            let numero = turnoNumero + 1
+            if pedido["stop"] as? Bool != true && m.frameInfo.isMainFrame { turnoNumero = numero; agenteEnCurso = true }
+            servidor.pedir("/llenar/ventana/agente", pedido, espera: 170) { [weak self] estado, json in
+                if pedido["stop"] as? Bool != true, self?.turnoNumero == numero { self?.agenteEnCurso = false }
+                if estado == 200 { replyHandler(json.merging(["ok": true]) { a, _ in a }, nil); return }
+                if estado == 403 { replyHandler(["ok": false, "quiet": true], nil); return }
+                replyHandler(["ok": false, "error": (json["error"] as? String) ?? "Hunter no respondió."], nil)
+            }
+            return
+        }
+        guard let campos = cuerpo["fields"] as? [Any] else { replyHandler(nil, "Petición no válida."); return }
         let direccion = direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)
         let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccion), "main": m.frameInfo.isMainFrame, "fields": campos]
-        let responder: (Int, [String: Any]) -> Void = { estado, json in
+        let cargaPedida = carga
+        let responder: (Int, [String: Any]) -> Void = { [weak self] estado, json in
             // 403 is «no pass for this load»: the page was opened without Llenar en Hunter, or already filled.
             if estado == 403 { replyHandler(["ok": false, "quiet": true], nil); return }
-            if estado == 200 { replyHandler(json.merging(["ok": true]) { a, _ in a }, nil); return }
+            if estado == 200 {
+                if let self = self, self.carga == cargaPedida { self.recordar(json) }
+                replyHandler(json.merging(["ok": true]) { a, _ in a }, nil)
+                return
+            }
             replyHandler(["ok": false, "error": (json["error"] as? String) ?? "Hunter no respondió."], nil)
         }
         servidor.pedir("/llenar/ventana/llenar", pedido) { [weak self] estado, json in
@@ -280,5 +336,80 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         var partes = URLComponents(url: u, resolvingAgainstBaseURL: false)
         partes?.fragment = nil
         return partes?.string ?? u.absoluteString
+    }
+
+    // MARK: the PDFs, handed to the page's file fields
+
+    private func recordar(_ respuesta: [String: Any]) {
+        for (cual, clave) in [("resume", "file"), ("note", "note_file")] {
+            guard let a = respuesta[clave] as? [String: Any], let nombre = a["name"] as? String,
+                  let datos = (a["data"] as? String).flatMap({ Data(base64Encoded: $0) }) else { continue }
+            archivos[cual] = (nombre, datos)
+        }
+    }
+
+    /// The bridge asks for one of this load's PDFs in the field it marked. A file a page script makes has no path, and an
+    /// older WebKit (macOS 15's) then paints a name of its own beside the field, com.apple.WebKit.WebContent.xpc. So the PDF
+    /// goes in through WebKit's own file chooser, answered here with a copy and no panel, as a file the person picks: the
+    /// field shows its name. WebKit opens the chooser only for a user gesture, which a script the app runs counts as.
+    private func entregar(_ cuerpo: [String: Any], en marco: WKFrameInfo, _ responder: @escaping (Any?, String?) -> Void) {
+        // The person already opened their own panel: Hunter's copy never goes over what they are choosing, and the bridge is told why.
+        if eligiendo { responder(["handed": false, "choosing": true], nil); return }
+        guard entrega == nil, let cual = cuerpo["which"] as? String, let a = archivos[cual], let marca = cuerpo["token"] as? String,
+              let copia = copiar(a) else { responder(["handed": false], nil); return }
+        entrega = (marco, copia)
+        entregada = false
+        web.callAsyncJavaScript("return globalThis.HunterEntrega(marca)", arguments: ["marca": marca], in: marco,
+                                in: VentanaFormulario.mundo) { [weak self] r in
+            guard let self = self else { responder(["handed": false], nil); return }
+            // WebKit asks for the panel while the call runs, and that request reaches this process before the call's
+            // answer: from here on no panel is answered with the copy.
+            let pedida = ((try? r.get()) as? Bool) == true && self.entregada
+            self.entrega = nil
+            responder(["handed": pedida], nil)
+        }
+    }
+
+    /// A copy of one PDF under its own name, in a folder of its own: the CV and the note may share a name.
+    private func copiar(_ a: (nombre: String, datos: Data)) -> URL? {
+        let fm = FileManager.default
+        guard !a.nombre.isEmpty, !a.nombre.hasPrefix("."), a.nombre == (a.nombre as NSString).lastPathComponent else { return nil }
+        if carpetaDeCopias == nil {
+            VentanaFormulario.borrarCopiasHuerfanas(en: temporal)
+            let c = temporal.appendingPathComponent("hunter-formulario-\(getpid())-\(UUID().uuidString)", isDirectory: true)
+            guard (try? fm.createDirectory(at: c, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])) != nil
+            else { return nil }
+            carpetaDeCopias = c
+        }
+        guard let raiz = carpetaDeCopias else { return nil }
+        let dentro = raiz.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let copia = dentro.appendingPathComponent(a.nombre)
+        guard (try? fm.createDirectory(at: dentro, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])) != nil,
+              fm.createFile(atPath: copia.path, contents: a.datos, attributes: [.posixPermissions: 0o600]) else { return nil }
+        return copia
+    }
+
+    /// When the window closes or Hunter quits (Ventana.applicationWillTerminate).
+    func borrarCopias() {
+        if let c = carpetaDeCopias { try? FileManager.default.removeItem(at: c) }
+        carpetaDeCopias = nil
+    }
+
+    /// The folders a Hunter left when it ended without closing its form windows (a crash). Each names the process that made
+    /// it; one whose process is gone is removed, so no copy of a CV outlives its Hunter for long.
+    static func borrarCopiasHuerfanas(en temporal: URL) {
+        let fm = FileManager.default
+        for nombre in (try? fm.contentsOfDirectory(atPath: temporal.path)) ?? [] {
+            let partes = nombre.split(separator: "-", maxSplits: 3)
+            guard partes.count == 4, partes[0] == "hunter", partes[1] == "formulario", let pid = pid_t(partes[2]), pid > 0,
+                  kill(pid, 0) != 0, errno == ESRCH else { continue }
+            try? fm.removeItem(at: temporal.appendingPathComponent(nombre))
+        }
+    }
+
+    /// WKFrameInfo has no identity of its own in the public API: the same frame has the same place, address and origin.
+    static func mismoMarco(_ a: WKFrameInfo, _ b: WKFrameInfo) -> Bool {
+        a.isMainFrame == b.isMainFrame && a.request.url == b.request.url && a.securityOrigin.protocol == b.securityOrigin.protocol
+            && a.securityOrigin.host == b.securityOrigin.host && a.securityOrigin.port == b.securityOrigin.port
     }
 }

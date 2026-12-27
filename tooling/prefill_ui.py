@@ -449,9 +449,11 @@ class Views:
                     raise
         return self.fill_plan(path, row, system, url, body, version)
 
-    def fill_plan(self, path, row, system, url, body, version="", read=None):
+    def fill_plan(self, path, row, system, url, body, version="", keep=None, read=None):
         """What the extension and the form window both get for one page of one role: the values the plan allows
         and the files to upload, with the receipt written. `version` is the extension's own; the window passes None.
+        `keep`, when given, receives what the form agent needs to continue from this plan and never leaves the server:
+        the descriptors, the decisions and Mis datos.
         `read`, when given, receives the exact inputs this plan was made from, so a send is bound to them and not to a second reading."""
         result = self.score(row)
         saved = applications.packet(row)
@@ -497,6 +499,8 @@ class Views:
             upload = {"name": prefill.upload_name(data), "sha256": hashlib.sha256(raw).hexdigest(),
                       "source": pdf_reason}
             out["file"] = {**upload, "data": base64.b64encode(raw).decode("ascii")}
+        if keep is not None:
+            keep.update(fields=fields, decisions=decisions, data=data, system=system, url=url)
         prefill.record(row, url, system, decisions, upload, self.today(), note_upload)
         prefill.remember(fields, decisions, row, self.today())
         out["fields"] = decisions
@@ -528,6 +532,10 @@ class Views:
                'abajo para esa misma pregunta.</p></div></div><div class=row><button class=p>Guardar</button></div></form>']
         out.append(self.cv_html(data))
         out.append(self.browser_html(h))
+        out.append('<div class=box><h3>Agente del formulario</h3><p class=hint>Cuando «Llenar en Hunter» deja preguntas con otra '
+                   'redacción que las reglas no conocen, un modelo que tú eliges puede nombrar cuál de tus datos o respuestas guardadas '
+                   'va en cada una; Hunter pone el valor. Al modelo solo van esas preguntas y los nombres de tus datos, no su valor; la solicitud no la envía nadie más que tú.</p><div class=row><a class="btn t" href=/formulario/activar>'
+                   'Revisar el agente del formulario</a></div></div>')
         out.append(self.questions_html(h))
         out.append('<div class=box><h3>Qué nunca llena</h3><ul>'
                    '<li>Preguntas demográficas voluntarias (género, etnia, discapacidad, veterano, pronombres).</li>'
