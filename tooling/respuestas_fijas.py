@@ -57,6 +57,8 @@ CONSENT_ACT = _rx(r"agree\w*", r"accept\w*", r"consent\w*", r"acknowledg\w*", r"
 # «would you like to be in marketing» asks about a career, not about messages.
 OPTIN_ACT = _rx(r"receiv\w*", r"subscrib\w*", r"suscrib\w*", r"recibir", r"opt in", r"keep me", r"send me", r"contact me",
                 r"notify me", r"be contacted", r"stay in touch")
+# A type is named by its object (marketing, SMS, the talent community), never by a verb such as subscribe or contact me:
+# the verbs only act on an object, which OPTIN_ACT checks, so «subscribe to updates about my application» names no type.
 # Every word of a required consent's own statement: anything else in the label is a further obligation the person decides.
 CONSENT_WORDS = _rx(r"i", r"we", r"have", r"read", r"and", r"accept", r"agree", r"acknowledge", r"consent", r"to", r"the", r"of",
                     r"use", r"my", r"our", r"that", r"understand", r"policy", r"policies", r"notice", r"statement", r"conditions",
@@ -91,9 +93,8 @@ TRUTH = re.compile(
 CONSENT_TYPES = (
     ("sms", _rx(r"sms", r"text messages?", r"whatsapp", r"mensajes de texto", r"texting")),
     ("talent_pool", _rx(r"talent (?:community|pool|network)", r"future (?:\w+ )?(?:opportunities|openings|roles|positions)",
-                        r"oportunidades futuras", r"vacantes futuras", r"keep me (?:informed|updated)", r"contact me", r"job alerts?")),
-    ("marketing", _rx(r"marketing", r"newsletter", r"promotional", r"promociones",
-                      r"subscribe\w*", r"suscrib\w*", r"opt in")),
+                        r"oportunidades futuras", r"vacantes futuras", r"job alerts?")),
+    ("marketing", _rx(r"marketing", r"newsletter", r"promotional", r"promociones")),
     ("consent_required", _rx(r"privacy", r"privacidad", r"gdpr", r"terms", r"terminos", r"data processing",
                              r"tratamiento de (?:mis )?datos", r"consent to (?:the )?(?:processing|collection)")),
 )
