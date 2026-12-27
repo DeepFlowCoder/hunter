@@ -12,8 +12,6 @@ the page cannot press (`confirm`). Nothing here submits a form or reads one.
 pass lasts, for the main frame. The model runs outside the app lock; what comes back are decisions the page applies onto
 controls still empty, with its own guards.
 """
-import base64
-import hashlib
 import json
 import re
 import threading
@@ -137,7 +135,7 @@ class Views:
                   or (not unlisted and passes.second(row["key"], load)))
         if not passed:
             raise PermissionError("No hay un pase de Hunter para llenar esta página: pulsa «Llenar en Hunter» en la vacante.")
-        kept = {}
+        kept = {} if body.get("main") is True and agent.ready() else None  # nothing is kept for an agent that cannot act
         result = self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None, keep=kept)
         before = self.waiting.get((row["key"], load))
         if body.get("main") is True and kept and (before is None or not before["used"]):
@@ -148,16 +146,19 @@ class Views:
                 result["agente"] = True
         return result
 
-    def _files(self, kept):
-        """The prepared files the plan left unused, by the agent's name for them."""
-        return [name for name, have in (("cv", kept["pdf"]), ("nota", kept["note"])) if have]
-
     def agente(self, body):
-        """The form agent's one turn for a load, after its fill: -> the decisions to apply, the files they need and the
-        fixed help sentences. A refusal to run (not activated, no budget, no key) answers with `agente_error`. `scope` is
-        the ids of the controls the page found inside the application form; nothing outside it is described to the model."""
+        """The form agent's one turn for a load, after its fill: -> the decisions to apply and the fixed help sentences. A
+        refusal to run (not activated, no budget, no key) answers with `agente_error`. `scope` is the ids of the controls the page found inside the application form; nothing outside it is described to the model."""
         key, load = str(body.get("key") or ""), str(body.get("load") or "")
         scope = body.get("scope")
+        if body.get("stop") is True:  # the person touched the page: the running turn sends no further request
+            with self.app.lock:
+                row = self._preparing(key)
+                with self.lock:
+                    held = self.waiting.get((row["key"], load))
+                    if held is not None:
+                        held["stopped"] = True
+            return {"stopped": True}
         with self.app.lock:
             row = self._preparing(key)
             with self.lock:
@@ -176,15 +177,12 @@ class Views:
             with self.lock:
                 held["used"] = True  # spent only by a turn that has a form to work on: a first Workday step without one leaves it
             decisions = [d for d in kept["decisions"] if d["id"] in ids]
-            files = self._files(kept)
-            ctx = agent.Context(row, fields, decisions, kept["data"], files, self.prefill.today(),
-                                restricted=kept["system"] == prefill.ANY_SYSTEM)
-            raw_cv = kept["pdf"].read_bytes() if "cv" in files else b""
-            digest = hashlib.sha256(raw_cv).hexdigest()
+            ctx = agent.Context(row, fields, decisions, kept["data"], self.prefill.today(),
+                                restricted=kept["system"] == prefill.ANY_SYSTEM, load=load)
 
         def alive():
             with self.app.lock:
-                return self.app.passes.again(row["key"], load)
+                return self.app.passes.again(row["key"], load) and not held.get("stopped")
         try:
             run = agent.run(ctx, lock=self.app.lock, alive=alive)
         except agent.Unavailable as exc:
@@ -192,23 +190,10 @@ class Views:
         out = {"fields": run["actions"], "helps": [agent.HELP[m] for m in run["helps"]], "model": run["short"]}
         with self.app.lock:
             # What the person allowed can change while the model works: nothing is handed back unless it still holds.
-            changed = (not self.app.passes.again(row["key"], load) or not agent.ready() or agent.check()["model"] != run["model"] or prefill.load_data() != kept["data"]
-                       or self._preparing(key).get("status") != row.get("status")
-                       or ("cv" in files and (not kept["pdf"].is_file() or hashlib.sha256(kept["pdf"].read_bytes()).hexdigest() != digest
-                                              or prefill.choose_pdf(row, kept["variant"])[0] != kept["pdf"]))
-                       or ("nota" in files and prefill.approved_note(row, self.prefill.score(row))[0] != kept["note_text"]))
+            changed = (not self.app.passes.again(row["key"], load) or held.get("stopped") or not agent.ready() or agent.check()["model"] != run["model"] or prefill.load_data() != kept["data"]
+                       or self._preparing(key).get("status") != row.get("status"))
             if changed:
-                return {"agente_error": "Algo cambió mientras el agente trabajaba (el pase, tus datos o un archivo): no apliqué nada."}
-            for action in run["actions"]:
-                if action["action"] == "file" and action["which"] == "resume" and "file" not in out:
-                    out["file"] = {"name": prefill.upload_name(kept["data"]), "sha256": digest,
-                                   "source": "Agente del formulario", "data": base64.b64encode(raw_cv).decode("ascii")}
-                if action["action"] == "file" and action["which"] == "note" and "note_file" not in out:
-                    name, raw = kept["note"]
-                    out["note_file"] = {"name": name, "sha256": hashlib.sha256(raw).hexdigest(), "source": "Nota aprobada",
-                                        "data": base64.b64encode(raw).decode("ascii")}
+                return {"agente_error": "Algo cambió mientras el agente trabajaba (el pase, tus datos o tu intervención): no apliqué nada."}
             if run["actions"]:
-                prefill.record(row, kept["url"], kept["system"] + " (agente)", run["actions"],
-                               {k: v for k, v in out.get("file", {}).items() if k != "data"} or None, self.prefill.today(),
-                               {k: v for k, v in out.get("note_file", {}).items() if k != "data"} or None)
+                prefill.record(row, kept["url"], kept["system"] + " (agente)", run["actions"], None, self.prefill.today(), None)
         return out

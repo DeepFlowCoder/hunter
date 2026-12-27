@@ -67,15 +67,6 @@
     },
     {
      "type": "tool_use",
-     "id": "toolu_6",
-     "name": "subir",
-     "input": {
-      "ref": "f12",
-      "archivo": "cv"
-     }
-    },
-    {
-     "type": "tool_use",
      "id": "toolu_7",
      "name": "terminar",
      "input": {}

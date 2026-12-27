@@ -23,6 +23,7 @@
   };
   let controls = new Map();
   let labels = new Map();
+  let ownLabeled = new Set();
   let guards = 0;
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
@@ -100,6 +101,19 @@
     return named || nearby(common(items), items);
   }
 
+  // A question's label comes from its own <label>, aria-label or legend, never from the text around it, a placeholder or a
+  // title: only those labels are surely its own, and the form agent is shown no other.
+  function hasOwnLabel(items) {
+    const el = items[0];
+    if (items.length === 1 && el.labels && el.labels.length && ownText(el.labels[0])) return true;
+    if (el.getAttribute("aria-label") && clean(el.getAttribute("aria-label"))) return true;
+    const fieldset = el.closest("fieldset");
+    const legend = fieldset && items.every((n) => fieldset.contains(n)) && fieldset.querySelector("legend");
+    if (legend && ownText(legend)) return true;
+    const group = el.closest("[role=radiogroup], [role=group]");
+    return Boolean(group && items.every((n) => group.contains(n)) && clean(group.getAttribute("aria-label")));
+  }
+
   function optionLabel(el) {
     return (el.labels && el.labels.length && ownText(el.labels[0])) || clean(el.value);
   }
@@ -163,7 +177,12 @@
       controls.set(entry.id, parent);
       out.push(entry);
     }
-    for (const entry of out) labels.set(entry.id, entry.label);
+    ownLabeled = new Set();
+    for (const entry of out) {
+      labels.set(entry.id, entry.label);
+      const target = controls.get(entry.id);
+      if (entry.label && !(target instanceof Element && entry.kind === "buttons") && hasOwnLabel([].concat(target))) ownLabeled.add(entry.id);
+    }
     return out;
   }
 
@@ -327,12 +346,13 @@
   // file was pending ends the reading.
   // onlyEmpty (a step that appeared later): controls already answered are skipped
   // and not reported, so the person's own edits and the CV already attached stay.
-  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, stop = () => false } = {}) {
     const results = [];
     const attached = new Map();
     guard(true);
     try {
       for (const d of decisions) {
+        if (stop()) break; // the person took the page back: not one more write
         const target = controls.get(d.id);
         if (onlyEmpty && answered(target)) continue;
         const candidate = track && d.action === "file" && d.which === "resume";
@@ -467,7 +487,7 @@
       }
       box.append(list);
     }
-    const note = el("p", "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. No se envió nada.",
+    const note = el("p", "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. Hunter no envió la solicitud.",
       "font-weight:600;color:#1f5f8b;margin:8px 0 0");
     // Only the form window passes `check`: a reading on the person's own press, never on a timer, that presses nothing.
     if (typeof summary.check === "function") {
@@ -717,7 +737,10 @@
   function scopeIds() {
     const form = applicationForm && applicationForm.deref();
     if (!form || !form.isConnected || location.href !== applicationPage || !ofThisVacancy(form)) return [];
-    return [...controls].filter(([, target]) => [].concat(target).every((node) => form.contains(node))).map(([id]) => id);
+    // By the form's own owner list (the form attribute counts, not the place in the tree), and only a question whose label
+    // is its own: a label borrowed from the text around it or a placeholder could belong to a neighbour.
+    const inForm = (n) => ("form" in n ? n.form === form : form.contains(n));
+    return [...controls].filter(([id, target]) => ownLabeled.has(id) && [].concat(target).every(inForm)).map(([id]) => id);
   }
 
   const panelOpen = () => Boolean(document.getElementById("mi-busqueda-panel"));

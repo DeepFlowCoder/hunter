@@ -5,12 +5,20 @@ Before the first call, and before the key is read from the Keychain, the whole l
 `MAX_TEXT` characters, each call's output at `MAX_OUTPUT`. The loop logs each call's real tokens and releases the
 reservation at the end (second_reader).
 """
+import json
+
 from tooling import claude_code, second_reader as sr
 
 MAX_CALLS = 6
 MAX_OUTPUT = 2000  # tokens of one call, the model's own reasoning included
 MAX_LOOKUPS = 8
 MAX_TEXT = 6000  # characters of one lookup's text
+
+
+def capacity(prompt, system, tools):
+    """The characters `reserve` pays for across the whole loop: a request whose complete content would pass what is left of
+    it must not start."""
+    return (len(system) + len(prompt)) * MAX_CALLS + MAX_LOOKUPS * MAX_TEXT * (MAX_CALLS - 1) + len(json.dumps(list(tools))) * MAX_CALLS
 
 
 def reserve(prompt, model, lock, *, system="", tools=()):

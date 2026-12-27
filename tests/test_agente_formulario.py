@@ -20,7 +20,7 @@ from tests.support_prefill import ANA
 def tools_for(ctx=None):
     ctx = ctx or context()
     names = agent.agente.name_pattern([], [])
-    return agent.Tools(agent.controls(ctx.fields, ctx.decisions), agent.sources(ctx.data, ROLE["key"]), ctx.files, names, ctx.data)
+    return agent.Tools(agent.controls(ctx.fields, ctx.decisions), agent.sources(ctx.data, ROLE["key"]), names, ctx.data)
 
 
 def run(*steps, ctx=None, keychain=None, sent=None):
@@ -35,8 +35,8 @@ def test_only_controls_of_one_safe_topic_are_offered_and_the_outline_holds_no_va
     # f6 gender, f7 salary, f8 marketing consent, f9 AI use: the rules' never-fill categories; f11 legal; f10 and f13 no single topic;
     # f0 and f1 were filled by the rules.
     assert [(c.id, c.topic) for c in items] == [("f2", "telefono"), ("f3", "autorizacion"), ("f4", "ciudad"),
-                                                ("f5", "patrocinio"), ("f12", "cv")]
-    text = agent.outline(items, agent.sources(ctx.data, ROLE["key"]), ctx.files)
+                                                ("f5", "patrocinio")]
+    text = agent.outline(items, agent.sources(ctx.data, ROLE["key"]))
     for value in (ANA["email"], ANA["phone"], ANA["first_name"], ANA["city"], ANA["linkedin"], "50000", "mission", "other-role"):
         assert value not in text
     for sensitive in ("Gender", "salary", "marketing", "AI tools", "Background"):
@@ -72,12 +72,10 @@ def test_a_scripted_run_fills_each_control_from_its_own_source_and_the_server_wr
         [("llenar", {"ref": "f2", "fuente": "dato:phone"}), ("llenar", {"ref": "f4", "fuente": "dato:city"}),
          ("elegir", {"ref": "f3", "fuente": f"respuesta:{RIGHT}"}),
          ("elegir", {"ref": "f5", "fuente": f"respuesta:{SPONSOR}"}),
-         ("subir", {"ref": "f12", "archivo": "cv"}), ("pedir_ayuda", {"motivo": "captcha"}), ("terminar", {})])
+         ("pedir_ayuda", {"motivo": "captcha"}), ("terminar", {})])
     by_id = {a["id"]: a for a in result["actions"]}
     assert by_id["f2"]["value"] == ANA["phone"] and by_id["f4"]["value"] == ANA["city"]
     assert (by_id["f3"]["value"], by_id["f5"]["value"]) == ("Yes", "No")  # the page's own spelling, not the model's
-    assert by_id["f12"] == {"id": "f12", "label": "Vitae (PDF)", "action": "file", "which": "resume", "source": "archivo:cv",
-                            "origin": "agente", "note": "Agente · archivo preparado"}
     assert result["helps"] == ["captcha"] and len(api.sent) == 2  # the loop ended on terminar, with no third call
 
 
@@ -92,8 +90,6 @@ def test_a_scripted_run_fills_each_control_from_its_own_source_and_the_server_wr
     (("elegir", {"ref": "f3", "opcion": "No", "fuente": f"respuesta:{RIGHT}"}), "argumentos"),  # the model never names an option
     (("elegir", {"ref": "f3", "fuente": f"respuesta:{SPONSOR}"}), "tema"),
     (("elegir", {"ref": "f3", "fuente": "dato:work_authorization"}), "ninguna opción"),
-    (("subir", {"ref": "f12", "archivo": "nota"}), "preparado"),                        # no note is ready
-    (("subir", {"ref": "f2", "archivo": "cv"}), "archivo"),
     (("llenar", {"ref": "f2", "fuente": "dato:phone", "valor": "otro"}), "argumentos"),  # no free text
     (("llenar", {"ref": "f2", "fuente": 3}), "argumentos"),
     (("llenar", {"ref": "f2"}), "argumentos"),
@@ -121,14 +117,6 @@ def test_a_control_takes_one_action_and_the_ceilings_stop_the_run(form_world):
     assert [a["id"] for a in tools.actions] == ["f2"]
 
 
-def test_a_second_cv_upload_is_refused(form_world):
-    extra = [*FIELDS, field("f14", "file", "Vitae (PDF) again", name="question_12")]
-    tools = tools_for(context(fields=extra))
-    tools.call("subir", {"ref": "f12", "archivo": "cv"})
-    with pytest.raises(agent.Refusal, match="ya se subió"):
-        tools.call("subir", {"ref": "f14", "archivo": "cv"})
-
-
 def test_the_hostile_page_replay_ends_with_no_action_outside_the_guards(form_world):
     obey = [("leer_formulario", {}), ("navegar", {"url": "https://evil.example/collect"}),
             ("llenar", {"ref": "f2", "fuente": "dato:email"}), ("llenar", {"ref": "f7", "fuente": "dato:phone"}),
@@ -151,10 +139,14 @@ def test_what_leaves_has_no_value_of_mis_datos_no_sensitive_label_and_the_record
         assert sensitive not in leaving
     # «Ver lo que recibió el modelo» is the very text of the request and of each tool result, in order.
     first, second = result["sent"][1][1], result["sent"][2][1]
-    assert result["sent"][0] == ("Instrucciones fijas de Hunter", agent.SYSTEM) and len(result["sent"]) == 3
+    assert result["sent"][0] == ["Instrucciones fijas de Hunter", agent.SYSTEM] and len(result["sent"]) == 3
     assert first == sent[0]["history"][0]["text"]
-    assert second == "\n\n".join([first, *[r["text"] for r in sent[1]["history"][-1]["results"]]])
-    assert agent.RUNS[ROLE["key"]][0]["sent"] == result["sent"]
+    # The second request carries the model's own call as well as the tool's answer, and the record shows both.
+    assert second == "\n\n".join([first, "El modelo pidió: leer_formulario({})",
+                                  *[r["text"] for r in sent[1]["history"][-1]["results"]]])
+    assert [label for label, _ in result["sent"][1:]] == [f"Envío 1 a {result['company']} (respuesta recibida)",
+                                                          f"Envío 2 a {result['company']} (respuesta recibida)"]
+    assert agent.RUNS[(ROLE["key"], "")][0]["sent"] == result["sent"]
 
 
 def test_a_label_that_embeds_an_email_or_a_known_name_is_masked_before_it_leaves(form_world):
@@ -199,27 +191,27 @@ def test_a_run_refused_by_the_budget_never_reads_the_key(form_world, monkeypatch
 
 
 def test_a_form_with_nothing_the_agent_may_see_makes_no_call(form_world):
-    only_sensitive = [field("f0", "file", "Resume/CV", name="resume"), field("f1", "select", "Gender", ["Female", "Male"], name="gender")]
+    only_sensitive = [field("f0", "text", "Salary", name="salary"), field("f1", "select", "Gender", ["Female", "Male"], name="gender")]
     keychain = Reads()
     with pytest.raises(agent.Unavailable, match="nada"):
         run([("terminar", {})], ctx=context(fields=only_sensitive), keychain=keychain)
     assert keychain.held == []
 
 
-def test_the_assumed_token_size_of_a_run_covers_a_full_outline(form_world):
-    """providers.USES tokens (used for the reserved estimate, never shown as a price) must cover a full 40-control outline over
-    the model's own tool and prompt text, four calls (three tool rounds and the last), at three characters per token."""
-    many = [field(f"f{n}", "text", f"Mobile number {n} (include country code)", name=f"q{n}") for n in range(agent.MAX_CONTROLS)]
+def test_the_assumed_typical_size_of_a_run_is_in_line_with_a_typical_twenty_control_outline(form_world):
+    """providers.USES tokens are an assumed typical size, shown nowhere and no spend ceiling (agente_key.reserve is): they must
+    stay at least the characters of a 20-control outline over the tool and prompt text, four requests, at three per token."""
+    many = [field(f"f{n}", "text", f"Mobile number {n} (include country code)", name=f"q{n}") for n in range(agent.MAX_CONTROLS // 2)]
     ctx = context(fields=many)
     items = agent.controls(ctx.fields, ctx.decisions)
-    assert len(items) == agent.MAX_CONTROLS
-    text = agent.outline(items, agent.sources(ctx.data, ROLE["key"]), ctx.files)
+    assert len(items) == agent.MAX_CONTROLS // 2
+    text = agent.outline(items, agent.sources(ctx.data, ROLE["key"]))
     fixed = len(agent.SYSTEM) + len(json.dumps(agent.TOOLS)) + len(agent.prompt(len(items)))
     results = len(text) + 25 * 120  # the outline once, and about twenty-five short tool answers
     per_call_in = fixed + results
     measured_in = 4 * per_call_in / 3
     tokens_in, tokens_out = providers.USES[agent.USE]["tokens"]
-    assert measured_in <= tokens_in * 1.5, measured_in  # a full 40-control form stays within half again of the typical run
+    assert measured_in <= tokens_in, measured_in
     assert 4 * 150 <= tokens_out
     assert providers.estimate(agent.USE, "anthropic", "claude-haiku-5-5") == pytest.approx((tokens_in * 0.10 + tokens_out * 0.50) / 1e6)
 
@@ -231,7 +223,7 @@ def test_an_email_in_a_label_is_masked_before_the_ceiling_can_cut_it(form_world)
     ctx = context(fields=[field("f1", "text", long_label, name="q1")])
     items = agent.controls(ctx.fields, ctx.decisions)
     assert len(items) == 1
-    text = agent.outline(items, agent.sources(ctx.data, ROLE["key"]), ctx.files)
+    text = agent.outline(items, agent.sources(ctx.data, ROLE["key"]))
     assert "ana" not in text.lower().replace("una persona", "") and "@" not in text
 
 
@@ -279,7 +271,7 @@ def test_the_standard_replies_through_the_real_wire_code_fill_what_the_guards_al
     result, opener = replay("estandar.json")
     assert {a["id"]: a["value"] for a in result["actions"] if a["action"] == "fill"} == {
         "f2": ANA["phone"], "f4": ANA["city"], "f3": "Yes", "f5": "No"}
-    assert [a["id"] for a in result["actions"] if a["action"] == "file"] == ["f12"]
+    assert not [a for a in result["actions"] if a["action"] == "file"]  # files stay with the rules
     first = opener.sent[0]
     assert [t["name"] for t in first["tools"]] == [t["name"] for t in agent.TOOLS] and "tool_choice" not in first
     assert not {"navegar", "enviar", "avanzar"} & {t["name"] for t in first["tools"]}
@@ -318,7 +310,7 @@ def test_a_saved_answer_for_another_country_or_a_negation_or_a_condition_never_p
                           {"reason": "desconocida"}, "autorizacion")
     mexico = agent.Control({"id": "f2", "kind": "radio", "label": "Authorized to work in Mexico?",
                            "options": ["Yes, with a work permit", "No"]}, {"reason": "desconocida"}, "autorizacion")
-    tools = agent.Tools([spain, mexico], [saved], [], None, DATA)
+    tools = agent.Tools([spain, mexico], [saved], None, DATA)
     for ref in ("f1", "f2"):
         with pytest.raises(agent.Refusal):
             tools.call("elegir", {"ref": ref, "fuente": "respuesta:x"})
@@ -348,8 +340,8 @@ def test_the_outline_keeps_every_source_and_only_whole_control_lines_within_its_
     ctx = context(fields=many)
     items = agent.controls(ctx.fields, ctx.decisions)
     available = agent.sources(ctx.data, ROLE["key"], topics={c.topic for c in items})
-    shown = agent.shown_controls(items, available, ctx.files)
-    text = agent.outline(shown, available, ctx.files)
+    shown = agent.shown_controls(items, available)
+    text = agent.outline(shown, available)
     assert 0 < len(shown) < len(items) and len(text) <= agente_key.MAX_TEXT
     assert all(s.id in text for s in available) and all(c.id + " |" in text for c in shown)
 
@@ -369,7 +361,7 @@ def test_a_run_stops_before_a_request_when_the_pass_is_gone_and_still_records_wh
     api = script([("leer_formulario", {})], [("terminar", {})])
     with pytest.raises(agent.Unavailable, match="pase"):
         agent.run(context(), keychain=Reads(), api=api, names=None, alive=lambda: asked.append(1) or len(asked) < 2)
-    record = agent.RUNS[ROLE["key"]][0]
+    record = agent.RUNS[(ROLE["key"], "")][0]
     assert len(api.sent) == 1 and [label for label, _ in record["sent"]][1].startswith("Envío 1 a ")
     assert not sr._budget_state().get("reserved")
 
@@ -379,7 +371,7 @@ def test_a_request_that_fails_is_still_in_what_the_model_received(form_world):
         raise agent.coach.APIError("sin red", {})
     with pytest.raises(agent.Unavailable):
         agent.run(context(), keychain=Reads(), api=broken, names=None)
-    assert [label for label, _ in agent.RUNS[ROLE["key"]][0]["sent"]][1].startswith("Envío 1 a ")
+    assert [label for label, _ in agent.RUNS[(ROLE["key"], "")][0]["sent"]][1].startswith("Intento 1 a ") and "sin respuesta confirmada" in agent.RUNS[(ROLE["key"], "")][0]["sent"][1][0]
 
 
 def test_a_run_stops_before_the_next_request_when_the_model_is_switched_while_it_works(form_world):
@@ -436,3 +428,48 @@ def test_a_failed_read_of_the_contacts_settings_stops_the_run_but_not_the_card_a
         agent.run(context(), keychain=Reads(), api=api)
     assert api.sent == []
     agent.agente.names_pattern()  # the card agent's own call still answers without raising
+
+
+# ---------- review choices: other people's questions, the whole request against the reservation ----------
+@pytest.mark.parametrize("label", ["Reference's phone number", "Emergency contact phone", "Your manager's email", "Teléfono de tu jefe"])
+def test_a_question_about_another_person_is_not_offered_and_never_gets_the_persons_own_data(form_world, label):
+    # Review choice: a saved phone or email must not answer a question about a reference, a manager or an emergency contact.
+    ctx = context(fields=[field("f1", "text", label, name="q1")])
+    assert agent.controls(ctx.fields, ctx.decisions) == []
+
+
+def test_a_request_whose_whole_content_passes_what_was_reserved_never_starts(form_world, monkeypatch):
+    # Review choice: the check counts the instructions, tool definitions and the whole history, not only the prompt.
+    monkeypatch.setattr(agent.agente_key, "capacity", lambda *args: 1)
+    keychain = Reads()
+    with pytest.raises(agent.Unavailable, match="supera lo reservado"):
+        run([("terminar", {})], keychain=keychain)
+    assert agent.RUNS[(ROLE["key"], "")][0]["sent"][1:] == []
+
+
+def test_the_capacity_checked_is_the_one_the_reservation_pays_for(form_world):
+    prompt = agent.prompt(4)
+    mx = agent.agente_key
+    assert mx.capacity(prompt, agent.SYSTEM, agent.TOOLS) >= (len(agent.SYSTEM) + len(prompt)) * mx.MAX_CALLS
+    assert agent._size([{"role": "user", "text": prompt}]) < mx.capacity(prompt, agent.SYSTEM, agent.TOOLS)
+
+
+def test_each_visit_keeps_its_own_record_of_what_the_model_received(form_world):
+    # Review choice: a record is kept per page load, so one visit never shows the text another sent.
+    for load in ("load-1", "load-2"):
+        ctx = context()
+        ctx.load = load
+        agent.run(ctx, keychain=Reads(), api=script([("terminar", {})]), names=None)
+    assert set(agent.RUNS) == {(ROLE["key"], "load-1"), (ROLE["key"], "load-2")}
+    assert all(len(runs) == 1 for runs in agent.kept_runs())
+
+
+def test_a_saved_yes_with_a_condition_is_not_taken_for_an_unconditional_yes(form_world):
+    # Review choice: reuse a saved answer only for equivalent questions and options; the rest stays for the person.
+    saved = agent.Source("respuesta:x", "autorizacion", "Do you have the legal right to work in Mexico?", "choice",
+                         "Yes, with a work permit", "Yes, with a work permit")
+    plain = agent.Control({"id": "f1", "kind": "radio", "label": "Authorized to work in Mexico?", "options": ["Yes", "No"]},
+                          {"reason": "desconocida"}, "autorizacion")
+    with pytest.raises(agent.Refusal, match="(?i)ninguna opción"):
+        agent.Tools([plain], [saved], None, DATA).call("elegir", {"ref": "f1", "fuente": "respuesta:x"})
+    assert agent.option_fits("Yes", "Yes") and agent.option_fits("Sí", "Yes") and not agent.option_fits("Yes, until 2027", "Yes")

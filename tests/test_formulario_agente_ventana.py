@@ -5,7 +5,6 @@ the person switched it on; its answer is plain `fill`/`file` decisions the page 
 does leaves the app lock held and nothing it receives holds a value of Mis datos. The app runs for real over HTTP with a
 made-up person; the model is a scripted stand-in and the key a stub, so nothing reaches the network.
 """
-import base64
 import json
 
 import pytest
@@ -130,6 +129,30 @@ def test_activating_needs_the_confirmation_and_the_model_shown(running, monkeypa
     assert not agent.any_activated()
 
 
+def test_a_stop_from_the_page_ends_the_turn_before_any_further_request_and_hands_nothing_back(agent_on, role, monkeypatch):
+    # Review choice: the person touching the page stops the running turn before its next request, never after.
+    running = agent_on
+    sent = []
+
+    def touched(*args, **kwargs):
+        assert win(running.app, "/llenar/ventana/agente", {"key": role, "load": "load-1", "stop": True}, cred=credential(running))[1] == {"stopped": True}
+        return script([("leer_formulario", {})], [("terminar", {})], sent=sent)(*args, **kwargs)
+    monkeypatch.setattr(providers, "call_tools", touched)
+    running.app.passes.grant(role)
+    assert filled(running, role)[1]["agente"] is True
+    answer = ask(running, role)[1]
+    assert "tomaste el control" in answer["agente_error"] and "fields" not in answer
+    assert len(sent) == 1  # the first request was already on its way; no second one left
+
+
+def test_with_the_agent_off_the_fill_prepares_nothing_for_it(running, role, monkeypatch):
+    # Review choice: no agent work (controls, sources, kept data) is done for a person who has not turned the agent on.
+    monkeypatch.setattr(agent, "controls", lambda *a, **k: pytest.fail("the agent's catalogue was built while it is off"))
+    running.app.passes.grant(role)
+    status, out = filled(running, role)
+    assert status == 200 and not out.get("agente")
+
+
 def test_the_claude_plan_is_refused_with_its_reason_and_nothing_to_turn_on(running, monkeypatch):
     monkeypatch.setattr(agent, "has_key", lambda provider: True)
     monkeypatch.setattr(sr, "selection", lambda use: {"provider": "claude_plan", "model": "haiku"})
@@ -192,20 +215,6 @@ def test_data_changed_while_the_model_works_hands_back_nothing(agent_on, role, m
     assert "Algo cambió" in answer["agente_error"] and "fields" not in answer
 
 
-def test_the_agent_can_attach_the_approved_note_to_a_file_question_the_rules_do_not_know(agent_on, role, monkeypatch):
-    running = agent_on
-    monkeypatch.setattr(prefill, "approved_note", lambda row, result: ("Nota aprobada para Example Co.", None))
-    monkeypatch.setattr(prefill, "note_pdf", lambda text, data: ("CoverLetter_Ana_Ficticia.pdf", b"%PDF-1.4 synthetic note"))
-    motivation = {"id": "f200", "kind": "file", "type": "file", "name": "agent_motivation", "label": "Letter of motivation (PDF)",
-                  "options": []}
-    monkeypatch.setattr(providers, "call_tools", script([("subir", {"ref": "f200", "archivo": "nota"}), ("terminar", {})]))
-    running.app.passes.grant(role)
-    assert filled(running, role, fields=[f for f in RAW if "cover" not in f["label"].lower()] + [motivation])[1]["agente"] is True
-    status, answer = ask(running, role, scope=["f200"])
-    assert status == 200 and [f["which"] for f in answer["fields"]] == ["note"]
-    assert base64.b64decode(answer["note_file"]["data"]) == b"%PDF-1.4 synthetic note"
-
-
 def test_activating_without_a_saved_key_is_refused_even_by_a_posted_form(running, monkeypatch):
     monkeypatch.setattr(agent, "has_key", lambda provider: False)
     sr.set_selection(agent.USE, "anthropic", "claude-haiku-5-5")
@@ -233,24 +242,6 @@ def test_a_later_step_of_the_load_replaces_the_context_of_a_turn_that_was_never_
     assert step(RAW + second)["agente"] is True
     answer = ask(running, role, url=WORKDAY, scope=[q["id"] for q in second])[1]
     assert [(f["id"], f["value"]) for f in answer["fields"]] == [("f400", ANA["phone"])]
-
-
-def test_a_note_no_longer_approved_is_not_handed_back(agent_on, role, monkeypatch):
-    running = agent_on
-    current_note = [("Nota aprobada para Example Co.", None)]
-    monkeypatch.setattr(prefill, "approved_note", lambda row, result: current_note[0])
-    monkeypatch.setattr(prefill, "note_pdf", lambda text, data: ("CoverLetter_Ana_Ficticia.pdf", b"%PDF-1.4 synthetic note"))
-    motivation = {"id": "f200", "kind": "file", "type": "file", "name": "agent_motivation", "label": "Letter of motivation (PDF)",
-                  "options": []}
-
-    def revoke(*args, **kwargs):
-        current_note[0] = (None, "ya no se verifica")
-        return script([("subir", {"ref": "f200", "archivo": "nota"}), ("terminar", {})])(*args, **kwargs)
-    monkeypatch.setattr(providers, "call_tools", revoke)
-    running.app.passes.grant(role)
-    assert filled(running, role, fields=[f for f in RAW if "cover" not in f["label"].lower()] + [motivation])[1]["agente"] is True
-    answer = ask(running, role, scope=["f200"])[1]
-    assert "Algo cambió" in answer["agente_error"] and "note_file" not in answer
 
 
 def test_no_typical_cost_is_shown_for_the_agent_until_it_is_measured(running, monkeypatch):

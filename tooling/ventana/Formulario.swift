@@ -208,7 +208,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         // The form agent's turn (`agente` on the server) carries no fields: the server kept what this load's fill described.
         if tipo == "agent" {
             let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)),
-                                         "main": m.frameInfo.isMainFrame, "scope": (cuerpo["scope"] as? [Any]) ?? []]
+                                         "main": m.frameInfo.isMainFrame, "scope": (cuerpo["scope"] as? [Any]) ?? [],
+                                         "stop": (cuerpo["stop"] as? Bool) ?? false]
             servidor.pedir("/llenar/ventana/agente", pedido, espera: 170) { estado, json in
                 if estado == 200 { replyHandler(json.merging(["ok": true]) { a, _ in a }, nil); return }
                 if estado == 403 { replyHandler(["ok": false, "quiet": true], nil); return }

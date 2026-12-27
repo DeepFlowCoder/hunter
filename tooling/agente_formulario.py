@@ -2,13 +2,13 @@
 person's own saved data and answers; code resolves, checks and applies every choice.
 
 The window fills a form with `prefill.plan` first. What the plan leaves with reason `desconocida`, `elegibilidad` or
-`opcion` (a question worded in a way its exact-label rules do not know) and the file fields it left (`archivo`,
-`nota_pdf`) are the only controls the agent can see. Sensitive categories never reach it: `prefill.never` (demographic,
+`opcion` (a question worded in a way its exact-label rules do not know) are the only controls the agent can see; files
+(the CV and the cover letter) stay with the rules. Sensitive categories never reach it: `prefill.never` (demographic,
 salary, consent, «¿usaste IA?»), anything legal outside the saved topics (`LEGAL`) and any label that belongs to no
 single topic of `TOPICS` are not in its outline, so it cannot name them.
 
 What it can do is fixed here, never chosen by the model: `leer_formulario` (one line per control, labels and options,
-never a value), `llenar(ref, fuente)`, `elegir(ref, opcion, fuente)`, `subir(ref, archivo)`, `pedir_ayuda(motivo)` from a
+never a value), `llenar(ref, fuente)`, `elegir(ref, fuente)`, `pedir_ayuda(motivo)` from a
 closed list and `terminar`. A source is `dato:<key>` (a field of Mis datos) or `respuesta:<id>` (an answer saved once);
 the server takes the value from it, so the model writes no value of its own, and a source works only for a control whose
 code-assigned topic equals the source's. There is no tool that navigates, types free text, advances a step or
@@ -22,6 +22,7 @@ worst case is reserved against the daily budget before the key is read (`agente_
 (`providers.accepts`): its program runs without lookups.
 """
 import contextlib
+import json
 import re
 import threading
 import time
@@ -44,7 +45,7 @@ KEPT_RUNS = 10          # «Ver lo que recibió el modelo»: the last runs, in m
 
 Unavailable = llm_send.Unavailable
 
-OFFERED = {"desconocida", "elegibilidad", "opcion", "archivo", "nota_pdf"}
+OFFERED = {"desconocida", "elegibilidad", "opcion"}
 WRITE_KINDS = {"text", "textarea", "combobox", "menu"}
 CHOICE_KINDS = {"select", "radio", "buttons"}
 HELP = {"captcha": "Hay un captcha: resuélvelo tú.", "contrasena": "La página pide una contraseña: ponla tú.",
@@ -74,11 +75,14 @@ TOPICS = (
 DATO_TOPIC = {"first_name": "nombre_pila", "last_name": "apellido", "preferred_name": "preferido", "full_name": "nombre_completo",
               "email": "correo", "phone": "telefono", "city": "ciudad", "linkedin": "linkedin", "portfolio": "portafolio",
               "github": "github", "work_authorization": "autorizacion", "notice_period": "preaviso"}
-FILE_TOPICS = (("cv", r"cv|resume|curricul\w*|vitae|hoja de vida"), ("nota", prefill.NOTE_FILE_WORDS))
 # Legal and background questions are never offered, whatever else their words say.
 LEGAL = re.compile(r"\b(?:background|antecedentes|drug|criminal|convict\w*|arbitration|arbitraje|non ?compete|clearance|"
                    r"felony|fingerprint\w*|credit check|consent\w*|consiento|acept\w*|agree\w*|acknowledg\w*|certif\w*|"
                    r"signature|sign here|firma\w*|declar\w*|privacy|privacidad|terms|terminos|gdpr)\b")
+# A question about someone else (a reference, an emergency contact, a manager) is never answered with the person's own data.
+OTHER_PERSON = re.compile(r"\b(?:referenc\w*|referee\w*|emergenc\w*|emergencia|spouse|partner|parent\w*|family|relative\w*|"
+                          r"friend\w*|manager|supervisor\w*|boss|colleague\w*|recruiter|contact person|beneficiar\w*|"
+                          r"esposo|esposa|pareja|familiar\w*|amigo\w*|jefe|supervisor|contacto de)\b")
 YES, NO = {"yes", "si", "true", "y", "s"}, {"no", "false", "n"}
 
 
@@ -112,8 +116,6 @@ TOOLS = (
     _tool("elegir", "Elige en un control con opciones la que corresponde a una fuente de tu lista. La opción la resuelve "
           "Hunter con lo que la persona guardó; si ninguna corresponde sin duda, la rechaza.", ref={"type": "string"},
           fuente={"type": "string", "description": "dato:<clave> o respuesta:<id>, de la lista."}),
-    _tool("subir", "Sube un archivo preparado de la persona a un control de archivo.", ref={"type": "string"},
-          archivo={"type": "string", "enum": ["cv", "nota"]}),
     _tool("pedir_ayuda", "Dile a la persona que algo le toca a ella, con un motivo de la lista.",
           motivo={"type": "string", "enum": sorted(HELP)}),
     _tool("terminar", "Termina: no hay nada más que puedas llenar con seguridad."),
@@ -247,11 +249,11 @@ def offered(field, decision):
     """The topic of a control the agent may be shown, or None when it must not see it at all."""
     if decision["action"] != "leave" or decision["reason"] not in OFFERED or not field["label"].strip():
         return None
+    if OTHER_PERSON.search(prefill._clean(field["label"])):
+        return None
     if LEGAL.search(prefill._clean(" ".join([field["label"], *field["options"]]))) or any(
             prefill.never({**field, "label": text, "kind": "radio"}) for text in [field["label"], *field["options"]]):
         return None  # the never-fill rules read the label and every option as a choice, whatever the control's type
-    if field["kind"] == "file":
-        return topic(field["label"], FILE_TOPICS)
     if field["kind"] in WRITE_KINDS | CHOICE_KINDS:
         if field["kind"] in CHOICE_KINDS and not 2 <= len(field["options"]) <= MAX_OPTIONS:
             return None
@@ -292,7 +294,8 @@ def sources(data, key, *, restricted=False, topics=None):
         if item.get("scope") not in {"all", key}:
             continue
         probe = {"label": item["question"], "name": "", "kind": "radio"}
-        tag = None if prefill.never(probe) or LEGAL.search(prefill._clean(item["question"])) else topic(item["question"])
+        tag = (None if prefill.never(probe) or LEGAL.search(prefill._clean(item["question"]))
+                   or OTHER_PERSON.search(prefill._clean(item["question"])) else topic(item["question"]))
         if tag:
             out.append(Source("respuesta:" + prefill.answer_id(item), tag, item["question"], item.get("kind", "text"),
                               item["answer"], item["answer"]))
@@ -304,10 +307,9 @@ def _short(text, limit):
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
-def _lines(items, available, files):
+def _lines(items, available):
     head = "CONTROLES (referencia | tipo | tema | pregunta | opciones)"
     tail = ["FUENTES (fuente | tema | descripción)"] + [f"{s.id} | {s.topic} | {s.shown}" for s in available]
-    tail += ["ARCHIVOS: " + ", ".join(files)] if files else []
     rows = []
     for c in items:
         opts = " / ".join(_short(o, MAX_OPTION) for o in c.options)
@@ -315,10 +317,10 @@ def _lines(items, available, files):
     return head, rows, tail
 
 
-def shown_controls(items, available, files):
+def shown_controls(items, available):
     """The controls whose whole line fits the outline's ceiling beside every source line: a control the text cut off could not
     be named, so it is not offered either."""
-    head, rows, tail = _lines(items, available, files)
+    head, rows, tail = _lines(items, available)
     room, kept = agente_key.MAX_TEXT - len(head) - sum(len(t) + 1 for t in tail), []
     for control, line in rows:
         room -= len(line) + 1
@@ -328,10 +330,10 @@ def shown_controls(items, available, files):
     return kept
 
 
-def outline(items, available, files):
+def outline(items, available):
     """The text leer_formulario returns: labels, options and source names with their topic, never a value or the words of a
     saved answer: Hunter matches the option itself."""
-    head, rows, tail = _lines(items, available, files)
+    head, rows, tail = _lines(items, available)
     return "\n".join([head, *[line for _, line in rows], *tail])[:agente_key.MAX_TEXT]
 
 
@@ -341,11 +343,11 @@ def _polarity(text):
 
 
 def option_fits(answer, option):
-    """An option stands for a saved answer only when they are the same words, or the option is a bare yes or no and the
-    answer opens with the same one: a condition after the yes or no (a place, a date) is a different declaration."""
+    """An option stands for a saved answer only when they are the same words, or both are a bare yes or no of the same
+    polarity: a condition after the yes or no (a place, a date) is a different declaration, so «Yes, with a permit» fits
+    no bare «Yes» and the person answers it."""
     one, two = prefill._clean(answer), prefill._clean(option)
-    return bool(one) and (one == two or (_polarity(answer) != "" and _polarity(answer) == _polarity(option)
-                                          and two in YES | NO))
+    return bool(one) and (one == two or (one in YES | NO and two in YES | NO and _polarity(answer) == _polarity(option)))
 
 
 def _places(text):
@@ -366,10 +368,10 @@ def same_declaration(question, label):
 class Tools:
     """The six tools of one run over one form: `actions` holds the decisions that passed every guard."""
 
-    def __init__(self, items, available, files, names, data):
+    def __init__(self, items, available, names, data):
         self.items = {c.id: c for c in items}
         self.available = {s.id: s for s in available}
-        self.files, self.names, self.data = files, names, data
+        self.names, self.data = names, data
         self.actions, self.helps, self.calls, self.received, self.done, self.reads = [], [], [], [], False, 0
 
     def call(self, name, args):
@@ -413,7 +415,7 @@ class Tools:
         if self.reads >= MAX_READS:
             raise Refusal("Ya leíste el formulario las veces permitidas; usa lo que ya tienes o termina.")
         self.reads += 1
-        text = clean(outline(list(self.items.values()), list(self.available.values()), self.files), self.names)
+        text = clean(outline(list(self.items.values()), list(self.available.values())), self.names)
         self.received.append(("leer_formulario", text))
         return text
 
@@ -446,21 +448,6 @@ class Tools:
                              "origin": "agente", "note": f"Agente · de {source.shown}"})
         return f"Listo: {ref} queda con la opción que corresponde para que la persona la revise."
 
-    def _subir(self, ref, archivo):
-        control = self._control(ref)
-        if control.kind != "file":
-            raise Refusal("Ese control no es de archivo.")
-        if archivo not in self.files:
-            raise Refusal("Ese archivo no está preparado para esta vacante.")
-        if archivo != control.topic:
-            raise Refusal("Ese archivo no es el que pide esta pregunta.")
-        if any(a["action"] == "file" and a["which"] == ("resume" if archivo == "cv" else "note") for a in self.actions):
-            raise Refusal("Ese archivo ya se subió en otro control.")
-        self.actions.append({"id": ref, "label": control.label, "action": "file", "which": "resume" if archivo == "cv" else "note",
-                             "source": "archivo:" + archivo, "origin": "agente",
-                             "note": "Agente · archivo preparado"})
-        return f"Listo: el archivo queda adjunto en {ref} para que la persona lo revise."
-
     def _pedir_ayuda(self, motivo):
         if motivo not in HELP:
             raise Refusal("Ese motivo no está en la lista: " + ", ".join(sorted(HELP)) + ".")
@@ -480,11 +467,11 @@ def clean(text, names):
 # ---------- the run ----------
 class Context:
     """What one run needs from the fill that just happened: the descriptors the page sent, the plan's decisions, the
-    person's data and which files are prepared and unused. `restricted` is a page nobody listed."""
+    person's data. `restricted` is a page nobody listed."""
 
-    def __init__(self, row, fields, decisions, data, files, today, restricted=False):
-        self.row, self.fields, self.decisions, self.data, self.files, self.today = row, fields, decisions, data, files, today
-        self.restricted = restricted
+    def __init__(self, row, fields, decisions, data, today, restricted=False, load=""):
+        self.row, self.fields, self.decisions, self.data, self.today = row, fields, decisions, data, today
+        self.restricted, self.load = restricted, load
 
 
 def _log(usage, model, provider, ok, error, started, reservation, lock):
@@ -493,7 +480,7 @@ def _log(usage, model, provider, ok, error, started, reservation, lock):
                       elapsed_ms=round((time.monotonic() - started) * 1000), budget_day=reservation[:10])
 
 
-RUNS = {}  # role key -> the last sends' wire, newest first: what «Ver lo que recibió el modelo» shows
+RUNS = {}  # (role key, page load) -> that visit's last sends, newest first: a visit never holds another's text; the key: what «Ver lo que recibió el modelo» shows
 
 
 MAX_ROLES = 20  # the page shows what the model received for this many roles; the oldest role's record goes first
@@ -519,14 +506,22 @@ def prompt(count):
     return f"Controles que las reglas dejaron y puedes mirar: {count}."
 
 
+def _size(history):
+    """Characters one request carries in all: the fixed instructions, the tool definitions and the whole history, the
+    model's own earlier answers included."""
+    return len(SYSTEM) + len(json.dumps(TOOLS)) + len(json.dumps(history, ensure_ascii=False))
+
+
 def _transcript(history):
     """Every text one request carries beyond the fixed instructions, in order: what Hunter wrote and what each tool returned."""
     parts = []
     for m in history:
         if m["role"] == "user":
             parts.append(m["text"])
+        elif m["role"] == "assistant":
+            parts.append("El modelo pidió: " + "; ".join(f"{n}({json.dumps(a, ensure_ascii=False)})" for n, a in m["calls"]))
         elif m["role"] == "tool":
-            parts += [r["text"] for r in m["results"]]
+            parts += [("[rechazada] " if r["error"] else "") + r["text"] for r in m["results"]]
     return "\n\n".join(parts)
 
 
@@ -540,16 +535,17 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
     items = controls(ctx.fields, ctx.decisions, names)
     topics = {c.topic for c in items}
     available = sources(ctx.data, ctx.row["key"], restricted=ctx.restricted, topics=topics)
-    items = shown_controls(items, available, ctx.files)
-    if not items or not available and not ctx.files:
+    items = shown_controls(items, available)
+    if not items or not available:
         raise Unavailable("No hay nada que el agente pueda llenar aquí.")
-    tools = Tools(items, available, ctx.files, names, ctx.data)
+    tools = Tools(items, available, names, ctx.data)
     text = clean(prompt(len(items)), names)
     try:
         reservation = agente_key.reserve(text, sel["model"], lock, system=SYSTEM, tools=TOOLS)
     except claude_code.Failed as exc:
         raise Unavailable(str(exc)) from None
-    wire = [("Instrucciones fijas de Hunter", SYSTEM)]
+    wire = [["Instrucciones fijas de Hunter", SYSTEM]]
+    capacity, spent = agente_key.capacity(text, SYSTEM, TOOLS), 0
     result = {"actions": tools.actions, "helps": tools.helps, "sent": wire, "company": sel["company"], "short": sel["short"],
               "model": sel["model"]}
     try:
@@ -566,11 +562,16 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
             if left <= 0:
                 raise Unavailable("Se acabó el tiempo del agente; lo ya llenado queda para tu revisión.")
             if alive is not None and not alive():
-                raise Unavailable("El pase de esta página terminó: el agente se detuvo.")
+                raise Unavailable("El pase de esta página terminó o tomaste el control: el agente se detuvo.")
             if _pair(check, "El agente se apagó o cambió de modelo mientras trabajaba: se detuvo.") != (sel["provider"], sel["model"]):
                 raise Unavailable("El agente se apagó o cambió de modelo mientras trabajaba: se detuvo.")
             usage, started = {}, time.monotonic()
-            wire.append((f"Envío {step + 1} a {sel['company']}", _transcript(history)))  # kept before the send, so a failed one shows too
+            size = _size(history)
+            if spent + size > capacity:
+                raise Unavailable("El contenido completo de la siguiente consulta supera lo reservado; el agente se detuvo.")
+            spent += size
+            # Recorded before the send as an attempt: a network failure leaves it unconfirmed, never shown as an answer.
+            wire.append([f"Intento {step + 1} a {sel['company']} (sin respuesta confirmada)", _transcript(history)])
             try:
                 reply = send(history, list(TOOLS), key, provider=sel["provider"], model=sel["model"], system=SYSTEM,
                              max_tokens=agente_key.MAX_OUTPUT, timeout=max(1, int(min(CALL_TIMEOUT, left))), usage=usage,
@@ -579,9 +580,10 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
                 _log(usage, sel["model"], sel["provider"], False, exc.details, started, reservation, lock)
                 raise Unavailable(str(exc)) from None
             _log(usage, sel["model"], sel["provider"], True, None, started, reservation, lock)
+            wire[-1][0] = f"Envío {step + 1} a {sel['company']} (respuesta recibida)"
             if not reply["calls"] or step == agente_key.MAX_CALLS - 1:
                 break
-            history.append({"role": "assistant", "raw": reply["raw"]})
+            history.append({"role": "assistant", "raw": reply["raw"], "calls": [(c["name"], c["args"]) for c in reply["calls"]]})
             results = []
             for call in reply["calls"]:
                 out, failed = tools.answer(call["name"], call["args"])
@@ -594,7 +596,7 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
     finally:
         with lock, sr._budget_lock():
             sr._release_call(reservation)
-        remember(ctx.row["key"], {"at": ctx.today, "sent": wire, "company": sel["company"], "short": sel["short"],
+        remember((ctx.row["key"], ctx.load), {"at": ctx.today, "sent": wire, "company": sel["company"], "short": sel["short"],
                                   "model": sel["model"], "filled": len(tools.actions)})
     result["tools"] = [n for n, _ in tools.calls]
     return result

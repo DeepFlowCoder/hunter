@@ -48,9 +48,9 @@ def decisions(fields=FIELDS, data=DATA, *, pdf=True):
     return prefill.plan(prefill.descriptors(fields), data, ROLE["key"], "greenhouse", pdf=pdf)
 
 
-def context(*, files=("cv",), fields=FIELDS, data=DATA):
+def context(*, fields=FIELDS, data=DATA):
     described = prefill.descriptors(fields)
-    return agent.Context(ROLE, described, decisions(fields, data), data, list(files), TODAY)
+    return agent.Context(ROLE, described, decisions(fields, data), data, TODAY)
 
 
 class Reads(Store):

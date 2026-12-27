@@ -349,25 +349,25 @@ receive the questions the rules left, never the values of Mis datos. The extensi
 A run stops before each request when the pass, the activation or the selected model changed, and a `terminar` call ends its round. A Connections file that exists but cannot be read stops the run: nothing is sent when the contact names cannot be masked. A file question counts as a cover letter only by an unmistakable phrase (`prefill.NOTE_FILE_WORDS`); consent text in any control, option or saved question is never offered.
 
 After the window's rule fill of a load, and only when the person switched the use on at `/formulario/activar`, one model
-turn may answer the leaves the rules kept (an unknown question, an eligibility or choice question, a file). The window
+turn may answer the leaves the rules kept (an unknown question, an eligibility or choice question; files stay with the rules). The window
 asks `POST /llenar/ventana/agente` once per role and page load, for the main frame and the same address, after that
-load's fill; the answer is plain `fill`/`file` decisions the page applies with `onlyEmpty` (what the person typed stays)
+load's fill; the answer is plain `fill` decisions the page applies with `onlyEmpty` (what the person typed stays)
 and the same guards as any fill. The panel then says what the agent filled and why (`Agente · de <source>`).
 
 - **Fixed tools** (`agente_formulario.TOOLS`): `leer_formulario` (an outline of labels and options, never a value),
   `llenar(ref, fuente)` with `dato:<key>`, `elegir(ref, fuente)` with `respuesta:<id>` or `dato:<key>` (Hunter resolves the option),
-  `subir(cv|nota)`, `pedir_ayuda(motivo)` from a closed list, `terminar`. There is no tool to open a page, type text,
+  `pedir_ayuda(motivo)` from a closed list, `terminar`. There is no tool to open a page, type text,
   advance a step or submit, and the model's own text is discarded.
 - **Guards, in code**: Hunter assigns each control and each source a topic (`TOPICS`, exactly one); a source works only
   for a control of its own topic; the server writes the value; a choice must name an option on the page that agrees with
-  the saved answer, names the same places and has no condition after its yes or no. The rules' never-fill categories
+  the saved answer, names the same places and has no condition after its yes or no (a bare yes or no matches only a bare yes or no). A question about another person (a reference, an emergency contact, a manager) is never offered. The rules' never-fill categories
   (demographic, salary, consent, «¿usaste IA?»), consent or signature wording in a label or an option, legal terms and controls
-  with many options never reach the model. Only the controls the page reports inside the identified application form are
+  with many options never reach the model. Only the controls the page reports inside the identified application form (by the form's own owner list) and with a label of their own (a label, aria-label or legend, never the text around or a placeholder) are
   described, and on a page nobody listed only the data `prefill.ANY_KEYS` gives and no saved answer. Ceilings: 40 tool calls,
   6 reads, 20 actions, 40 controls, 30 sources, and an outline of whole lines that keeps every source.
-- **Taking control**: a trusted click, key or typing outside the panel while the model works drops the turn, so a late answer
-  never writes; the page re-describes the controls and skips any whose label, name or options changed. The server hands
-  nothing back if the pass, Mis datos, the role or the CV file changed meanwhile, and asks the pass before each request.
+- **Taking control**: a trusted click, key or typing outside the panel while the model works drops the turn: the window tells Hunter to stop, which sends no further request, and the page checks before each write; a late answer
+  never writes. If the page replaced any asked question, the whole turn is dropped, never part of it. The server hands
+  nothing back if the pass, Mis datos, or the role changed meanwhile, and asks the pass before each request. Attaching a CV or a cover letter stays with the rules and «Comprobar ahora»; the agent has no tool for it.
 - **What leaves, what it costs**: see `docs/llm-safety.md` «The form agent». No cost figure is shown until the agent's real use is measured (`providers.USES[...]["unmeasured"]`: Ajustes says «sin medir»); the activation screen names the reserved maximum. No `avanzar` tool exists because the step
   advance table of the plan was not built (the window only checks on request); readiness stays «Comprobar ahora».
 - **Mac only, unverified here**: the Swift side (`pedir(... espera:)` and the `agent` message) was written on a Linux

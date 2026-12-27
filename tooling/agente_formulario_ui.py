@@ -1,7 +1,7 @@
 """The form agent's own screen: the activation (one per provider and model), its switch and «Ver lo que recibió el modelo».
 
 `GET /formulario/activar` shows who receives what and at what cost before any key is read; `POST /formulario/activar`
-records the person's confirmation. The same screen lists the runs of this session with the exact text each sent. The runs
+records the person's confirmation. The same screen lists the runs of this session with the content each request carried. The runs
 themselves are asked by the form window (`formulario_ui`), never from this screen.
 """
 from tooling import agente_formulario as agent, app_core as core, providers, rutas
@@ -13,8 +13,10 @@ def _run_html(record):
     n = record["filled"]
     return (f"<details class=ver><summary>Ver lo que recibió {_e(record['short'])} · {_e(record['at'])} · "
             f"{n} {'control' if n == 1 else 'controles'}</summary>{seen}"
-            f"<p class=hint>Cada envío de arriba salió a {_e(record['company'])} ({_e(providers.model_name(record['model']))}) con tu clave, "
-            "con las instrucciones fijas y el texto que se ve.</p></details>")
+            f"<p class=hint>Cada intento de arriba se preparó para {_e(record['company'])} ({_e(providers.model_name(record['model']))}) con tu clave, "
+            "con las instrucciones fijas y el contenido que se ve: tus datos ocultos, lo que respondió el modelo y lo que devolvió cada herramienta. "
+            "Solo los marcados «respuesta recibida» tuvieron respuesta confirmada; uno «sin respuesta confirmada» pudo llegar o no si falló la red. "
+            "Es el contenido que Hunter arma, no una copia de los bytes enviados.</p></details>")
 
 
 class Views:

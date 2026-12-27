@@ -310,11 +310,11 @@ window after its rule fill. Safety rules; the screens are in `docs/prellenado.md
   the topic Hunter assigned) with the names of the saved sources of those topics (`dato:phone`, `respuesta:<id>`, never their
   words). No company or title. Never the value of Mis datos, the CV, mail or contacts, and never a control the rules classify as
   demographic, salary, consent or «¿usaste IA?», nor a legal term. Everything goes through `datos.scrub` and `agente.scrub`.
-  «Ver lo que recibió el modelo» on `/formulario/activar` is the exact text of each request of this visit, failed ones included.
+  «Ver lo que recibió el modelo» on `/formulario/activar` shows, per request of one page load, the content Hunter prepared (with the model's earlier calls and each tool's answer, never a key or internal reasoning), as an attempt or, once Hunter read the reply, as a confirmed response: after a network failure it cannot know whether the provider received it, and it is not a copy of the bytes sent.
 - **The reply is never trusted**: the model names a control and a source; code checks the control was offered, the source
   is of the same topic, the option exists on the page and agrees with the saved answer, then writes the value itself. Any
   other call is refused with a fixed sentence and adds no action. There is no navigation, free text, advance or submit tool.
-- **Money and key**: the worst case is reserved by `agente_key.reserve` before the Keychain is read (`via: "formulario"`,
+- **Money and key**: the worst case is reserved by `agente_key.reserve` before the Keychain is read, and no request starts if its complete content (instructions, tools, history) would pass what is left of that reservation (`via: "formulario"`,
   in `BUDGET_VIAS`); one activation per provider and model; the Claude plan is refused by `providers.accepts`.
 - **Tests**: `tests/test_agente_formulario.py` (guards, hostile replies, budget before key, cost), `tests/test_lo_que_sale.py`.
 

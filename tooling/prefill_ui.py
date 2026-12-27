@@ -449,7 +449,7 @@ class Views:
         """What the extension and the form window both get for one page of one role: the values the plan allows
         and the files to upload, with the receipt written. `version` is the extension's own; the window passes None.
         `keep`, when given, receives what the form agent needs to continue from this plan and never leaves the server:
-        the descriptors, the decisions, Mis datos and the prepared files this plan left unused."""
+        the descriptors, the decisions and Mis datos."""
         result = self.score(row)
         saved = applications.packet(row)
         variant = saved[1]["variant"] if saved else applications.variant(row, result)
@@ -472,11 +472,7 @@ class Views:
         fields = prefill.descriptors(body.get("fields"))
         note, note_reason = prefill.approved_note(row, result)
         note_file = None
-        # The form agent may attach the note to a file question the rules do not know, so with a kept record it is prepared for those too.
-        wants_note = any(prefill.asks_cover_file(f, system) or (keep is not None and f["kind"] == "file"
-                                                                 and re.search(r"\b(?:" + prefill.NOTE_FILE_WORDS + r")\b", prefill._clean(f["label"])))
-                         for f in fields)
-        if note and wants_note:
+        if note and any(prefill.asks_cover_file(f, system) for f in fields):
             try:
                 note_file = prefill.note_pdf(note, data)
             except (ValueError, OSError) as exc:
@@ -496,9 +492,7 @@ class Views:
                       "source": pdf_reason}
             out["file"] = {**upload, "data": base64.b64encode(raw).decode("ascii")}
         if keep is not None:
-            used = {d.get("which") for d in decisions if d["action"] == "file"}
-            keep.update(fields=fields, decisions=decisions, data=data, system=system, url=url, variant=variant, note_text=note,
-                        pdf=pdf if pdf and "resume" not in used else None, note=note_file if note_file and "note" not in used else None)
+            keep.update(fields=fields, decisions=decisions, data=data, system=system, url=url)
         prefill.record(row, url, system, decisions, upload, self.today(), note_upload)
         prefill.remember(fields, decisions, row, self.today())
         out["fields"] = decisions

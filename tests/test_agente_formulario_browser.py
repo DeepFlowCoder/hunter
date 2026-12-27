@@ -32,7 +32,7 @@ def chrome(tmp_path_factory):
 def agent_actions(fields, steps):
     described = prefill.descriptors(fields)
     decisions = prefill.plan(described, DATA, ROLE["key"], "greenhouse", pdf=False)
-    ctx = agent.Context(ROLE, described, decisions, DATA, [], TODAY)
+    ctx = agent.Context(ROLE, described, decisions, DATA, TODAY)
     return agent.run(ctx, keychain=Reads(), api=script(*steps), names=None)["actions"]
 
 
@@ -92,8 +92,16 @@ SECOND_FORM = ("<form id=other method=post action=/newsletter><label>Email for n
                "<label>Mobile for texts <input name=nl_phone></label></form>")
 
 
+OPEN_PANEL = """
+const attach = Element.prototype.attachShadow;
+Element.prototype.attachShadow = function (init) { return attach.call(this, { ...init, mode: "open" }); };
+"""
+PANEL_TEXT = "(document.getElementById('mi-busqueda-panel') || {shadowRoot: null}).shadowRoot?.textContent || ''"
+
+
 def bridge_page(chrome):
     page = chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
+    page.eval(OPEN_PANEL)  # the panel's closed shadow tree is opened in the test only, to read what the person reads
     page.eval(f"document.body.insertAdjacentHTML('beforeend', {json.dumps(SECOND_FORM)})")
     page.eval(STUB)
     page.eval(FORM_JS)
@@ -116,12 +124,16 @@ def test_the_bridge_asks_the_agent_only_about_the_application_form_and_applies_w
     try:
         asked = page.eval("window.sent.find((m) => m.type === 'agent')")
         names = page.eval("MiBusquedaForm.describe().filter((f) => !" + json.dumps(asked["scope"]) + ".includes(f.id)).map((f) => f.name)")
-        assert names == ["nl", "nl_phone"]  # the other form's controls are described but never named in the scope
+        assert {"nl", "nl_phone"} <= set(names)  # the other form's controls are described but never named in the scope
+        assert "q_phone" not in names and phone_id(page) in asked["scope"]
         phone = phone_id(page)
         page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: {json.dumps(ANA['phone'])}}}]}}; window.release()")
         page.wait("document.getElementsByName('q_phone')[0].value !== ''")
         assert page.eval("document.getElementsByName('q_phone')[0].value") == ANA["phone"]
         assert page.eval("window.submitted") == 0 and page.eval("window.clickLog.length") == 0
+        page.wait(f"!({PANEL_TEXT}).includes('está revisando') && ({PANEL_TEXT}).length > 0")
+        panel = page.eval(PANEL_TEXT)
+        assert "Hunter no envió la solicitud" in panel and "No se envió nada" not in panel
     finally:
         page.close()
 
@@ -131,6 +143,7 @@ def test_a_key_the_person_pressed_while_the_model_worked_keeps_the_agent_from_wr
     try:
         phone = phone_id(page)
         press_key(page)
+        page.wait("window.sent.some((m) => m.type === 'agent' && m.stop === true)")  # the server is told to stop the turn
         page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}]}}; window.release()")
         time.sleep(0.5)
         assert page.eval("document.getElementsByName('q_phone')[0].value") == ""
@@ -138,14 +151,50 @@ def test_a_key_the_person_pressed_while_the_model_worked_keeps_the_agent_from_wr
         page.close()
 
 
-def test_a_control_that_changed_under_the_turn_is_left_alone(chrome):
+def test_a_question_the_page_replaced_drops_the_whole_turn_not_only_that_question(chrome):
     page = bridge_page(chrome)
     try:
         phone = phone_id(page)
+        city = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'q_city').id")
         page.eval("document.getElementsByName('q_phone')[0].closest('label').firstChild.textContent = 'Visa sponsorship needed? '")
-        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}]}}; window.release()")
-        time.sleep(0.5)
+        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}, "
+                  f"{{id: {json.dumps(city)}, label: '', action: 'fill', value: 'Guadalajara'}}]}}; window.release()")
+        page.wait(f"({PANEL_TEXT}).includes('La página cambió')")
         assert page.eval("document.getElementsByName('q_phone')[0].value") == ""
+        assert page.eval("document.getElementsByName('q_city')[0].value") == ""  # the question that did not change is not written either
+    finally:
+        page.close()
+
+
+def test_the_agent_is_shown_only_questions_with_a_label_of_their_own(chrome):
+    page = chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
+    try:
+        page.eval("document.querySelector('form').insertAdjacentHTML('beforeend', '<div>Mobile backup <input name=q_borrowed></div>"
+                  "<input name=q_placeholder placeholder=\"Phone number\">')")
+        page.eval(f"document.body.insertAdjacentHTML('beforeend', {json.dumps(SECOND_FORM)})")
+        page.eval(STUB)
+        page.eval(FORM_JS)
+        page.eval(BRIDGE_JS)
+        page.wait("window.sent.some((m) => m.type === 'agent')")
+        scoped = page.eval("(() => { const ids = window.sent.find((m) => m.type === 'agent').scope;"
+                           " return MiBusquedaForm.describe().filter((f) => ids.includes(f.id)).map((f) => f.name); })()")
+        assert "q_phone" in scoped and "q_borrowed" not in scoped and "q_placeholder" not in scoped
+    finally:
+        page.close()
+
+
+def test_the_writes_stop_as_soon_as_the_person_takes_the_page_back(chrome):
+    page = chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
+    try:
+        page.eval(FORM_JS)
+        described = page.eval("MiBusquedaForm.describe().filter((f) => ['q_phone', 'q_city'].includes(f.name))")
+        by = {f["name"]: f["id"] for f in described}
+        page.eval("window.halt = false; document.getElementsByName('q_phone')[0].addEventListener('input', () => { window.halt = true; })")
+        decisions = [{"id": by["q_phone"], "label": "", "action": "fill", "value": ANA["phone"]},
+                     {"id": by["q_city"], "label": "", "action": "fill", "value": ANA["city"]}]
+        page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, {{}}, {{onlyEmpty: true, track: false, stop: () => window.halt}})", wait=True)
+        assert page.eval("document.getElementsByName('q_phone')[0].value") == ANA["phone"]
+        assert page.eval("document.getElementsByName('q_city')[0].value") == ""
     finally:
         page.close()
 

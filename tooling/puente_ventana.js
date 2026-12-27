@@ -11,13 +11,18 @@
   // A page that changes under the agent (another fill describes the controls again) ends its turn: its references would
   // point at other controls.
   let epoch = 0;
+  // The turn waiting for the model, if any: a person's touch tells the server to stop it before it writes anything.
+  let waiting = false;
   // Only fill() starts a step: an agent answer for an earlier step never redraws the panel of the current one.
   let step = 0;
   // The person's own click, key or typing outside the panel takes the page back at once: a turn still waiting for the model
   // is dropped, so a late answer never writes under their hands.
   for (const type of ["pointerdown", "keydown", "input"]) {
     document.addEventListener(type, (event) => {
-      if (event.isTrusted && !event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) epoch += 1;
+      if (event.isTrusted && !event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) {
+        epoch += 1;
+        if (waiting) { waiting = false; native.postMessage({ type: "agent", stop: true }); }
+      }
     }, true);
   }
   const identity = (f) => JSON.stringify([f.kind, f.name, f.label, f.options]);
@@ -57,29 +62,32 @@
   async function agent(summary, asked, page, described, mine) {
     // Nothing below draws a panel the person closed, and every way out leaves the panel without the waiting line.
     const show = (extra) => { if (step === mine && form.panelOpen()) form.panel({ ...summary, ...extra }); };
-    const stopped = () => show({ agent: { filled: [], helps: ["Tomaste el control de la página: el agente se detuvo y no escribió nada."] } });
+    const stopped = (why = "Tomaste el control de la página: el agente se detuvo y no escribió nada.") =>
+      show({ agent: { filled: [], helps: [why] } });
     if (epoch !== asked) return stopped(); // the person already touched the page: no turn is started
     show({ working: "El agente de Hunter está revisando lo que falta…" });
-    const answer = await native.postMessage({ type: "agent", scope: form.scopeIds() });
+    waiting = true;
+    const answer = await native.postMessage({ type: "agent", scope: form.scopeIds() }).finally(() => { waiting = false; });
     if (!answer || answer.quiet) return show({});
     if (epoch !== asked) return stopped();
     if (answer.agente_error || !answer.ok) {
       return show({ agent: { filled: [], helps: [], error: answer.agente_error || answer.error || "El agente no respondió." } });
     }
-    // The same controls the model was shown: a page that changed under the turn keeps its own, and a reused id is skipped.
+    // The same questions the model was shown: when the page replaced any of them the whole turn is dropped, never part of it.
     const now = form.describe();
     const kept = new Map(described.map((f) => [f.id, identity(f)]));
-    const fields = location.href === page ? answer.fields.filter((d) => {
+    const same = location.href === page && answer.fields.every((d) => {
       const f = now.find((x) => x.id === d.id);
       return f && kept.get(d.id) === identity(f);
-    }) : [];
-    const results = await form.apply(fields, { resume: answer.file, note: answer.note_file },
-      { onlyEmpty: true, track: true, vacancy: summary.vacancy, page });
+    });
+    if (!same) return stopped("La página cambió mientras el agente trabajaba: no escribió nada.");
+    const fields = answer.fields;
+    const results = await form.apply(fields, {}, { onlyEmpty: true, track: true, vacancy: summary.vacancy, page, stop: () => epoch !== asked });
     const done = results.filter((r) => r.done);
     done.forEach((r) => form.mark(r.id, true));
     const ids = new Set(done.map((r) => r.id));
     const helps = [...answer.helps];
-    if (results.length > done.length || fields.length < answer.fields.length) helps.push("Hay algo que el agente no pudo escribir: revísalo tú.");
+    if (results.length > done.length || epoch !== asked) helps.push("Hay algo que el agente no pudo escribir: revísalo tú.");
     show({ left: summary.left.filter((item) => !ids.has(item.id)), agent: { filled: done, helps } });
   }
 
