@@ -20,7 +20,7 @@ import urllib.parse
 from tooling import ui_text
 
 from tooling import app_core as core, applications, bank_ui as ui, capture, datos, decision, discover, documents, fit_ui, grouping
-from tooling import envio_auto, linkedin_alerts as li, paquete, prefill, second_reader, triage, uploads
+from tooling import linkedin_alerts as li, paquete, prefill, second_reader, triage, uploads
 
 from tooling import rutas
 
@@ -42,20 +42,11 @@ def _vacante(key):
     return "/vacante?k=" + urllib.parse.quote(key, safe="")
 
 
-def receipt_link_html(row):
-    """After «Sí, hoy»: the way back to what the form held when the browser prepared the send, whether or not a sent copy is still on offer."""
-    try:
-        kept = envio_auto.receipt_of(row["key"])
-    except (OSError, ValueError, KeyError):
-        return ""
-    return f'<p><a href="/envio?k={urllib.parse.quote(row["key"], safe="")}">Ver lo que quedó guardado de ese envío</a></p>' if kept else ""
-
-
 def freeze_html(row, csrf):
-    """After «Sí, hoy»: offer to keep the exact PDF prefill uploaded as the sent copy, and link what was saved of the send."""
+    """After «Sí, hoy»: offer to keep the exact PDF prefill uploaded as the sent copy."""
     if row.get("status") not in SENT:
         return ""
-    return receipt_link_html(row) + _freeze_offer(row, csrf)
+    return _freeze_offer(row, csrf)
 
 
 def _freeze_offer(row, csrf):

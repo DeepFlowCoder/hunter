@@ -1,12 +1,9 @@
 // puente_ventana.js: the form window's side of the fill. It runs in the window's own content world, after form.js, and asks
 // Hunter's window program (never the page, never the network) for what the plan allows; form.js fills, marks and lists
 // what is left for you. It fills once per page load and never presses Enviar or anything outside a labelled question.
-// More messages go to Hunter. Values leave only in `enviar`'s reading (asked for only by a live permission for this role)
-// and in `medida`'s receipt of the person's own transmission (answers by name and the attachment's digest, never a hidden value): `enviar` (is it allowed to press now; the press itself is enviar_ventana.js, which this file never runs),
+// More messages go to Hunter. Values leave only in `enviar`'s reading (asked for only by a live permission for this role): `enviar` (is it allowed to press now; the press itself is enviar_ventana.js, which this file never runs),
 // `medida` (how many fields Hunter filled the person corrected before their own click on the send button) and `resultado`
-// (a page shown after a click says the application arrived: a sample only, never credited). The receipt of a click rests on a
-// finished, uncancelled `submit` and the later `formdata` of that click: a local observation of the request being built, not
-// proof of what was sent or delivered.
+// (a page shown after a click says the application arrived: a sample only, never credited).
 (() => {
   "use strict";
   const form = globalThis.MiBusquedaForm;
@@ -44,11 +41,8 @@
 
   // The person's own click on the page's one send button, read by form.js: a script's click is not a trusted one. The click is
   // noted at once as an uncertain send (no later page credits it, it only keeps the role from being sent again), and the
-  // window says so. A receipt of what the form held is kept only for the submission of that very click: the browser built
-  // it right after a `submit` event nobody cancelled (building data to validate it, or a cancelled submit, never counts),
-  // the entries it holds for the receipt's names equal the answers read now, and any other entry is a technical field of
-  // the form. Hidden values are never read. It is a record of what was about to leave, never a delivery.
-  let endWatch = null;
+  // window says so. Nothing of the form's content is kept for it: the window sees a submission being prepared, never the
+  // request that leaves, so it cannot say what the company received.
   let clickedHere = false; // this window saw the person press the send button: a lost answer never turns back into «tu clic»
   window.addEventListener("click", (event) => {
     if (!event.isTrusted || window !== window.top || !form.decidedCount()) return;
@@ -56,50 +50,12 @@
     try { button = form.finalButton(); } catch { return; }
     if (!button || !(button === event.target || button.contains(event.target))) return;
     clickedHere = true;
-    if (endWatch) endWatch(); // an earlier click's observers never deliver this click's submission
     const click = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     const reading = form.verify();
     // `changed` also counts moved answers: a question the page changed is no correction of the person, so it makes the measure incomplete instead.
     native.postMessage({ type: "medida", changed: reading.changed - reading.moved, complete: reading.unexplained === 0 && reading.moved === 0, click }).catch(() => null);
     globalThis.HunterPuente.result("Resultado desconocido: pulsaste Enviar y no puedo asegurar que llegara. No lo repitas: revisa la página de la empresa.");
-    const owner = button.form;
-    let submitted = null;
-    const onSubmit = (e) => { if (e.target === owner) submitted = e; };
-    const onData = (data) => {
-      if (data.target !== owner || !submitted || submitted.eventPhase !== 0 || submitted.defaultPrevented) return;
-      endWatch();
-      const now = form.verify(), sent = globalThis.HunterPuente.snapshot();
-      if (now.unexplained !== 0 || now.moved !== 0 || !sent.length || sent.some((e) => e.type === "file" && /\|\?$/.test(e.value))) return;
-      if (!travels(data.formData, sent)) return;
-      native.postMessage({ type: "medida", changed: now.changed, click, sent }).catch(() => null);
-    };
-    const timer = setTimeout(() => endWatch && endWatch(), 15000);
-    endWatch = () => {
-      window.removeEventListener("submit", onSubmit, true);
-      window.removeEventListener("formdata", onData, false);
-      clearTimeout(timer);
-      endWatch = null;
-    };
-    window.addEventListener("submit", onSubmit, true);
-    window.addEventListener("formdata", onData, false); // after the form's own listeners: what they changed is what travels
   }, true);
-
-  // What the browser holds to send equals the receipt: per name the same values in order (a file by name and size), and
-  // no other name unless it is a technical field. Only the receipt's names are read, so no hidden value is.
-  function travels(data, sent) {
-    const text = (v) => (v instanceof File ? (v.name === "" && v.size === 0 ? "" : `${v.name}|${v.size}|${form.digestOf(v) || "?"}`) : String(v).replace(/\r\n/g, "\n"));
-    const names = new Set(sent.map((e) => e.name));
-    for (const name of new Set(data.keys())) if (!names.has(name) && !form.technical(name)) return false;
-    // One ordered list against the other: the names in order (keys() exposes no value), then each name's values in order.
-    // Only the receipt's names are ever read through getAll, so no technical value reaches this code.
-    const order = [...data.keys()].filter((name) => names.has(name));
-    if (order.length !== sent.length || !sent.every((e, i) => e.name === order[i])) return false;
-    return [...names].every((name) => {
-      const mine = sent.filter((e) => e.name === name).map((e) => (e.type === "file" ? e.value : e.value.replace(/\r\n/g, "\n")));
-      const theirs = data.getAll(name).map(text);
-      return mine.length === theirs.length && mine.every((v, i) => v === theirs[i]);
-    });
-  }
 
   // Ask whether this role's permission lets Hunter send. No permission is silence, and then the page is not read at all.
   // There is no timer: a permission given after the window opened is found when the person brings this window forward

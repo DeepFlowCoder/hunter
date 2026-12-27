@@ -8,7 +8,6 @@ refusal leaves the role ready for the person's own click with one line, and the 
 import hashlib
 import json
 import re
-import urllib.parse
 import time
 from pathlib import Path
 
@@ -295,27 +294,16 @@ def test_a_page_that_stays_reports_its_own_outcome_with_the_attempt_id(running, 
     assert ea.attempt_of(role)["outcome"] == "rechazada"
 
 
-def test_the_receipt_of_the_persons_own_click_is_kept_apart_from_how_it_ended_and_is_never_replaced(running, role):
-    """Intent: «After every send, by the person or by Hunter, the tool keeps the exact receipt»; each receipt belongs to its own click."""
+def test_the_persons_own_click_keeps_no_content_even_when_a_page_sends_one(running, role):
+    """Intent: «Mostrar solo lo que salió, cuando pueda comprobarse»: the window cannot read what left, so a click keeps only itself and its corrections."""
     opened(running, role)
-    assert door(running, "medida", key=role, changed=0, load="load-1", click="c1")[1]["recorded"] is True
-    assert "sent" not in ea.registro()[0]
-    too_long = reading()["sent"] + [{"label": "Q", "name": "q", "type": "text", "value": "x" * 3001}]
-    door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=too_long)
-    assert "sent" not in ea.registro()[0]  # a receipt that would cut a value is no receipt; the click stays on record
-    unproven = reading()["sent"] + [{"label": "CV", "name": "resume", "type": "file", "value": "CV.pdf|9|?"}]
-    door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=unproven)
-    assert "sent" not in ea.registro()[0]  # an attachment whose identity was never proven is not a verified one
-    first = reading()["sent"] + [{"label": "Teléfono", "name": "phone", "type": "tel", "value": "+52 555 0100 77"}]
-    door(running, "medida", key=role, changed=1, load="load-1", click="c1", sent=first)
-    door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=[{"label": "X", "name": "x", "type": "text", "value": "other"}])
-    entry = ea.registro()[0]
-    assert entry["sent"] == first and entry["confirmed"] is False and entry["unknown"] is True  # receipt only; the result is still unknown
+    assert door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=reading()["sent"])[1]["recorded"] is True
+    door(running, "medida", key=role, changed=1, load="load-1", click="c1")
+    entry, = ea.registro()
+    assert "sent" not in entry and entry["click"] == "c1" and entry["confirmed"] is False and entry["unknown"] is True
     assert ea.unlock_progress("greenhouse") == (0, 0)
-    assert ea.receipt_of(role) == first
     page = running.browser.get(f"/envio?k={role}")[2]
-    assert "Lo que el formulario tenía al preparar tu envío" in page and "+52 555 0100 77" in page  # a value only the receipt holds
-    assert f"{UPLOAD_NAME} · {len(PDF)} bytes · {DIGEST[:12]}" in page  # the attachment's identity: name, size and a short digest
+    assert "Lo que el formulario tenía al preparar tu envío" not in page and "+52 555 0100 77" not in page
 
 
 def test_after_a_manual_click_a_stored_permit_never_invites_another_click(running, role):
@@ -335,30 +323,28 @@ def test_a_click_already_on_record_is_answered_as_uncertain_even_when_no_permit_
     assert answer["ok"] is False and answer["uncertain"] is True and "No lo repitas" in answer["reason"]
 
 
-def test_what_hunter_wrote_down_before_its_own_press_is_never_offered_as_a_receipt(running, role):
-    """Intent: the receipt is of a transmission the browser built; an attempt's or a restored folder's record only blocks a second send."""
+def test_what_hunter_wrote_down_before_its_own_press_only_blocks_a_second_send(running, role):
+    """Intent: an attempt's or a restored folder's record stops a second send and shows no content."""
     earn()
     opened(running, role)
     permit(running, role)
     door(running, "enviar", key=role, reading=reading())
     folder = documents.role_root(app_core.find_row(role, running.targets))
     assert ea.attempt_of(role)["sent"] and json.loads((folder / ".envio.json").read_text())[0]["sent"]  # written down for the press
-    assert ea.receipt_of(role) is None
     ea.revoke(role)
     (folder / ".envio.json").write_text(json.dumps([{"id": "other-mac", "by": "hunter", "outcome": "desconocida", "sent": reading()["sent"]}]))
-    assert ea.receipt_of(role) is None and ea.has_receipt(folder)  # restored: still stops a second send, shows no content
+    assert ea.has_receipt(folder)
     page = running.browser.get(f"/envio?k={role}")[2]
     assert "Lo que el formulario tenía al preparar tu envío" not in page
 
 
-def test_a_second_manual_click_never_leaves_a_receipt_on_the_first_clicks_record(running, role):
-    """Intent: «Mostrar solo lo que salió, cuando pueda comprobarse»: a receipt belongs to the click that made the record; a later click's data is never offered."""
+def test_a_second_manual_click_never_replaces_the_first_clicks_record(running, role):
+    """Intent: the record belongs to the click that made it; a later click's corrections are never merged into it."""
     opened(running, role)
-    door(running, "medida", key=role, changed=2, load="load-1", click="c1")  # cancelled by the page: no receipt
-    door(running, "medida", key=role, changed=0, load="load-1", click="c2", sent=reading()["sent"])
+    door(running, "medida", key=role, changed=2, load="load-1", click="c1")
+    door(running, "medida", key=role, changed=0, load="load-1", click="c2")
     entry, = ea.registro()
-    assert entry["click"] == "c1" and entry["changed"] == 2 and entry["unknown"] and "sent" not in entry
-    assert ea.receipt_of(role) is None
+    assert entry["click"] == "c1" and entry["changed"] == 2 and entry["unknown"]
     with pytest.raises(ValueError, match="intento"):
         ea.grant(role, ea.case_hashes(PDF, "", {}), time.time())  # the uncertain click still blocks another permit
 
@@ -368,20 +354,6 @@ def test_a_measure_with_an_answer_nobody_wrote_is_stored_as_unmeasured_not_as_co
     opened(running, role)
     door(running, "medida", key=role, changed=1, complete=False, load="load-1", click="c1")
     assert ea.registro()[0]["changed"] is None
-
-
-def test_after_yes_today_the_vacancy_links_the_saved_receipt_only_when_there_is_one(running, role):
-    """Intent: the person can reach what was saved of their send from the vacancy after «Sí, hoy», without a new offer to fill."""
-    opened(running, role)
-    b = running.browser
-    door(running, "medida", key=role, changed=0, load="load-1", click="c1")  # a click whose submission left no receipt
-    b.post("/etapa", {"csrf": b.csrf(), "k": role, "actual": app_core.find_row(role, running.targets)["status"], "etapa": "Applied"})
-    sheet = f"/vacante?k={urllib.parse.quote(role, safe='')}"
-    assert "Postulada" in b.get(sheet)[2] and "/envio?k=" not in b.get(sheet)[2]
-    sent = reading()["sent"] + [{"label": "Teléfono", "name": "phone", "type": "tel", "value": "+52 555 0100 77"}]
-    assert ea.attach_receipt(role, "load-1", "c1", sent)
-    href = re.search(r'href="(/envio\?k=[^"]+)"', b.get(sheet)[2]).group(1)
-    assert "+52 555 0100 77" in running.browser.get(href)[2]  # followed from the sheet, the receipt itself
 
 
 def test_the_persons_own_click_is_never_credited_by_a_later_page_that_may_be_an_old_thank_you(running, role):

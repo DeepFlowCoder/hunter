@@ -205,23 +205,6 @@ def record_application(key, system, by, changed, now, load="", unsure=False, cli
         _write("registro.json", items)
 
 
-def attach_receipt(key, load, click, sent):
-    """What the form verifiably held when the browser built the submission of the person's own click (answers and the
-    attachment's digest), kept on that click's record apart from how it ended. Only the click that made the record may
-    attach it (another click, on the same page or not, never does); it never changes the record's state or replaces a receipt."""
-    with LOCK:
-        items = registro()
-        entry = next((x for x in items if x["key"] == key), None)
-        if not entry or entry["by"] != "persona" or not click or entry.get("sent"):
-            return False
-        if entry.get("click") != str(click) or entry["load"] != str(load):
-            return False
-        entry["sent"] = sent
-        entry["sent_click"] = str(click)
-        _write("registro.json", items)
-        return True
-
-
 def confirm_application(key, load, now):
     """A page of another load, within an hour of the click, says the application arrived: it counts. True if it did."""
     with LOCK:
@@ -245,13 +228,6 @@ def mark_unknown(key, load, now):
         entry["unknown"] = True
         _write("registro.json", items)
         return True
-
-
-def receipt_of(key):
-    """What the form held when the browser built the submission of the person's own click: the only receipt there is. What
-    Hunter wrote down before its own press (an attempt, `.envio.json`) is what was authorized, never a transmission: it keeps
-    the role from being sent twice and is not offered here."""
-    return next((x["sent"] for x in registro() if x["key"] == key and x.get("sent")), None)
 
 
 def uncertain(key):

@@ -327,17 +327,15 @@ def test_reload_neither_refills_before_a_click_nor_retries_after_manual_submit(h
         text = got[stage]
         assert words in text and "No lo repitas" in text, text
         assert all(invite not in text for invite in ("No se envió nada", "pulsa Enviar", "lista para tu clic")), text
-    travelled = received_fields(got, receiver)
+    received_fields(got, receiver)  # the one POST reached the employer; Hunter keeps no copy of it
     assert not receiver.others and not envio_auto.attempts() and envio_auto.live(role, time.time()) is None
     entry, = envio_auto.registro()
-    assert entry["key"] == role and entry["by"] == "persona" and entry["sent_click"] == entry["click"]
+    assert entry["key"] == role and entry["by"] == "persona"
+    assert "sent" not in entry and "sent_click" not in entry
     assert entry["unknown"] and not entry["confirmed"] and envio_auto.unlock_progress("greenhouse") == (0, 0)
-    assert [(field["name"], field["value"]) for field in envio_auto.receipt_of(role)] == travelled
     status, _, page = running.browser.get(f"/envio?k={role}")
     assert status == 200 and "No pude saber si llegó" in page and "/envio/permitir" not in page
-    _, _, shown = page.partition("Lo que el formulario tenía al preparar tu envío")
-    name, size, digest = travelled[-1][1].split("|")
-    assert all(value in shown for value in ("First Name: Ana", "Email: ana@example.com", f"{name} · {size} bytes · {digest[:12]}"))
+    assert "Lo que el formulario tenía al preparar tu envío" not in page and "First Name: Ana" not in page
     assert app_core.find_row(role, running.targets)["status"] == "To Apply"
 
 

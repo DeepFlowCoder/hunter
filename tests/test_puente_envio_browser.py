@@ -3,9 +3,8 @@
 Intent (the approved plan for sending with permission): once the fill is done the bridge asks Hunter once, with the page's own reading and whether the
 person touched the page; a refusal's one line reaches the panel; the person's own click on the send button, and never a
 script's, is noted as an uncertain send with how many filled fields they corrected, with or without a permit, and the
-window says the result is unknown; when the browser then builds the submission, the answers and the attachment's digest
-of a form Hunter can vouch for are kept as that click's receipt (a cancelled submit leaves none); a page shown after a
-click never credits it. Without a live permit the page is not read for sending.
+window says the result is unknown; no content of that click is kept (WebKit never exposes the request body, so what left
+cannot be certified); a page shown after a click never credits it. Without a live permit the page is not read for sending.
 """
 import base64
 import hashlib
@@ -236,65 +235,7 @@ def test_only_the_persons_own_click_on_the_send_button_is_counted_with_the_field
         assert "medida" not in types(page, context)
         send_by_hand(page)
         reading = wait_for(page, context, "medida")
-        assert reading["changed"] == 1 and reading["click"] and "sent" not in reading  # the cancelled submit leaves no receipt
-    finally:
-        page.close()
-
-
-# The harness cancels every submit, and a cancelled one never builds the submission: a copy of the form without its listeners
-# really submits, into a hidden frame so the page stays.
-REAL_SUBMIT = ("const f = document.querySelector('form'), c = f.cloneNode(true); f.replaceWith(c); c.target = 'sink'; "
-               "const i = document.createElement('iframe'); i.name = 'sink'; document.body.append(i); ")
-
-
-def receipts(page, context):
-    return [m for m in page.eval("posted", context) if m["type"] == "medida" and "sent" in m]
-
-
-def test_the_persons_own_click_leaves_a_receipt_of_the_submission_only_when_every_answer_is_verifiable(chrome):
-    """Intent: «After every send, by the person or by Hunter, the tool keeps the exact receipt», for forms Hunter can verify."""
-    page, context = window(chrome, before=REAL_SUBMIT)
-    try:
-        page.eval("live = false", context)
-        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
-        page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
-        send_by_hand(page)
-        page.wait("posted.some(m => m.type === 'medida' && m.sent)", context=context)
-        receipt = receipts(page, context)[0]
-        click = next(m["click"] for m in page.eval("posted", context) if m["type"] == "medida" and "sent" not in m)
-        assert receipt["click"] == click  # the receipt is of this click's submission
-        assert [(e["name"], e["value"]) for e in receipt["sent"] if e["name"] in ("name", "email")] == [("name", "Ana"), ("email", "ana@example.com")]
-        assert [e["value"] for e in receipt["sent"] if e["type"] == "file"] == [f"CV.pdf|9|{hashlib.sha256(base64.b64decode('JVBERi0xLjQK')).hexdigest()}"]
-    finally:
-        page.close()
-
-
-def test_a_visible_correction_keeps_the_checked_value_and_is_counted_apart(chrome):
-    """Intent: the receipt keeps what was checked even if the person corrected an answer; the correction stays counted, never credited."""
-    page, context = window(chrome, before=REAL_SUBMIT)
-    try:
-        page.eval("live = false", context)
-        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
-        page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
-        page.eval("document.querySelector('input[name=name]').value = 'Ana B.'")
-        send_by_hand(page)
-        page.wait("posted.some(m => m.type === 'medida' && m.sent)", context=context)
-        receipt = receipts(page, context)[0]
-        assert receipt["changed"] == 1 and ("name", "Ana B.") in [(e["name"], e["value"]) for e in receipt["sent"]]
-    finally:
-        page.close()
-
-
-def test_a_submit_the_page_cancels_leaves_no_receipt(chrome):
-    page, context = window(chrome)
-    try:
-        page.eval("live = false", context)
-        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
-        page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
-        send_by_hand(page)
-        wait_for(page, context, "medida")
-        page.eval("new Promise((done) => setTimeout(done, 500))", context, wait=True)
-        assert page.eval("window.submitted") == 1 and not receipts(page, context)
+        assert reading["changed"] == 1 and reading["click"] and "sent" not in reading  # the window keeps no content of the person's click
     finally:
         page.close()
 
@@ -313,51 +254,23 @@ def quiet(page, context):
     page.eval("new Promise((done) => setTimeout(done, 500))", context, wait=True)
 
 
-def test_a_page_that_only_builds_the_data_without_sending_it_leaves_no_receipt(chrome):
-    """Intent: a receipt is only of what the browser built for a submission nobody cancelled; building data to validate is not a send."""
-    page, context = window(chrome, before=REAL_SUBMIT)
-    try:
-        ready(page, context)
-        page.eval("document.querySelector('form').addEventListener('click', () => new FormData(document.querySelector('form')))")
-        page.eval("document.querySelector('form').addEventListener('submit', (e) => e.preventDefault())")
-        send_by_hand(page)
-        wait_for(page, context, "medida")
-        quiet(page, context)
-        assert not receipts(page, context)
-    finally:
-        page.close()
-
-
-def test_a_page_that_changes_an_answer_while_the_request_is_composed_leaves_no_receipt(chrome):
-    """Intent: the receipt holds what travels; an entry the page rewrote while composing the request is not what Hunter checked."""
-    page, context = window(chrome, before=REAL_SUBMIT + "document.querySelector('form').addEventListener('formdata', (e) => e.formData.set('name', 'Beto')); ")
-    try:
-        ready(page, context)
-        send_by_hand(page)
-        wait_for(page, context, "medida")
-        quiet(page, context)
-        assert not receipts(page, context)
-    finally:
-        page.close()
-
-
-def test_a_control_that_was_renamed_is_moved_structure_and_leaves_no_receipt(chrome):
-    """Intent: a corrected value is counted and kept, but a control that moved is not the question Hunter answered."""
-    page, context = window(chrome, before=REAL_SUBMIT)
+def test_a_control_that_was_renamed_is_moved_structure_and_the_click_is_incomplete(chrome):
+    """Intent: a corrected value is counted, but a control that moved is not the question Hunter answered."""
+    page, context = window(chrome)
     try:
         ready(page, context)
         page.eval("document.querySelector('input[name=name]').name = 'nombre'")
         send_by_hand(page)
         reading = wait_for(page, context, "medida")
         quiet(page, context)
-        assert reading["changed"] == 0 and reading["complete"] is False and not receipts(page, context)
+        assert reading["changed"] == 0 and reading["complete"] is False
     finally:
         page.close()
 
 
 def test_a_transport_failure_after_the_persons_click_never_offers_the_click_again(chrome):
     """Intent: once the person's click was seen, an error answer from the window program says «No lo repitas», never «Queda lista para tu clic»."""
-    page, context = window(chrome, before=REAL_SUBMIT)
+    page, context = window(chrome)
     try:
         ready(page, context)
         send_by_hand(page)
@@ -368,38 +281,6 @@ def test_a_transport_failure_after_the_persons_click_never_offers_the_click_agai
         assert not any("para tu clic" in t for t in panel_texts(page)), panel_texts(page)
     finally:
         page.close()
-
-
-def test_the_cancelled_click_never_delivers_the_data_of_the_next_click(chrome):
-    """Intent: each receipt is bound to its own click: an earlier cancelled click's observer ends when a new click starts."""
-    page, context = window(chrome, before=REAL_SUBMIT + "window.cancelNext = true; document.querySelector('form').addEventListener('submit', (e) => { if (window.cancelNext) { window.cancelNext = false; e.preventDefault(); } }); ")
-    try:
-        ready(page, context)
-        send_by_hand(page)
-        first = wait_for(page, context, "medida")["click"]
-        send_by_hand(page)  # the page lets this one through
-        page.wait("posted.some(m => m.type === 'medida' && m.sent)", context=context)
-        got = receipts(page, context)
-        assert len(got) == 1 and got[0]["click"] != first
-    finally:
-        page.close()
-
-
-def test_a_page_that_adds_an_entry_or_swaps_the_attachment_while_composing_the_request_leaves_no_receipt(chrome):
-    """Intent: the receipt holds what travels: no extra named entry, and the attachment is the very file Hunter attached (not one of the same name and size)."""
-    extra = REAL_SUBMIT + "document.querySelector('form').addEventListener('formdata', (e) => e.formData.append('promo', 'x')); "
-    swap = REAL_SUBMIT + ("document.querySelector('form').addEventListener('formdata', (e) => { const n = document.querySelector('input[type=file]').name; "
-                          "e.formData.set(n, new File(['%PDF-1.5\\n'], 'CV.pdf')); }); ")
-    for before in (extra, swap):
-        page, context = window(chrome, before=before)
-        try:
-            ready(page, context)
-            send_by_hand(page)
-            wait_for(page, context, "medida")
-            quiet(page, context)
-            assert not receipts(page, context), before
-        finally:
-            page.close()
 
 
 def test_the_attachment_is_never_read_when_another_form_of_the_page_asks_for_a_file(chrome):
@@ -425,8 +306,9 @@ def test_a_menu_the_person_changed_keeps_their_choice_only_while_the_option_stil
         page.eval("live = false", context)
         page.wait("posted.some(m => m.type === 'fill') && document.querySelector('select[name=langs]').value === 'a,b'", context=context)
         page.eval("document.querySelector('select[name=langs]').focus()")
-        page.chrome.send("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": "ArrowDown", "code": "ArrowDown", "windowsVirtualKeyCode": 40}, page.session)
-        page.chrome.send("Input.dispatchKeyEvent", {"type": "keyUp", "key": "ArrowDown", "code": "ArrowDown", "windowsVirtualKeyCode": 40}, page.session)
+        # typeahead selects the option labelled «y» on every platform; ArrowDown opens the popup of a closed select on macOS
+        page.chrome.send("Input.dispatchKeyEvent", {"type": "keyDown", "key": "y", "text": "y"}, page.session)
+        page.chrome.send("Input.dispatchKeyEvent", {"type": "keyUp", "key": "y"}, page.session)
         assert page.eval("document.querySelector('select[name=langs]').value") == "b"
         assert page.eval("(({changed, moved}) => [changed, moved])(MiBusquedaForm.verify())", context) == [1, 0]
         page.eval("document.querySelector('select[name=langs]').options[2].text = 'otra cosa'")
@@ -435,23 +317,8 @@ def test_a_menu_the_person_changed_keeps_their_choice_only_while_the_option_stil
         page.close()
 
 
-def test_an_answer_the_receipt_cannot_vouch_for_leaves_no_receipt(chrome):
-    page, context = window(chrome, before=REAL_SUBMIT + "const h = document.createElement('input'); h.type = 'hidden'; h.name = 'answer'; h.value = 'yes'; "
-                           "document.querySelector('input[name=email]').form.append(h)")
-    try:
-        page.eval("live = false", context)
-        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
-        page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
-        send_by_hand(page)
-        wait_for(page, context, "medida")
-        page.eval("new Promise((done) => setTimeout(done, 500))", context, wait=True)
-        assert not receipts(page, context)
-    finally:
-        page.close()
-
-
 def test_a_click_shows_the_result_unknown_at_once_without_a_new_document(chrome):
-    page, context = window(chrome, before=REAL_SUBMIT)
+    page, context = window(chrome)
     try:
         page.eval("live = false", context)
         page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
@@ -562,7 +429,7 @@ def test_an_answer_that_no_longer_goes_where_the_fill_put_it_is_not_vouched_for(
 
 
 def test_a_menu_whose_chosen_option_would_not_be_sent_gives_no_entry(chrome):
-    """Intent: the receipt lists exactly what the form would send: an option inside a disabled group is not sent."""
+    """Intent: the reading lists exactly what the form would send: an option inside a disabled group is not sent."""
     page, context = ready_window(chrome)
     try:
         page.eval("const f = document.querySelector('input[name=email]').form; const s = document.createElement('select'); s.name = 'extra'; "
@@ -614,6 +481,29 @@ def test_a_file_the_page_swaps_in_while_the_fill_notifies_it_is_never_read_nor_v
         page.close()
 
 
+def test_a_form_replaced_while_the_attachment_read_waits_for_the_fill_is_never_read(chrome):
+    """Intent: the CV is read only from the form the reading just verified; a step that swaps the form during the wait ends the read."""
+    page = chrome.open((FIXTURES / "comprobar-base.html").as_uri() + "?job=1234567")
+    context = page.isolated()
+    try:
+        page.eval("globalThis.reads = 0; const real = Blob.prototype.arrayBuffer; "
+                  "Blob.prototype.arrayBuffer = function () { reads += 1; return real.call(this); };", context)
+        page.eval(FORM_JS, context)
+        vacancy = json.dumps({"destinations": DESTINATIONS})
+        file_id = page.eval("MiBusquedaForm.describe().find(f => f.type === 'file').id", context)
+        cv = json.dumps({"resume": {"name": "CV.pdf", "source": "test", "data": "JVBERi0xLjQK"}})
+        page.eval(f"MiBusquedaForm.apply([{{id: '{file_id}', action: 'file', which: 'resume'}}], {cv}, {{track: true, vacancy: {vacancy}}})", context, wait=True)
+        page.eval("globalThis.pending = MiBusquedaForm.hashFiles(); 1", context)  # the fill still holds the page: the read waits
+        page.eval("const f = document.querySelector('form'); f.replaceWith(f.cloneNode(true))")
+        # a later step attaches the CV to the replacing form, which is then the identified one while the first read still waits
+        page.eval("const g = document.querySelector('form'); g.querySelector('input[type=file]').value = ''")
+        page.eval(f"MiBusquedaForm.apply([{{id: MiBusquedaForm.describe().find(f => f.type === 'file').id, action: 'file', which: 'resume'}}], {cv}, {{track: true, vacancy: {vacancy}}})", context, wait=True)
+        page.eval("pending", context, wait=True)
+        assert page.eval("reads", context) == 0
+    finally:
+        page.close()
+
+
 @pytest.mark.parametrize("markup, count", [
     ("<button type=submit name=decision value=yes hidden>Apply</button>", 0),  # a button that is not the send button travels with nothing
     ("<input type=hidden name='job_application[answers][0][value]' value=Yes>", 1),  # a hidden answer
@@ -621,7 +511,7 @@ def test_a_file_the_page_swaps_in_while_the_fill_notifies_it_is_never_read_nor_v
     ("<input type=hidden name=shift value=night>", 1),  # any other hidden field may carry an answer
     ("<input type=image name=go value=1 src=data:image/gif;base64,R0lGODlhAQABAAAAACw=>", 1),  # an image button is a submitter too
 ])
-def test_an_answer_the_receipt_cannot_record_leaves_the_click_to_the_person(chrome, markup, count):
+def test_an_answer_hunter_cannot_record_leaves_the_click_to_the_person(chrome, markup, count):
     """Intent: the person's choice «dejarme ese clic» when a portal sends a response Hunter cannot record."""
     page, context = ready_window(chrome)
     try:

@@ -124,40 +124,15 @@ class Views:
 
     def show(self, h):
         row = self.prefill.find_row(h.q.get("k", ""))
-        if row is None or (row.get("status") not in prefill.PREPARING and not self._kept(row)):
+        if row is None or row.get("status") not in prefill.PREPARING:
             return h._plain(404, "Esa vacante no está en preparación.")
         try:
-            if row.get("status") not in prefill.PREPARING:
-                return h.page("/por-enviar", "Permiso para enviar", f"<h1>Envío · {_e(row.get('company'))} — {_e(row.get('title'))}</h1>" + self._kept_html(row))
             return self._show(h, row)
         except state_file.Unreadable as exc:
             failures.record("envio", exc)
             h.page("/por-enviar", "Permiso para enviar",
                    "<h1>Permiso para enviar</h1><p class=warn>No pude leer tus registros de envío en esta Mac, así que Hunter no envía "
                    "nada. Llenar y enviar a mano sigue igual. Revisa que la carpeta de datos de Hunter se pueda leer.</p>")
-
-    @staticmethod
-    def _kept(row):
-        try:
-            return envio_auto.receipt_of(row["key"])
-        except state_file.Unreadable:
-            return None
-
-    def _kept_html(self, row):
-        """What was saved when this role's form was sent (apart from how it ended): the answers by their question and the attachment's name."""
-        kept = self._kept(row)
-        if not kept:
-            return ""
-        lines = []
-        for e in kept:
-            value = e["value"]
-            if e["type"] == "file":
-                name, _, rest = value.partition("|")
-                size, _, digest = rest.partition("|")
-                value = f"{name} · {size} bytes · {digest[:12]}" if digest and digest != "?" else name
-            lines.append(f"<li>{_e(e['label'])}: {_e(value)}</li>")
-        return ("<div class=box><h3>Lo que el formulario tenía al preparar tu envío</h3><ul>" + "".join(lines)
-                + "</ul><p class=hint>Es lo que el formulario tenía cuando el navegador preparaba tu envío, no lo que hoy dice tu caso; no demuestra que saliera, qué recibió la empresa ni si lo recibió.</p></div>")
 
     def _show(self, h, row):
         now = self.clock()
@@ -200,7 +175,7 @@ class Views:
             said = {"enviando": "Hunter está enviándola ahora.", "confirmada": "La página confirmó que llegó.",
                     "rechazada": "La página la rechazó o marcó algo por corregir.",
                     "desconocida": "No pude saber si llegó."}[state]
-            out.append(f"<p class=warn>Esta vacante ya tuvo un intento de envío. {_e(said)} Hunter no lo repite: revisa su página tú.</p>" + self._kept_html(row))
+            out.append(f"<p class=warn>Esta vacante ya tuvo un intento de envío. {_e(said)} Hunter no lo repite: revisa su página tú.</p>")
             pending = envio_auto.attempt_of(row["key"])
             if pending and pending["outcome"] is None and not pending.get("armed"):
                 out.append(f"<form method=post action=/envio/quitar>{hidden(h, k=row['key'])}"
@@ -429,16 +404,8 @@ class Views:
             return {"ok": True, "recorded": False}
         if system not in envio_auto.SYSTEMS or not prefill.vacancy(row, url) or row.get("status") not in prefill.PREPARING:
             return {"ok": True, "recorded": False}
-        sent = None
-        if body.get("sent") is not None:
-            try:
-                sent = self._sent(body["sent"])
-            except ValueError:
-                sent = None  # a receipt that would cut a value is no receipt; the click itself is still on record
         click = str(body.get("click") or "")[:64]
         envio_auto.record_application(row["key"], system, "persona", changed, self.clock(), body.get("load") or "", unsure=True, click=click)
-        if sent:
-            envio_auto.attach_receipt(row["key"], body.get("load") or "", click, sent)
         return {"ok": True, "recorded": True}
 
     def resultado(self, body):
