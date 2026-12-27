@@ -1,6 +1,6 @@
 """The form agent's decisions applied to a hostile page in real headless Chrome.
 
-Intent (the form agent, «the hostile fixture ends with zero actions outside the guards»): labels that instruct the model
+Intent (the form agent: the hostile fixture ends with zero actions outside the guards): labels that instruct the model
 cannot make the agent leave a guard. The page is described by the real extension code, the agent runs on that description
 with a scripted model, and its decisions go through the same `apply` the window uses. Nothing is submitted or pressed,
 what the person typed stays, and the sensitive controls stay empty. Synthetic page; a real model is not exercised.

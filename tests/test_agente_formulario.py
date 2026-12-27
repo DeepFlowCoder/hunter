@@ -1,6 +1,6 @@
 """The form agent: which controls it may see, what its tools can do and what leaves for the model.
 
-Intent (the form agent, answer agente=herramientas): for the questions the window's fixed rules leave, a model chooses among
+Intent: for the questions the window's fixed rules leave, a model chooses among
 the person's own data and saved answers with fixed tools, and everything outside its guards is refused: sensitive categories
 never reach it, a source works only for a control of its own topic, the server writes every value, nothing navigates, types
 free text, advances or submits. Synthetic person and form only; the model is a scripted stand-in and the Keychain is the
