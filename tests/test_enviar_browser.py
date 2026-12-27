@@ -7,6 +7,7 @@ ready, or that shows two send buttons or a captcha, is left for the person with 
 import http.server
 import json
 import threading
+import time
 
 import pytest
 
@@ -190,6 +191,8 @@ def test_a_confirmation_the_page_already_showed_before_the_click_is_not_the_answ
 class Company(http.server.BaseHTTPRequestHandler):
     """The employer's side, on loopback: the application form, a receiver that keeps every POST and a confirmation page."""
     posts = []
+    types = []
+    logs = []
     FORM = b"""<!doctype html><html><body><form method=post enctype=multipart/form-data action=/jobs/1234567/applications>
     <input type=file name="candidate[resume]"><label>Full name <input type=text name=name required></label>
     <label>Email <input type=email name=email required></label><button type=submit>Submit application</button></form></body></html>"""
@@ -202,7 +205,13 @@ class Company(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/log":  # what the window's bridge told Hunter, kept outside the page that navigates away
+            Company.logs.append(json.loads(body))
+            self.send_response(204)
+            self.end_headers()
+            return
         Company.posts.append(body)
+        Company.types.append(self.headers.get("Content-Type"))
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
@@ -241,3 +250,65 @@ def test_one_press_sends_exactly_one_post_with_the_form_that_was_written_down_to
         assert b'name="name"' in body and b"Ana" in body and b"ana@example.com" in body and b"%PDF-1.4" in body
     finally:
         server.shutdown()
+
+
+def test_the_persons_own_click_keeps_a_receipt_equal_to_what_the_local_receiver_got_and_a_cancelled_submit_keeps_none(chrome):
+    """Intent: «After every send, by the person or by Hunter, the tool keeps the exact receipt»: every field and the CV bytes, compared with the POST."""
+    import base64
+    import email
+    import email.policy
+    import hashlib
+
+    from tests.support_comprobar import send_by_hand
+
+    bridge = (EXTENSION.parent / "tooling" / "puente_ventana.js").read_text(encoding="utf-8")
+    native = ("globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {"
+              " navigator.sendBeacon('/log', JSON.stringify(m)); }}}};")
+    for cancelled in (False, True):
+        Company.posts, Company.types, Company.logs = [], [], []
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Company)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            page = chrome.open(f"http://127.0.0.1:{server.server_port}/apply")
+            context = page.isolated()
+            try:
+                destinations = json.dumps({"destinations": [f"http://127.0.0.1:{server.server_port}/jobs/1234567/applications"]})
+                page.eval(FORM_JS, context)
+                file_id = page.eval("MiBusquedaForm.describe().filter(f => f.type === 'file').map(f => f.id)[0]", context)
+                action = json.dumps({"id": file_id, "action": "file", "which": "resume"})
+                page.eval(f"MiBusquedaForm.apply([{action}], {json.dumps(CV)}, {{track: true, vacancy: {destinations}}})", context, wait=True)
+                fills = [{"id": page.eval(f"MiBusquedaForm.describe().find(f => f.name === '{n}').id", context), "action": "fill", "value": v}
+                         for n, v in (("name", "Ana"), ("email", "ana@example.com"))]
+                page.eval(f"MiBusquedaForm.apply({json.dumps(fills)}, {{}}, {{track: true, vacancy: {destinations}}})", context, wait=True)
+                page.eval("new Promise((done) => setTimeout(done, 1700))", context, wait=True)
+                if cancelled:
+                    page.eval("document.querySelector('form').addEventListener('submit', (e) => e.preventDefault())")
+                page.eval(native, context)
+                page.eval(bridge, context)
+                page.eval("MiBusquedaForm.hashFiles()", context, wait=True)  # what the bridge does once its own fill succeeds
+                send_by_hand(page)
+                deadline = time.monotonic() + (2 if cancelled else 15)  # a submit that is cancelled has nothing to wait for
+                while time.monotonic() < deadline and not (Company.posts and any(m.get("sent") for m in Company.logs)):
+                    time.sleep(0.1)
+            finally:
+                page.close()
+            receipts = [m for m in Company.logs if m.get("type") == "medida" and m.get("sent")]
+            assert [m for m in Company.logs if m.get("type") == "medida" and "sent" not in m]  # the click itself is always on record
+            if cancelled:
+                assert not receipts and not Company.posts
+                continue
+            assert len(Company.posts) == 1 and len(receipts) == 1
+            message = email.message_from_bytes(b"Content-Type: " + Company.types[0].encode() + b"\r\n\r\n" + Company.posts[0], policy=email.policy.default)
+            received = {}
+            for part in message.iter_parts():
+                name = part.get_param("name", header="content-disposition")
+                payload = part.get_payload(decode=True)
+                received[name] = (part.get_filename(), payload)
+            assert received["name"][1] == b"Ana" and received["email"][1] == b"ana@example.com"
+            file_name, file_bytes = received["candidate[resume]"]
+            assert file_bytes == base64.b64decode(CV["resume"]["data"])
+            expected = {"name": "Ana", "email": "ana@example.com",
+                        "candidate[resume]": f"{file_name}|{len(file_bytes)}|{hashlib.sha256(file_bytes).hexdigest()}"}
+            assert {e["name"]: e["value"] for e in receipts[0]["sent"]} == expected
+        finally:
+            server.shutdown()

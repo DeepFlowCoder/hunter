@@ -188,7 +188,7 @@ def registro():
     return _read("registro.json", [])
 
 
-def record_application(key, system, by, changed, now, load="", unsure=False):
+def record_application(key, system, by, changed, now, load="", unsure=False, click=""):
     """One application per role. It stays pending, and counts for nothing, until `confirm_application` marks it: no page of
     this version is ever tied to a click, so only the tests mark one; a click the site refused sends nothing and earns nothing. `changed` counts the fields Hunter filled that the person corrected (None
     when it was not measured). Only the person's own measured sends can unlock a system; Hunter's never do. `unsure` keeps
@@ -200,17 +200,18 @@ def record_application(key, system, by, changed, now, load="", unsure=False):
             return  # the first confirmed send of a role is the fact: a later measurement never replaces it
         items = [x for x in registro() if x["key"] != key]
         items.append({"key": key, "system": system, "by": by, "changed": changed, "at": now, "load": str(load),
-                      "confirmed": False, **({"unknown": True} if unsure else {})})
+                      "confirmed": False, **({"unknown": True} if unsure else {}), **({"click": str(click)} if click else {})})
         _write("registro.json", items)
 
 
-def attach_receipt(key, load, sent):
-    """What the form verifiably held at the person's own click (answers and the attachment's digest), kept on that click's
-    record apart from how it ended. It never changes the record's state and never replaces a receipt already there."""
+def attach_receipt(key, load, click, sent):
+    """What the form verifiably held when the browser built the submission of the person's own click (answers and the
+    attachment's digest), kept on that click's record apart from how it ended. Only the click that made the record may
+    attach it (another click on the same page never does); it never changes the record's state or replaces a receipt."""
     with LOCK:
         items = registro()
         entry = next((x for x in items if x["key"] == key), None)
-        if not entry or entry["by"] != "persona" or entry["load"] != str(load) or entry.get("sent"):
+        if not entry or entry["by"] != "persona" or entry["load"] != str(load) or not click or entry.get("click") != str(click) or entry.get("sent"):
             return False
         entry["sent"] = sent
         _write("registro.json", items)
@@ -240,6 +241,12 @@ def mark_unknown(key, load, now):
         entry["unknown"] = True
         _write("registro.json", items)
         return True
+
+
+def receipt_of(key):
+    """What the role's send left on record: the answers and attachment of the person's own transmission, or of Hunter's attempt."""
+    kept = next((x["sent"] for x in registro() if x["key"] == key and x.get("sent")), None)
+    return kept or next((a["sent"] for a in reversed(attempts()) if a["key"] == key and a.get("sent")), None)
 
 
 def uncertain(key):

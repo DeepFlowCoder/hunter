@@ -34,7 +34,8 @@
   // `written` and `nameBefore` are taken before the page is notified, so a page that renames the control, swaps the option or
   // replaces the file in its own handler is seen as having changed it, never taken as what Hunter wrote.
   let written = null;
-  const remember = (el, d, question, was, nameBefore) => ({
+  const remember = (el, d, question, was, nameBefore, typeBefore) => ({
+    kind: typeBefore ?? (el.type || "").toLowerCase(),
     question: clean(question || ""),
     wrote: d.action === "file" ? null : String(d.value ?? ""), name: nameBefore ?? (el.name || ""),
     option: el instanceof HTMLSelectElement ? (was && was.option !== undefined ? [was.option] : [...el.selectedOptions].map((o) => o.value)) : null,
@@ -360,9 +361,10 @@
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
         written = null;
         const nameBefore = target && !Array.isArray(target) ? target.name || "" : "";
+        const typeBefore = target && !Array.isArray(target) ? (target.type || "").toLowerCase() : "";
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
-        if (done && target && track) decided.set(target, remember(target, d, labels.get(d.id), written, nameBefore));
+        if (done && target && track) decided.set(target, remember(target, d, labels.get(d.id), written, nameBefore, typeBefore));
         results.push({ ...d, done });
         if (candidate && done && owner) attached.set(target, owner);
       }
@@ -798,6 +800,7 @@
       if (d.question && clean(labelOf(el)) !== d.question) return true; // the question it answers is no longer the one decided
       const type = (el.type || "").toLowerCase();
       if (type === "hidden" || type === "password") return true; // a control turned secret since the fill: its value is never read
+      if (d.kind && type !== d.kind) return true; // a text answer that became a checked box (or any other kind) sends another answer
       const value = valueOf(el, type);
       if (type === "file") return !d.file || (el.files || [])[0] !== d.file || el.files.length !== 1; // still the file Hunter attached
       if (d.wrote === null || type === "checkbox" || type === "radio") return value === ""; // a choice: still there

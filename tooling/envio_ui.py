@@ -124,15 +124,36 @@ class Views:
 
     def show(self, h):
         row = self.prefill.find_row(h.q.get("k", ""))
-        if row is None or row.get("status") not in prefill.PREPARING:
+        if row is None or (row.get("status") not in prefill.PREPARING and not self._kept(row)):
             return h._plain(404, "Esa vacante no está en preparación.")
         try:
+            if row.get("status") not in prefill.PREPARING:
+                return h.page("/por-enviar", "Permiso para enviar", f"<h1>Envío · {_e(row.get('company'))} — {_e(row.get('title'))}</h1>" + self._kept_html(row))
             return self._show(h, row)
         except state_file.Unreadable as exc:
             failures.record("envio", exc)
             h.page("/por-enviar", "Permiso para enviar",
                    "<h1>Permiso para enviar</h1><p class=warn>No pude leer tus registros de envío en esta Mac, así que Hunter no envía "
                    "nada. Llenar y enviar a mano sigue igual. Revisa que la carpeta de datos de Hunter se pueda leer.</p>")
+
+    @staticmethod
+    def _kept(row):
+        try:
+            return envio_auto.receipt_of(row["key"])
+        except state_file.Unreadable:
+            return None
+
+    def _kept_html(self, row):
+        """What was saved when this role's form was sent (apart from how it ended): the answers by their question and the attachment's name."""
+        kept = self._kept(row)
+        if not kept:
+            return ""
+        lines = []
+        for e in kept:
+            value = e["value"].split("|")[0] if e["type"] == "file" else e["value"]
+            lines.append(f"<li>{_e(e['label'])}: {_e(value)}</li>")
+        return ("<div class=box><h3>Lo que quedó guardado de ese envío</h3><ul>" + "".join(lines)
+                + "</ul><p class=hint>Es lo que el formulario tenía cuando salió, no lo que hoy dice tu caso; no dice si la empresa lo recibió.</p></div>")
 
     def _show(self, h, row):
         now = self.clock()
@@ -175,7 +196,7 @@ class Views:
             said = {"enviando": "Hunter está enviándola ahora.", "confirmada": "La página confirmó que llegó.",
                     "rechazada": "La página la rechazó o marcó algo por corregir.",
                     "desconocida": "No pude saber si llegó."}[state]
-            out.append(f"<p class=warn>Esta vacante ya tuvo un intento de envío. {_e(said)} Hunter no lo repite: revisa su página tú.</p>")
+            out.append(f"<p class=warn>Esta vacante ya tuvo un intento de envío. {_e(said)} Hunter no lo repite: revisa su página tú.</p>" + self._kept_html(row))
             pending = envio_auto.attempt_of(row["key"])
             if pending and pending["outcome"] is None and not pending.get("armed"):
                 out.append(f"<form method=post action=/envio/quitar>{hidden(h, k=row['key'])}"
@@ -281,6 +302,8 @@ class Views:
         for item in raw:
             if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in ("label", "name", "value")):
                 raise ValueError("Lectura no válida.")
+            if item.get("type") == "file" and item["value"].endswith("|?"):
+                raise ValueError("Lectura no válida.")  # an attachment whose bytes were never identified is no receipt
             if len(item["label"]) > 300 or len(item["name"]) > 300 or len(item["value"]) > 3000 or len(str(item.get("type") or "")) > 20:
                 raise ValueError("Lectura no válida.")  # a receipt that would cut a value is no receipt: Hunter abstains
             out.append({"label": item["label"], "name": item["name"], "type": str(item.get("type") or ""), "value": item["value"]})
@@ -301,6 +324,8 @@ class Views:
         reading = body.get("reading")
         if not envio_auto.live(key, now) or not load or not self.app.passes.again(key, load):
             raise PermissionError("Sin permiso para esta página.")
+        if envio_auto.uncertain(key):
+            return {"ok": False, "uncertain": True, "reason": "Ya pulsaste Enviar y no sé si llegó. No lo repitas: revisa la página de la empresa.", "code": "incierto"}
         if not envio_auto.WITHDRAWAL_PROVEN:  # the click is the person's: the page's content is never asked for
             return {"ok": False, "reason": envio_auto.VERDICTS["retirada"], "code": "retirada"}
         if reading is None:
@@ -404,14 +429,16 @@ class Views:
                 sent = self._sent(body["sent"])
             except ValueError:
                 sent = None  # a receipt that would cut a value is no receipt; the click itself is still on record
-        envio_auto.record_application(row["key"], system, "persona", changed, self.clock(), body.get("load") or "", unsure=True)
+        click = str(body.get("click") or "")[:64]
+        envio_auto.record_application(row["key"], system, "persona", changed, self.clock(), body.get("load") or "", unsure=True, click=click)
         if sent:
-            envio_auto.attach_receipt(row["key"], body.get("load") or "", sent)
+            envio_auto.attach_receipt(row["key"], body.get("load") or "", click, sent)
         return {"ok": True, "recorded": True}
 
     def resultado(self, body):
-        """How an attempt ended: from the page itself (same load, with its attempt id), or unknown when a page of a later load
-        says the application arrived (nothing ties that page to this press). It is never on another site or vacancy."""
+        """How an armed attempt of Hunter ended (cancelled before the click, or unknown: no page, same or later load, is ever
+        read as proof that it arrived) and, for the person's own click, a thank-you of this very vacancy that only keeps the
+        click on record as an uncertain send. Nothing is credited, never on another site or vacancy."""
         row = self._role(body)
         now = self.clock()
         entry = envio_auto.attempt_of(row["key"])

@@ -246,7 +246,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
             return
         }
         var pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccionAlServidor(marco))]
-        for campo in ["reading", "changed", "confirmed", "attempt", "outcome", "sent", "forbids", "fields"] {
+        for campo in ["reading", "changed", "confirmed", "attempt", "outcome", "sent", "forbids", "fields", "click"] {
             if let valor = cuerpo[campo] { pedido[campo] = valor }
         }
         servidor.pedir("/llenar/ventana/\(tipo)", pedido) { [weak self] estado, json in

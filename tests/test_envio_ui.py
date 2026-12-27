@@ -295,19 +295,36 @@ def test_a_page_that_stays_reports_its_own_outcome_with_the_attempt_id(running, 
 
 
 def test_the_receipt_of_the_persons_own_click_is_kept_apart_from_how_it_ended_and_is_never_replaced(running, role):
-    """Intent: «After every send, by the person or by Hunter, the tool keeps the exact receipt»."""
+    """Intent: «After every send, by the person or by Hunter, the tool keeps the exact receipt»; each receipt belongs to its own click."""
     opened(running, role)
-    assert door(running, "medida", key=role, changed=0, load="load-1")[1]["recorded"] is True
+    assert door(running, "medida", key=role, changed=0, load="load-1", click="c1")[1]["recorded"] is True
     assert "sent" not in ea.registro()[0]
     too_long = reading()["sent"] + [{"label": "Q", "name": "q", "type": "text", "value": "x" * 3001}]
-    assert door(running, "medida", key=role, changed=0, load="load-1", sent=too_long)[1]["recorded"] is True
+    door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=too_long)
     assert "sent" not in ea.registro()[0]  # a receipt that would cut a value is no receipt; the click stays on record
+    unproven = reading()["sent"] + [{"label": "CV", "name": "resume", "type": "file", "value": "CV.pdf|9|?"}]
+    door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=unproven)
+    assert "sent" not in ea.registro()[0]  # an attachment whose identity was never proven is not a verified one
     first = reading()["sent"]
-    door(running, "medida", key=role, changed=0, load="load-1", sent=first)
-    door(running, "medida", key=role, changed=0, load="load-1", sent=[{"label": "X", "name": "x", "type": "text", "value": "other"}])
+    door(running, "medida", key=role, changed=1, load="load-1", click="c2", sent=first)
+    assert "sent" not in ea.registro()[0]  # another click's data never lands on this one
+    door(running, "medida", key=role, changed=1, load="load-1", click="c1", sent=first)
+    door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=[{"label": "X", "name": "x", "type": "text", "value": "other"}])
     entry = ea.registro()[0]
     assert entry["sent"] == first and entry["confirmed"] is False and entry["unknown"] is True  # receipt only; the result is still unknown
     assert ea.unlock_progress("greenhouse") == (0, 0)
+    assert ea.receipt_of(role) == first
+    page = running.browser.get(f"/envio?k={role}")[2]
+    assert "Lo que quedó guardado de ese envío" in page and "Ana" in page
+
+
+def test_after_a_manual_click_a_stored_permit_never_invites_another_click(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "medida", key=role, changed=0, load="load-1", click="c1")
+    answer = door(running, "enviar", key=role)[1]
+    assert answer["ok"] is False and answer["uncertain"] is True and answer["code"] == "incierto" and "No lo repitas" in answer["reason"]
 
 
 def test_the_persons_own_click_is_never_credited_by_a_later_page_that_may_be_an_old_thank_you(running, role):
@@ -573,6 +590,19 @@ def test_a_second_pass_of_the_same_load_with_another_case_is_a_mixed_form_left_t
     permit(running, role)
     answer = door(running, "enviar", key=role, reading=reading())[1]
     assert answer["ok"] is False and answer["code"] == "llenado_previo" and ea.attempts() == []
+
+
+def test_a_page_filled_from_one_pdf_is_not_sent_under_a_permit_for_another_version_of_it(running, role):
+    """Intent: «tras ver su caso»: the permit covers what the fill really read, through the real fill door and two distinct PDFs."""
+    earn()
+    opened(running, role)  # the window fills from the PDF on disk now (version one)
+    (Path(applications.VARIANTS_DIR) / PDF_NAME).write_bytes(PDF + b"version two")  # the person edits the CV afterwards
+    assert permit(running, role) == 303 and ea.live(role, time.time()) is not None  # the screen shows version two and the permit binds it
+    answer = door(running, "enviar", key=role, reading=reading())[1]
+    assert answer["ok"] is False and answer["code"] == "llenado_previo" and ea.attempts() == []
+    opened(running, role, load="load-2")  # a page filled after the edit holds version two
+    assert permit(running, role) == 303
+    assert door(running, "enviar", key=role, load="load-2", reading=reading())[1].get("code") != "llenado_previo"
 
 
 def test_while_the_withdrawal_up_to_the_press_is_not_proven_hunter_leaves_the_click_and_keeps_the_permit(running, role, monkeypatch):

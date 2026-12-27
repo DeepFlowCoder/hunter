@@ -1,8 +1,8 @@
 // puente_ventana.js: the form window's side of the fill. It runs in the window's own content world, after form.js, and asks
 // Hunter's window program (never the page, never the network) for what the plan allows; form.js fills, marks and lists
 // what is left for you. It fills once per page load and never presses Enviar or anything outside a labelled question.
-// More messages go to Hunter, none of them with a value except `enviar`'s reading, which only a live permission for this role
-// asks for: `enviar` (is it allowed to press now; the press itself is enviar_ventana.js, which this file never runs),
+// More messages go to Hunter. Values leave only in `enviar`'s reading (asked for only by a live permission for this role)
+// and in `medida`'s receipt of the person's own transmission (answers by name and the attachment's digest, never a hidden value): `enviar` (is it allowed to press now; the press itself is enviar_ventana.js, which this file never runs),
 // `medida` (how many fields Hunter filled the person corrected before their own click on the send button) and `resultado`
 // (a page shown after a click says the application arrived).
 (() => {
@@ -31,21 +31,30 @@
     result: (text) => show({ ...(lastPanel || {}), check: undefined, sending: false, notice: undefined, after: text }),
   });
 
-  // The person's own click on the page's one send button, read by form.js: a script's click is not a trusted one. It is
-  // only noted here, as an uncertain send: no later page credits it, it only keeps the role from being sent again.
+  // The person's own click on the page's one send button, read by form.js: a script's click is not a trusted one. The click is
+  // noted at once as an uncertain send (no later page credits it, it only keeps the role from being sent again), and the
+  // window says so. What the form held is kept only if the browser then really builds the submission (`formdata`, which a
+  // page that cancels the submit never reaches), read at that moment and only when every answer is one Hunter can vouch for
+  // and the attachment's identity was proven: it is a receipt of that transmission, never a delivery.
   window.addEventListener("click", (event) => {
     if (!event.isTrusted || window !== window.top || !form.decidedCount()) return;
     let button = null;
     try { button = form.finalButton(); } catch { return; }
     if (!button || !(button === event.target || button.contains(event.target))) return;
-    native.postMessage({ type: "medida", changed: (({ changed, unexplained }) => changed + unexplained)(form.verify()) }).catch(() => null);
-    // What was verifiably in the form at the click, kept apart from how it ended: only a form whose every answer Hunter can
-    // vouch for leaves a receipt, and the click was already noted above, so a slow or failed read costs the receipt, never the note.
-    form.hashFiles().catch(() => null).then(() => {
-      const { changed, unexplained } = form.verify();
-      const sent = globalThis.HunterPuente.snapshot();
-      if (changed + unexplained === 0 && sent.length) native.postMessage({ type: "medida", changed: 0, sent }).catch(() => null);
-    });
+    const click = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    const count = ({ changed, unexplained }) => changed + unexplained;
+    native.postMessage({ type: "medida", changed: count(form.verify()), click }).catch(() => null);
+    globalThis.HunterPuente.result("Resultado desconocido: pulsaste Enviar y no puedo asegurar que llegara. No lo repitas: revisa la página de la empresa.");
+    const owner = button.form;
+    const onData = (data) => {
+      if (data.target !== owner) return;
+      window.removeEventListener("formdata", onData, true);
+      const reading = form.verify(), sent = globalThis.HunterPuente.snapshot();
+      if (reading.unexplained !== 0 || !sent.length || sent.some((e) => e.type === "file" && /\|\?$/.test(e.value))) return;
+      native.postMessage({ type: "medida", changed: count(reading), click, sent }).catch(() => null);
+    };
+    window.addEventListener("formdata", onData, true);
+    setTimeout(() => window.removeEventListener("formdata", onData, true), 15000);
   }, true);
 
   // Ask whether this role's permission lets Hunter send. No permission is silence, and then the page is not read at all.
@@ -54,7 +63,9 @@
   let wasFilled = false, asking = false;
   function stopped(answer) {
     if (answer && answer.quiet) return;
-    if (answer?.refused === true && answer.reason) {
+    if (answer?.uncertain === true && answer.reason) {
+      globalThis.HunterPuente.result(answer.reason);  // a click already on record: never invite another
+    } else if (answer?.refused === true && answer.reason) {
       show({ ...lastPanel, notice: `Hunter no envió: ${answer.reason} Queda lista para tu clic.` });
     } else {
       const detail = answer && answer.error ? `${answer.error} ` : "";
@@ -128,7 +139,7 @@
     started = true;
     fill().then((result) => {
       if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) form.watchSteps(() => fill(true).catch(() => null));
-      if (result.ok) { wasFilled = true; trySend().catch(() => null); }
+      if (result.ok) { wasFilled = true; form.hashFiles().catch(() => null); trySend().catch(() => null); }
     }, () => null);
     return true;
   }

@@ -2,9 +2,10 @@
 
 Intent (the approved plan for sending with permission): once the fill is done the bridge asks Hunter once, with the page's own reading and whether the
 person touched the page; a refusal's one line reaches the panel; the person's own click on the send button, and never a
-script's, is counted with how many filled fields they corrected, with or without a permit; and a page shown after a click
-reports only when it says the application arrived. Without a live permit the page is not read for sending, and the
-only values that leave are the form's own, in the reading a live permit asks for.
+script's, is noted as an uncertain send with how many filled fields they corrected, with or without a permit, and the
+window says the result is unknown; when the browser then builds the submission, the answers and the attachment's digest
+of a form Hunter can vouch for are kept as that click's receipt (a cancelled submit leaves none); a page shown after a
+click never credits it. Without a live permit the page is not read for sending.
 """
 import base64
 import hashlib
@@ -45,13 +46,15 @@ def chrome(tmp_path_factory):
     browser.close()
 
 
-def window(chrome, answer="{quiet: true}", before=""):
+def window(chrome, answer="{quiet: true}", before="", inside=""):
     """The page with the bridge loaded the way the window loads it, and Hunter's recorder behind it."""
     page = chrome.open((FIXTURES / "comprobar-base.html").as_uri() + "?job=1234567")
     context = page.isolated()
     if before:
         page.eval(before)
     page.eval(NATIVE + f"\nglobalThis.sendAnswer = {answer};", context)
+    if inside:
+        page.eval(inside, context)
     page.eval(FORM_JS, context)
     page.eval(BRIDGE_JS, context)
     return page, context
@@ -175,25 +178,72 @@ def test_only_the_persons_own_click_on_the_send_button_is_counted_with_the_field
         page.eval("new Promise((done) => setTimeout(done, 300))", context, wait=True)
         assert "medida" not in types(page, context)
         send_by_hand(page)
-        assert wait_for(page, context, "medida") == {"type": "medida", "changed": 1}
+        reading = wait_for(page, context, "medida")
+        assert reading["changed"] == 1 and reading["click"] and "sent" not in reading  # the cancelled submit leaves no receipt
     finally:
         page.close()
 
 
-def test_the_persons_own_click_leaves_a_receipt_of_what_the_form_held_only_when_every_answer_is_verifiable(chrome):
+# The harness cancels every submit, and a cancelled one never builds the submission: a copy of the form without its listeners
+# really submits, into a hidden frame so the page stays.
+REAL_SUBMIT = ("const f = document.querySelector('form'), c = f.cloneNode(true); f.replaceWith(c); c.target = 'sink'; "
+               "const i = document.createElement('iframe'); i.name = 'sink'; document.body.append(i); ")
+
+
+def receipts(page, context):
+    return [m for m in page.eval("posted", context) if m["type"] == "medida" and "sent" in m]
+
+
+def test_the_persons_own_click_leaves_a_receipt_of_the_submission_only_when_every_answer_is_verifiable(chrome):
     """Intent: «After every send, by the person or by Hunter, the tool keeps the exact receipt», for forms Hunter can verify."""
+    page, context = window(chrome, before=REAL_SUBMIT)
+    try:
+        page.eval("live = false", context)
+        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
+        page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
+        send_by_hand(page)
+        page.wait("posted.some(m => m.type === 'medida' && m.sent)", context=context)
+        receipt = receipts(page, context)[0]
+        click = next(m["click"] for m in page.eval("posted", context) if m["type"] == "medida" and "sent" not in m)
+        assert receipt["click"] == click  # the receipt is of this click's submission
+        assert [(e["name"], e["value"]) for e in receipt["sent"] if e["name"] in ("name", "email")] == [("name", "Ana"), ("email", "ana@example.com")]
+        assert [e["value"] for e in receipt["sent"] if e["type"] == "file"] == [f"CV.pdf|9|{hashlib.sha256(base64.b64decode('JVBERi0xLjQK')).hexdigest()}"]
+    finally:
+        page.close()
+
+
+def test_a_visible_correction_keeps_the_checked_value_and_is_counted_apart(chrome):
+    """Intent: the receipt keeps what was checked even if the person corrected an answer; the correction stays counted, never credited."""
+    page, context = window(chrome, before=REAL_SUBMIT)
+    try:
+        page.eval("live = false", context)
+        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
+        page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
+        page.eval("document.querySelector('input[name=name]').value = 'Ana B.'")
+        send_by_hand(page)
+        page.wait("posted.some(m => m.type === 'medida' && m.sent)", context=context)
+        receipt = receipts(page, context)[0]
+        assert receipt["changed"] == 1 and ("name", "Ana B.") in [(e["name"], e["value"]) for e in receipt["sent"]]
+    finally:
+        page.close()
+
+
+def test_a_submit_the_page_cancels_leaves_no_receipt(chrome):
     page, context = window(chrome)
     try:
         page.eval("live = false", context)
         page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
         page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
         send_by_hand(page)
-        page.wait("posted.filter(m => m.type === 'medida').length === 2", context=context)
-        receipt = [m for m in page.eval("posted", context) if m["type"] == "medida" and "sent" in m]
-        assert [(e["name"], e["value"]) for e in receipt[0]["sent"] if e["name"] in ("name", "email")] == [("name", "Ana"), ("email", "ana@example.com")]
+        wait_for(page, context, "medida")
+        page.eval("new Promise((done) => setTimeout(done, 500))", context, wait=True)
+        assert page.eval("window.submitted") == 1 and not receipts(page, context)
     finally:
         page.close()
-    page, context = window(chrome, before="const h = document.createElement('input'); h.type = 'hidden'; h.name = 'answer'; h.value = 'yes'; "
+
+
+def test_an_answer_the_receipt_cannot_vouch_for_leaves_no_receipt(chrome):
+    page, context = window(chrome, before=REAL_SUBMIT + "const h = document.createElement('input'); h.type = 'hidden'; h.name = 'answer'; h.value = 'yes'; "
                            "document.querySelector('input[name=email]').form.append(h)")
     try:
         page.eval("live = false", context)
@@ -202,7 +252,21 @@ def test_the_persons_own_click_leaves_a_receipt_of_what_the_form_held_only_when_
         send_by_hand(page)
         wait_for(page, context, "medida")
         page.eval("new Promise((done) => setTimeout(done, 500))", context, wait=True)
-        assert not [m for m in page.eval("posted", context) if m["type"] == "medida" and "sent" in m]  # an answer never sent: no receipt
+        assert not receipts(page, context)
+    finally:
+        page.close()
+
+
+def test_a_click_shows_the_result_unknown_at_once_without_a_new_document(chrome):
+    page, context = window(chrome, before=REAL_SUBMIT)
+    try:
+        page.eval("live = false", context)
+        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
+        page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
+        send_by_hand(page)
+        wait_for(page, context, "medida")
+        lines = panel_texts(page)
+        assert any("Resultado desconocido" in t for t in lines) and not any("para tu clic" in t for t in lines), lines
     finally:
         page.close()
 
@@ -279,8 +343,8 @@ def test_a_trusted_edit_of_a_filled_field_counts_even_when_the_old_value_is_type
         page.close()
 
 
-def ready_window(chrome):
-    page, context = window(chrome)
+def ready_window(chrome, **kwargs):
+    page, context = window(chrome, **kwargs)
     page.eval("live = false", context)
     page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
     page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
@@ -325,6 +389,34 @@ def test_a_file_swapped_for_another_is_neither_read_nor_vouched_for(chrome):
         page.eval("MiBusquedaForm.hashFiles()", context, wait=True)
         assert page.eval("MiBusquedaForm.snapshot().find(e => e.type === 'file').value.endsWith('|?')", context)
         assert page.eval("MiBusquedaForm.verify().changed", context) == 1
+    finally:
+        page.close()
+
+
+def test_an_attachment_over_the_size_limit_is_never_read_and_is_not_vouched_for(chrome):
+    """Intent: only a CV-sized file is ever digested; a bigger one leaves the form unproven instead of exhausting memory."""
+    inside = ("Object.defineProperty(File.prototype, 'size', {get() { return 30 * 1024 * 1024; }}); globalThis.reads = 0; "
+              "const real = Blob.prototype.arrayBuffer; Blob.prototype.arrayBuffer = function () { reads += 1; return real.call(this); };")
+    page, context = ready_window(chrome, inside=inside)
+    try:
+        page.eval("MiBusquedaForm.hashFiles()", context, wait=True)
+        assert page.eval("reads", context) == 0
+        assert page.eval("MiBusquedaForm.snapshot().find(e => e.type === 'file').value.endsWith('|?')", context)
+    finally:
+        page.close()
+
+
+def test_a_file_the_page_swaps_in_while_the_fill_notifies_it_is_never_read_nor_vouched_for(chrome):
+    """Intent: the file Hunter attached is kept by reference before the page hears of it; a substitute made in that moment is not the CV."""
+    swap = ("document.querySelector('input[type=file]').addEventListener('change', (e) => { const t = new DataTransfer(); "
+            "t.items.add(new File(['other'], 'CV.pdf', {type: 'application/pdf'})); e.target.files = t.files; }, {once: true})")
+    page, context = ready_window(chrome, before=swap, inside="globalThis.reads = 0; const real = Blob.prototype.arrayBuffer; "
+                                 "Blob.prototype.arrayBuffer = function () { reads += 1; return real.call(this); };")
+    try:
+        page.eval("MiBusquedaForm.hashFiles()", context, wait=True)
+        assert page.eval("MiBusquedaForm.snapshot().find(e => e.type === 'file').value.endsWith('|?')", context)
+        assert page.eval("MiBusquedaForm.verify().changed", context) == 1
+        assert page.eval("reads", context) == 0
     finally:
         page.close()
 
