@@ -431,6 +431,45 @@ def test_a_correction_survives_the_next_workday_step_the_person_opens_with_their
         page.close()
 
 
+def test_a_salary_menu_the_page_replaces_before_the_next_workday_step_is_not_listed_as_the_rule(workday_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): on the Workday step walk, the first pass fills the saved salary; the page then
+    replaces the menu with another selection, and the panel the bridge draws after Save and Continue keeps the page's option,
+    no outline and no «Con tu regla» row for it."""
+    chrome, port = workday_chrome
+    b = running.browser
+    assert b.post(BASE, {"csrf": b.csrf(), "consent_consent_required": "yes", "consent_marketing": "no", "salary": PAY, "salary_scope": role})[0] == 303
+    sqlite3.connect(running.db).execute("UPDATE opportunities SET url=? WHERE key=?", (WORKDAY, role)).connection.commit()
+    assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
+    page = chrome.open(f"http://example.wd1.myworkdayjobs.com:{port}/workday-reglas.html")
+    context = page.isolated()
+    try:
+        page.eval(APPLICATION_FORM.format(url=json.dumps(WORKDAY)))
+        page.eval("""document.getElementById('application-form').insertAdjacentHTML('afterbegin', `<div class="field">
+          <label for="question_15">What is your expected salary range?</label><select id="question_15"><option value="">Select...</option>
+          <option value="1">MXN 80,000 per month</option><option value="2">MXN 90,000 per month</option><option value="3">MXN 100,000 per month</option></select></div>`)""")
+        page.eval(OPEN_PANEL, context)
+        page.eval(FORM_JS, context)
+        page.eval("""globalThis.webkit = {messageHandlers: {hunter: {postMessage: (m) => new Promise((resolve) => {
+          (window.sent = window.sent || []).push({fields: m.fields, resolve}); })}}};""", context)
+        page.eval(BRIDGE_JS, context)
+        answer_next(page, context, running, role, 0)
+        page.wait("window.panels && window.panels.length", context=context)
+        assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == PAY
+        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
+        assert any("expected salary range" in row for row in rows(page, context))
+        page.eval("""(() => { const old = document.getElementById('question_15'); const fresh = old.cloneNode(true);
+          fresh.selectedIndex = 1; old.replaceWith(fresh); })()""")  # the page redraws the menu with another selection
+        page.eval("document.getElementById('save-continue').click()")
+        answer_next(page, context, running, role, 1)
+        page.wait("[...window.panels.at(-1).querySelectorAll('li b')].some((b) => b.textContent === 'Referral name')", context=context)
+        assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == "MXN 80,000 per month"
+        assert page.eval("document.getElementById('question_15').style.outline") == ""
+        assert not any("expected salary range" in row for row in rows(page, context))
+        assert page.eval("window.submitted") == 0
+    finally:
+        page.close()
+
+
 def test_a_radio_group_whose_options_sit_in_two_forms_gets_no_rule(chrome, running, role):
     split = """document.getElementById('application-form').insertAdjacentHTML('beforeend', `<fieldset><legend>Do you accept the data processing terms?*</legend>
         <label><input type=radio name=dp value=y> Yes</label><label><input type=radio name=dp value=n form=other> No</label></fieldset>`);
