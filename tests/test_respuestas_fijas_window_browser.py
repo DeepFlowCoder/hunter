@@ -18,7 +18,7 @@ from tests.support_prefill import FORM_URL
 from tooling import prefill
 
 from tests.support_respuestas_ventana import (
-    APPLICATION_FORM, BASE, BRIDGE_JS, HIDE_OPTION, SHOWN, door, press_arrow_down, FORM_JS, LOADS, OPEN_PANEL, ORIGINAL, PAY, VACANCY, checked, left_rows, rows, run_bridge,
+    APPLICATION_FORM, BASE, BRIDGE_JS, HIDE_OPTION, PAIR, SHOWN, door, press_arrow_down, FORM_JS, LOADS, OPEN_PANEL, ORIGINAL, PAY, VACANCY, checked, left_rows, rows, run_bridge,
 )
 
 pytestmark = needs_chrome
@@ -624,9 +624,7 @@ def test_a_radio_the_form_hides_while_hunter_waits_is_not_chosen(window_chrome, 
         page.close()
 
 
-PAIR = """document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div id=ash><label>Are you a veteran?</label>
-  <button type=button aria-pressed=false>Yes</button><button type=button aria-pressed=false>No</button></div>`);
-  for (const b of document.querySelectorAll('#ash button')) b.addEventListener('click', () => { for (const o of document.querySelectorAll('#ash button')) o.setAttribute('aria-pressed', String(o === b)); })"""
+
 
 
 @pytest.mark.parametrize("change, clicks", [("document.querySelector('#ash button').style.display = 'none'", 0),
@@ -756,30 +754,6 @@ def test_pressing_the_radio_the_rule_already_chose_again_keeps_the_rule(window_c
         page.eval("document.getElementById('dpno').click()")
         assert page.eval(outline) != "verde" and not listed()
         assert "I accept the data processing terms*" in left_rows(page, context)
-    finally:
-        page.close()
-
-
-def test_pressing_the_yes_a_button_pair_already_shows_keeps_the_rule_and_pressing_the_other_button_takes_it_off(window_chrome, running, role):
-    """Intent (plan: «resaltado para revisar»; the same criterion as the selected radio): the mark follows the answer the pair
-    shows, so a second press of the Yes the rule chose changes nothing, and a press of the No does."""
-    page, context = run_bridge(window_chrome, running, role)
-    try:
-        page.eval(PAIR)
-        question = next(f for f in page.eval("MiBusquedaForm.describe({windowOnly: true})", context) if f["kind"] == "buttons")
-        rule = {"id": question["id"], "label": question["label"], "action": "fill", "value": "Yes", "origin": "regla", "category": "demografica"}
-        done = page.eval(f"MiBusquedaForm.apply([{json.dumps(rule)}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
-        assert done[0]["done"] is True
-        page.eval(f"MiBusquedaForm.mark({json.dumps(question['id'])}, true, 'regla', true)", context)
-        mark = lambda: page.eval("document.getElementById('ash').getAttribute('data-mi-busqueda-regla')")  # noqa: E731
-        settle = "new Promise((resolve) => setTimeout(resolve, 100))"
-        assert mark() == "verde"
-        page.eval("document.querySelectorAll('#ash button')[0].click()")
-        page.eval(settle, wait=True)
-        assert mark() == "verde" and page.eval("document.querySelectorAll('#ash button')[0].getAttribute('aria-pressed')") == "true"
-        page.eval("document.querySelectorAll('#ash button')[1].click()")
-        page.eval(settle, wait=True)
-        assert mark() != "verde"
     finally:
         page.close()
 

@@ -3,7 +3,7 @@ real key presses and the computed style in Chrome. The saved-answer journeys are
 import json
 
 from tests.chrome_pipe import needs_chrome
-from tests.support_respuestas_ventana import HIDE_OPTION, PAY, SHOWN, VACANCY, checked, door, left_rows, press_arrow_down, run_bridge
+from tests.support_respuestas_ventana import ALL, HIDE_OPTION, PAIR, PAY, SHOWN, VACANCY, checked, door, left_rows, press_arrow_down, rows, run_bridge
 
 pytestmark = needs_chrome
 
@@ -180,5 +180,50 @@ def test_a_copy_of_a_menu_still_in_amber_shows_the_rules_green_after_the_step_th
         assert _second_step(page, context, running, role)["done"]
         assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == "MXN 90,000 per month"  # the saved option, not any answer
         assert page.eval(SHOWN) == "dashed rgb(26, 127, 55) 3px"
+    finally:
+        page.close()
+
+
+def _pair_view(page, context):
+    """What the person sees for the veteran pair: the pressed button, its outline mark and the panel's rows (listed under «Con tu regla», or left)."""
+    return (page.eval("[...document.querySelectorAll('#ash button')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)"),
+            page.eval("document.getElementById('ash').getAttribute('data-mi-busqueda-regla')"),
+            any("veteran" in row for row in rows(page, context)), any("veteran" in row for row in left_rows(page, context)))
+
+
+STYLE_ONLY = PAIR.replace("o.setAttribute('aria-pressed', String(o === b))", "o.classList.toggle('on', o === b)").replace("aria-pressed=false", "")
+
+
+def test_pressing_the_yes_a_button_pair_already_shows_keeps_the_rule_and_pressing_the_other_button_takes_it_off(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»; the same criterion as the selected radio): the pair is on the page at the pass,
+    the bridge draws its Yes as the rule, and the selection, the outline and the panel row follow the answer shown: a second
+    press of the Yes changes nothing, a press of the No moves the row to what is left."""
+    page, context = run_bridge(window_chrome, running, role, saved={**ALL, "demo_veteran": "text", "demo_veteran_text": "Yes"}, before=PAIR)
+    try:
+        assert _pair_view(page, context) == (["Yes"], "verde", True, False)
+        page.eval("document.querySelectorAll('#ash button')[0].click()")
+        assert _pair_view(page, context) == (["Yes"], "verde", True, False)
+        page.eval("document.querySelectorAll('#ash button')[1].click()")
+        assert _pair_view(page, context) == (["No"], None, False, True)  # the rule's mark is off and the row is left, with no proposal of Hunter's to colour amber
+    finally:
+        page.close()
+
+
+def test_a_press_on_a_pair_that_shows_its_choice_only_by_a_class_is_kept_when_the_next_step_recreates_the_pair(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»; a correction is kept): the person presses the No of a pair that shows its choice
+    only by a class, so the press cannot be told from a repeated one by what is shown; the next step recreates the pair with a
+    readable, unselected state, and Hunter presses nothing in it."""
+    page, context = run_bridge(window_chrome, running, role, saved={**ALL, "demo_veteran": "text", "demo_veteran_text": "Yes"}, before=STYLE_ONLY)
+    try:
+        page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
+        page.eval("document.querySelectorAll('#ash button')[1].click()")
+        page.eval("document.getElementById('ash').remove()")
+        page.eval(PAIR)
+        page.eval("window.clicks = 0; document.querySelectorAll('#ash button').forEach((b) => b.addEventListener('click', () => window.clicks += 1, true))")
+        fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "next-step")
+        assert any(d["action"] == "fill" and d.get("value") == "Yes" for d in fields.values())  # the door does propose the Yes
+        page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        assert page.eval("window.clicks") == 0
+        assert page.eval("document.querySelectorAll('#ash button[aria-pressed=true]').length") == 0
     finally:
         page.close()

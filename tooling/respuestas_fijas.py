@@ -106,6 +106,7 @@ MARKETING_ACT = re.compile(r"^" + OPTIN_LEAD + r"(?:receiv(?:e|ing)|subscrib(?:e
 MARKETING_PARTS = _rx(r"e ?mails?", r"mail", r"updates?", r"news", r"offers?", r"messages?", r"communications?", r"alerts?", r"promotions?",
                       r"promotional", r"newsletters?", r"marketing", r"correos?", r"novedades", r"ofertas", r"mensajes", r"comunicaciones",
                       r"the", r"our", r"your", r"some", r"any", r"all", r"other", r"new", r"special", r"exclusive", r"y", r"de", r"to", r"me", r"us", r"from")
+SMS_VIA = _rx(r"by", r"via", r"through")
 CHANNELS = (_rx(r"sms", r"text messages?", r"whatsapp", r"mensajes de texto", r"texting"), _rx(r"e ?mails?", r"mail", r"correos?"),
             _rx(r"calls?", r"phone", r"llamadas?"), _rx(r"push"))
 CONSENT_TYPES = (
@@ -258,10 +259,11 @@ def consent_kind(label, *, required=True):
             _only(re.split(r"\babout\b", part)[0], MARKETING_PARTS)  # «about new roles» is the topic of the messages, not another thing received
             for part in re.split(r"\b(?:and|or|plus|y|o)\b|[,&+/]", sender[act.end():]))):
         return None  # marketing must be what is received («receive marketing emails [and offers]»): not a job area, a request to be contacted, or a job offer added to the list
-    # The same for SMS: «Receive SMS updates and job offers» adds a job offer, the talent-pool permission, which is saved apart.
-    if kind == "sms" and act and not all(
-            _only(re.split(r"\babout\b", part)[0], MARKETING_PARTS, CHANNELS[0])
-            for part in re.split(r"\b(?:and|or|plus|y|o)\b|[,&+/]", sender[act.end():])):
+    # The same for SMS, whatever the act («notify me by SMS», «receive updates by SMS»): each part is the statement or a message of
+    # its own, never a job offer, which is the talent-pool permission saved apart. The topic after «about» is not an object.
+    if kind == "sms" and not all(
+            _only(re.split(r"\babout\b", part)[0], MARKETING_PARTS, CHANNELS[0], CONSENT_ACT, CONSENT_WORDS, SMS_VIA)
+            for part in re.split(r"\b(?:and|or|plus|y|o)\b|[,&+/]", sender)):
         return None
     if kind and not CONSENT_ACT.search(text):
         return None

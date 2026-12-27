@@ -91,9 +91,10 @@ def test_a_consent_is_recognised_only_by_its_whole_statement_and_never_when_it_a
                   "Send me alerts about jobs in marketing communications",  # the topic of the alerts is not their object
                   "Get our newsletter"):  # no act of receiving or subscribing the saved subscription names
         assert one(label, standing={"consents": {"marketing": "yes"}})["action"] == "leave", label
-    for label in ("Receive SMS updates and job offers", "Receive job offers and SMS updates"):  # the job offer is the talent-pool permission, saved apart from SMS
+    for label in ("Receive SMS updates and job offers", "Receive job offers and SMS updates", "Notify me by SMS about my application and job offers"):  # the job offer is the talent-pool permission, saved apart from SMS
         assert one(label, standing={"consents": {"sms": "yes"}})["action"] == "leave", label
-    assert one("I agree to receive SMS updates about my application", standing={"consents": {"sms": "yes"}})["action"] == "tick"
+    for label in ("I agree to receive SMS updates about my application", "Receive updates by SMS about my application"):
+        assert one(label, standing={"consents": {"sms": "yes"}})["action"] == "tick", label
     assert one("Receive marketing emails from Marketing Jobs", standing={"consents": {"marketing": "yes"}})["action"] == "tick"  # a sender's name is not the object
     assert one("I certify that the information in this application is true and complete.", standing=yes)["action"] == "tick"
     assert one("Certifico que la información de esta solicitud es verdadera y completa", standing=yes)["action"] == "tick"

@@ -255,18 +255,14 @@
         if (el === hit || el.contains(hit)) {
           // Native controls say by input or change that the value changed (reopening a menu or re-pressing a radio does not); only a button pair, which sends neither, counts by its click.
           if (event.type === "click" && (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) continue;
-          const key = readings.get(id).key, trusted = event.isTrusted;
-          // A button pair changes after its click is seen, so it is compared once the page has answered; leaving the answer as last read is a notification, not a change.
-          const settle = () => {
-            const now = stateOf(target);
-            if (now !== null && lastAnswer.get(key) === now) return;
-            lastAnswer.set(key, now);
-            touched.add(el); handled.add(key);
-            byPerson[trusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
-            const retire = applied.delete(key);  // only an applied rule has a mark to take off; any other pending row keeps its reason
-            if (retire || drawn?.left.some((item) => item.key === key && (ruled.has(key) || /^(?:Lo cambiaste tú|La página cambió)/.test(item.note || "")))) correct(key, target, retire);
-          };
-          if (event.type === "click") setTimeout(settle, 0); else settle();
+          const key = readings.get(id).key, now = stateOf(target);
+          // A button pair changes after its click is seen, so the answer shown before the press decides: pressing the readable choice again is a notification, a pair that shows no choice cannot prove it. Other events compare with the answer last read.
+          if (event.type === "click" ? now !== "" && now === clean(el.textContent) : now !== null && lastAnswer.get(key) === now) continue;
+          lastAnswer.set(key, event.type === "click" ? clean(el.textContent) : now);
+          touched.add(el); handled.add(key);
+          byPerson[event.isTrusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
+          const retire = applied.delete(key);  // only an applied rule has a mark to take off; any other pending row keeps its reason
+          if (retire || drawn?.left.some((item) => item.key === key && (ruled.has(key) || /^(?:Lo cambiaste tú|La página cambió)/.test(item.note || "")))) correct(key, target, retire);
         }
       }
     }

@@ -93,3 +93,8 @@ def press_arrow_down(page):
     """A real key press on the focused menu: the browser itself sends the trusted input and change events of a person's choice."""
     for kind in ("keyDown", "keyUp"):
         page.chrome.send("Input.dispatchKeyEvent", {"type": kind, "key": "ArrowDown", "code": "ArrowDown", "windowsVirtualKeyCode": 40}, page.session)
+
+
+PAIR = """document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div id=ash><label>Are you a veteran?</label>
+  <button type=button aria-pressed=false>Yes</button><button type=button aria-pressed=false>No</button></div>`);
+  for (const b of document.querySelectorAll('#ash button')) b.addEventListener('click', () => { for (const o of document.querySelectorAll('#ash button')) o.setAttribute('aria-pressed', String(o === b)); })"""
