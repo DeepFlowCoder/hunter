@@ -107,6 +107,8 @@ MARKETING_PARTS = _rx(r"e ?mails?", r"mail", r"updates?", r"news", r"offers?", r
                       r"promotional", r"newsletters?", r"marketing", r"correos?", r"novedades", r"ofertas", r"mensajes", r"comunicaciones",
                       r"the", r"our", r"your", r"some", r"any", r"all", r"other", r"new", r"special", r"exclusive", r"y", r"de", r"to", r"me", r"us", r"from")
 SMS_VIA = _rx(r"by", r"via", r"through")
+# What an SMS permission may name as received: messages of the channel, never promotions, offers or news (marketing and the talent pool are saved apart).
+SMS_OBJECT = _rx(r"updates?", r"messages?", r"alerts?", r"notifications?", r"texts?", r"notices?", r"reminders?", r"the", r"our", r"your", r"some", r"any", r"all", r"new", r"me", r"us", r"to", r"y", r"de")
 SMS_TOPIC = _rx(r"my", r"your", r"the", r"application", r"applications", r"status", r"process", r"and", r"y", r"mi", r"solicitud", r"estado")
 CHANNELS = (_rx(r"sms", r"text messages?", r"whatsapp", r"mensajes de texto", r"texting"), _rx(r"e ?mails?", r"mail", r"correos?"),
             _rx(r"calls?", r"phone", r"llamadas?"), _rx(r"push"))
@@ -266,7 +268,7 @@ def consent_kind(label, *, required=True):
     if kind == "sms":
         head, _, topic = sender.partition(" about ")
         if not (CHANNELS[0].search(head) and _only(topic, SMS_TOPIC) and all(
-                _only(part, CONSENT_ACT, MARKETING_PARTS, CHANNELS[0], CONSENT_WORDS, SMS_VIA)  # the act first: «notify me» is one phrase, «me» alone is not
+                _only(part, CONSENT_ACT, SMS_OBJECT, CHANNELS[0], CONSENT_WORDS, SMS_VIA)  # the act first: «notify me» is one phrase, «me» alone is not
                 for part in re.split(r"\b(?:and|or|plus|y|o)\b|[,&+/]", head))):
             return None
     if kind and not CONSENT_ACT.search(text):
@@ -278,7 +280,7 @@ def consent_kind(label, *, required=True):
         return None
     if kind and kind != "consent_required" and not (OPTIN_START.match(sender) and OPTIN_ACT.search(text) and _one_statement(sender)):
         return None
-    if kind and kind != "consent_required" and not _only(sender, CONSENT_ACT, CONSENT_WORDS, OPTIN_WORDS, *(rx for _, rx in CONSENT_TYPES), *([SMS_TOPIC] if kind == "sms" else [])):
+    if kind and kind != "consent_required" and not _only(sender, CONSENT_ACT, CONSENT_WORDS, OPTIN_WORDS, *(rx for _, rx in CONSENT_TYPES), *([SMS_TOPIC, SMS_VIA] if kind == "sms" else [])):
         return None
     if kind == "consent_required" and not (required and _only(text, CONSENT_WORDS)):
         return None

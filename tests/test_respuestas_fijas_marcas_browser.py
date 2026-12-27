@@ -230,20 +230,26 @@ def test_the_mark_follows_the_answer_the_pair_shows_after_a_press_not_the_press(
             page.close()
 
 
-def test_a_pair_the_page_switches_to_the_no_after_the_pass_loses_the_rule_mark_and_row_and_hunter_answers_nothing_more(window_chrome, running, role):
-    """Intent (Unificar, the choice «Actualizar la marca sin volver a elegir»): the site changes a chosen Yes to the
-    No in a later timer, with no press of the person; the pair then shows the No, the rule's outline is off, the row is left
-    with the page's change as its note, and Hunter pressed no button of the pair."""
-    page, context = run_bridge(window_chrome, running, role, saved={**ALL, "demo_veteran": "text", "demo_veteran_text": "Yes"}, before=PAIR)
+SWITCHING_AND_STOPPING = PAIR.replace(HANDLER, "if (b.getAttribute('aria-pressed') === 'true') { e.stopPropagation(); for (const o of document.querySelectorAll('#ash button')) o.setAttribute('aria-pressed', String(o.textContent === 'No')); return; } " + HANDLER).replace("addEventListener('click', () => {", "addEventListener('click', (e) => {")
+LATER = "setTimeout(() => document.querySelectorAll('#ash button').forEach((o, i) => o.setAttribute('aria-pressed', String(i === 1))), 20)"
+
+
+@pytest.mark.parametrize(("pair", "change"), [(PAIR, LATER), (SWITCHING_AND_STOPPING, "document.querySelectorAll('#ash button')[0].click()")],
+                         ids=["the page switches in a later timer", "a press whose button picks the No and stops the click"])
+def test_a_pair_the_page_switches_to_the_no_after_the_pass_loses_the_rule_mark_and_row_and_hunter_answers_nothing_more(window_chrome, running, role, pair, change):
+    """Intent (Unificar, the choice «Actualizar la marca sin volver a elegir»): in a one-step form the site turns the chosen Yes
+    into the No, in a later timer or inside a click that never reaches the document; the pair then shows the No, the rule's
+    outline is off, its row is left with the page's change as its note, and Hunter pressed no button of the pair."""
+    page, context = run_bridge(window_chrome, running, role, saved={**ALL, "demo_veteran": "text", "demo_veteran_text": "Yes"}, before=pair)
     try:
         assert _pair_view(page, context) == (["Yes"], "verde", True, False)
         page.eval("window.clicks = 0; document.querySelectorAll('#ash button').forEach((b) => b.addEventListener('click', () => window.clicks += 1, true))")
-        page.eval("setTimeout(() => document.querySelectorAll('#ash button').forEach((o, i) => o.setAttribute('aria-pressed', String(i === 1))), 20)")
+        page.eval(change)
+        clicks = 1 if "click()" in change else 0  # the one press is this test's own
         page.wait("!document.getElementById('ash').hasAttribute('data-mi-busqueda-regla')")
-        view = _pair_view(page, context)
-        assert view == (["No"], None, False, True)
+        assert _pair_view(page, context) == (["No"], None, False, True)
         assert page.eval("[...window.panels.at(-1).querySelectorAll('li')].some((li) => li.textContent.includes('veteran') && li.textContent.includes('La página cambió esta respuesta'))", context)
-        assert page.eval("window.clicks") == 0
+        assert page.eval("window.clicks") == clicks
     finally:
         page.close()
 

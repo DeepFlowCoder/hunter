@@ -92,9 +92,9 @@ def test_a_consent_is_recognised_only_by_its_whole_statement_and_never_when_it_a
                   "Get our newsletter"):  # no act of receiving or subscribing the saved subscription names
         assert one(label, standing={"consents": {"marketing": "yes"}})["action"] == "leave", label
     for label in ("Receive SMS updates and job offers", "Receive job offers and SMS updates", "Notify me by SMS about my application and job offers",
-                  "Notify me by SMS about job offers", "Send me news about WhatsApp", "Receive SMS updates about job offers", "Receive news about WhatsApp"):  # the purpose or the topic after «about» is not the permission  # the job offer is the talent-pool permission, saved apart from SMS
+                  "Notify me by SMS about job offers", "Send me promotions by SMS", "Send me news about WhatsApp", "Receive SMS updates about job offers", "Receive news about WhatsApp"):  # the purpose or the topic after «about» is not the permission  # the job offer is the talent-pool permission, saved apart from SMS
         assert one(label, standing={"consents": {"sms": "yes"}})["action"] == "leave", label
-    for label in ("I agree to receive SMS updates about my application", "Receive updates by SMS about my application", "Notify me by SMS about my application", "Receive SMS updates about my application status"):
+    for label in ("I agree to receive SMS updates about my application", "Receive updates by SMS about my application", "Notify me by SMS about my application", "Receive SMS updates about my application status", "Receive updates through SMS about my application"):
         assert one(label, standing={"consents": {"sms": "yes"}})["action"] == "tick", label
     assert one("Receive marketing emails from Marketing Jobs", standing={"consents": {"marketing": "yes"}})["action"] == "tick"  # a sender's name is not the object
     assert one("I certify that the information in this application is true and complete.", standing=yes)["action"] == "tick"
