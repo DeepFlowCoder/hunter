@@ -205,20 +205,18 @@ final class EspiaDelPanel: NSObject, WKUIDelegate {
 var espia: EspiaDelPanel?
 
 /// What WebKit paints in a file field, as macOS's own text recognition reads it from a picture of the field. The pictures
-/// stay in the scenario's folder: the whole window (ventana-cv.png) and the field (campo-cv.png).
+/// stay in the scenario's folder: the whole page (pagina-cv.png) and the field (campo-cv.png).
 @MainActor func textoDelCampo(_ f: VentanaFormulario, _ id: String) async -> String {
     let caja = await jsF("JSON.stringify((r => [r.x, r.y, r.width, r.height])(document.getElementById('\(id)').getBoundingClientRect()))")
     guard let n = (try? JSONSerialization.jsonObject(with: Data(caja.utf8))) as? [Double], n.count == 4 else { return "sin-campo" }
     try? await Task.sleep(nanoseconds: 800_000_000)
-    let marco = f.window.contentView!.superview!
-    let rep = marco.bitmapImageRepForCachingDisplay(in: marco.bounds)!
-    marco.cacheDisplay(in: marco.bounds, to: rep)
-    try? rep.representation(using: .png, properties: [:])!.write(to: carpeta.appendingPathComponent("ventana-cv.png"))
-    // Drawn again at twice the size: small type reads better.
+    // WebKit's own snapshot, not the window's cacheDisplay: an off-screen window caches its frame without the page.
+    // Twice the size, since small type reads better.
     let ajuste = WKSnapshotConfiguration()
     ajuste.snapshotWidth = NSNumber(value: Double(f.web.bounds.width) * 2)
     let foto: NSImage? = await withCheckedContinuation { c in f.web.takeSnapshot(with: ajuste) { i, _ in c.resume(returning: i) } }
     guard let imagen = foto?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return "sin-foto" }
+    try? NSBitmapImageRep(cgImage: imagen).representation(using: .png, properties: [:])!.write(to: carpeta.appendingPathComponent("pagina-cv.png"))
     let escala = Double(imagen.width) / Double(f.web.bounds.width)
     guard let campo = imagen.cropping(to: CGRect(x: (n[0] - 4) * escala, y: (n[1] - 4) * escala,
                                                  width: (n[2] + 8) * escala, height: (n[3] + 8) * escala)) else { return "sin-recorte" }
@@ -989,7 +987,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             if escenario.hasPrefix("formulario-cv") {
                 espia = EspiaDelPanel(f)
                 f.web.uiDelegate = espia
-                f.window.appearance = NSAppearance(named: .aqua)  // the offscreen picture paints the title bar dark otherwise
+                f.window.appearance = NSAppearance(named: .aqua)  // the same light field on every Mac, whatever its own setting
             }
             f.permitir = { $0.host == "127.0.0.1" || DestinoFormulario.permite($0) }
             // The person's answer to «¿Llenar tus datos en …?», and every host it was asked about.
