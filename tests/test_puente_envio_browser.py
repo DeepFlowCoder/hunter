@@ -219,3 +219,53 @@ def test_a_trusted_edit_of_a_filled_field_counts_even_when_the_old_value_is_type
         assert page.eval("MiBusquedaForm.verify().changed", context) == 1
     finally:
         page.close()
+
+
+def ready_window(chrome):
+    page, context = window(chrome)
+    page.eval("live = false", context)
+    page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
+    page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
+    return page, context
+
+
+@pytest.mark.parametrize("mutation, key", [
+    ("document.querySelector('input[name=name]').name = 'nombre'", "changed"),  # the answer would travel under another name
+    ("document.querySelector('input[name=name]').closest('label').firstChild.textContent = 'Surname '", "changed"),  # another question
+    ("const c = document.createElement('input'); c.type = 'checkbox'; c.required = true; c.checked = true; "
+     "document.querySelector('input[name=email]').form.append(c)", "unexplained"),  # a required answer that is never sent
+])
+def test_an_answer_that_no_longer_goes_where_the_fill_put_it_is_not_vouched_for(chrome, mutation, key):
+    """Intent: «verificables first»: each answer stays bound to the question, the name and the required answer Hunter decided."""
+    page, context = ready_window(chrome)
+    try:
+        assert page.eval("MiBusquedaForm.verify()", context) == {"unexplained": 0, "changed": 0, "decided": 3}
+        page.eval(mutation)
+        assert page.eval(f"MiBusquedaForm.verify().{key}", context) == 1
+    finally:
+        page.close()
+
+
+def test_a_menu_whose_chosen_option_would_not_be_sent_gives_no_entry(chrome):
+    """Intent: the receipt lists exactly what the form would send: an option inside a disabled group is not sent."""
+    page, context = ready_window(chrome)
+    try:
+        page.eval("const f = document.querySelector('input[name=email]').form; const s = document.createElement('select'); s.name = 'extra'; "
+                  "s.innerHTML = '<optgroup disabled label=g><option value=a selected>A</option></optgroup>'; f.append(s)")
+        names = [e["name"] for e in page.eval("MiBusquedaForm.snapshot().map(e => ({name: e.name}))", context)]
+        assert "extra" not in names and "name" in names
+    finally:
+        page.close()
+
+
+def test_a_file_swapped_for_another_is_neither_read_nor_vouched_for(chrome):
+    """Intent: the only file Hunter reads is the CV it attached; a substitute changes the form and is never digested."""
+    page, context = ready_window(chrome)
+    try:
+        page.eval("const i = document.querySelector('input[type=file]'); const t = new DataTransfer(); "
+                  "t.items.add(new File(['other'], 'CV.pdf', {type: 'application/pdf'})); i.files = t.files")
+        page.eval("MiBusquedaForm.hashFiles()", context, wait=True)
+        assert page.eval("MiBusquedaForm.snapshot().find(e => e.type === 'file').value.endsWith('|?')", context)
+        assert page.eval("MiBusquedaForm.verify().changed", context) == 1
+    finally:
+        page.close()

@@ -37,7 +37,7 @@ class Views:
     def __init__(self, app, prefill_views, decisions, clock=time.time):
         """`decisions()` -> rows of app_decisions (key, choice, reason, against)."""
         self.app, self.prefill, self.decisions, self.clock = app, prefill_views, decisions, clock
-        self.fills = {}  # (role, page load) -> hashes of the case the window's fill of that load was made from
+        self.fills = {}  # never trimmed (a trimmed load would read as a fresh one and lose its mixed-form veto); (role, page load) -> hashes of the case the window's fill of that load was made from
 
     # ---- what the person is shown and what a permit is bound to ----
     def case(self, row):
@@ -73,8 +73,6 @@ class Views:
         now, seen = self.case(row)[0], self.fills.get((row["key"], str(load)), self.NONE)
         # A later pass of the same load (a Workday step) keeps the answers of the first: two cases in one load is a mixed form.
         self.fills[(row["key"], str(load))] = now if seen in (self.NONE, now) else None
-        while len(self.fills) > 50:
-            self.fills.pop(next(iter(self.fills)))
 
     # ---- the screen ----
     def _system(self, row):

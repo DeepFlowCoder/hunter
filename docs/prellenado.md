@@ -118,7 +118,7 @@ solo para esa vacante; nunca se reutilizan entre empresas.
   las etiquetas, nombres, tipos y opciones de los campos. Nunca lo que ya está
   escrito en la página.
 - **De la app a la página**: los valores de arriba y el PDF. Es lo mismo que
-  escribirlos tú. Nada sale hacia la empresa hasta que tú pulsas Enviar, o hasta que le das a Hunter permiso para esa vacante (ver «Permiso para enviar»).
+  escribirlos tú. Nada sale hacia la empresa hasta que tú pulsas Enviar, o hasta que le das a Hunter permiso para esa vacante en su ventana (ver «Permiso para enviar»); la extensión de Chrome nunca pulsa Enviar.
 - Ningún modelo de IA participa. La app no lee el Llavero para esto ni abre
   ninguna página de internet.
 
@@ -327,7 +327,7 @@ Enviar only for a role you gave a permit (see «Permiso para enviar» below), an
   and lists what is missing or to correct, with no mention of Enviar. With a password, a visible captcha or challenge
   (reCAPTCHA, Turnstile, a frame titled «captcha») or more than one sending button it asks for your help and never says
   «lista». If the reading itself fails, the old answer is replaced by «No pude comprobar esta página». While the fill
-  still blocks submit events (1.5 s after its last write) it says Hunter is still filling. The check itself keeps no receipt; the per-role permit below is what measures your own clicks.
+  still blocks submit events (1.5 s after its last write) it says Hunter is still filling. The check itself keeps no receipt; the form window's bridge (not the Chrome extension, which never presses Enviar) measures your own clicks, with or without a permit.
 - **Closing.** Closing the window shows the role's «¿La enviaste?» step in the main window; it changes no stage.
 - **Credentials.** The window's own credential is minted by the server with each entry link and written beside it
   (`entrada-ventana`); `app.sh` adds it to the link as `&v=` only when the Hunter window launched it (`BUSQUEDA_VENTANA`), so a
@@ -429,7 +429,7 @@ inside Hunter: the only way to a send is this permit. `tooling/envio_auto.py` ow
   `tooling/enviar_ventana.js`, the only script that clicks a final button, latched to once. Right before the click it asks
   `/llenar/ventana/clic` for the last word (removing the permit until then cancels the attempt; the form must still show the
   receipt's values; it also re-checks the system's unlock, an earlier send or receipt of the role, and the daily cap on the day
-  of the click) and checks that you did not touch the page. A load filled from an older case than the permit's is left to
+  of the click) and checks that you did not touch the page. Each answer Hunter wrote stays bound to the question it answered, its transmitted name, its option value and (for the CV) the very file it attached; a required answer that would not be sent, a renamed or disabled control, a menu option inside a disabled group, or a custom control that appears after the reading leaves the click to you (the press ends as «sin_clic», shown as cancelada). A load filled from an older case than the permit's is left to
   you. The outcome (confirmada, rechazada, desconocida; cancelada if nothing was pressed) comes from the same page or from a
   later load that is this vacancy's own page saying it arrived, never from another vacancy of the same site, and an attempt is never retried. The
   window refuses a reload or Back that would send the POST again.

@@ -22,12 +22,12 @@
   const wire = () => (bridge() ? bridge().snapshot() : (form.snapshot() || []).map(({ label, name, type, value }) => ({ label, name, type, value })));
 
   // "sin_clic" is Hunter's own check after the last word proving nothing was pressed: the only report that may cancel an armed attempt.
-  async function report(attempt, outcome) {
+  async function report(attempt, outcome, asked = false) {
     let shown = outcome === "sin_clic" ? "cancelada" : outcome;
     try {
       const answer = await native.postMessage({ type: "resultado", attempt, outcome });
       if (answer && answer.outcome === "enviando") shown = "desconocida"; // the server kept the armed press: what happened is not known here
-    } catch { if (outcome !== "cancelada") shown = outcome === "sin_clic" ? "desconocida" : shown; }
+    } catch { if (outcome !== "cancelada" || asked) shown = outcome === "sin_clic" || asked ? "desconocida" : shown; }
     if (bridge()) bridge().result(SAYS[shown]);
   }
 
@@ -40,7 +40,8 @@
     if (touched() || !form.finalButton()) { await report(attempt, "cancelada"); return; }
     let word = null;
     try { word = await native.postMessage({ type: "clic", attempt, sent: shown, forbids: form.forbids() }); } catch { word = null; }
-    if (!word || !word.ok) { await report(attempt, "cancelada"); return; }
+    // Without an answer the server may have armed the press: only a stated refusal proves nothing was authorised.
+    if (!word || !word.ok) { await report(attempt, "cancelada", !word); return; }
     // Nothing between this check and the click awaits: what was approved is what is pressed.
     const button = form.finalButton();
     const now = form.verify(); // the whole check again, so a custom question that appeared since the reading is seen

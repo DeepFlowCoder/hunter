@@ -31,7 +31,8 @@
   const decided = new Map(); // control -> the value it read right after the fill wrote it (only for the window, `track`)
   // What the fill decided for one control, bound to where it goes: the name it is sent under, the option value it chose and
   // (for the CV) the very File it attached.
-  const remember = (el, d) => ({
+  const remember = (el, d, question) => ({
+    question: clean(question || ""),
     wrote: d.action === "file" ? null : String(d.value ?? ""), name: el.name || "",
     option: el instanceof HTMLSelectElement ? [...el.selectedOptions].map((o) => o.value).join(",") : null,
     file: d.action === "file" && el.files ? el.files[0] || null : null });
@@ -353,7 +354,7 @@
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
-        if (done && target && track) decided.set(target, remember(target, d));
+        if (done && target && track) decided.set(target, remember(target, d, labels.get(d.id)));
         results.push({ ...d, done });
         if (candidate && done && owner) attached.set(target, owner);
       }
@@ -711,10 +712,11 @@
   // What the application form would send, in its own order: the form that owns a file field, every control but hidden
   // fields, buttons and passwords (those are never read). A file is its name and size. Read-only: it writes nothing.
   const UNLISTED = new Set(["hidden", "password", "submit", "button", "image", "reset"]);
+  const sendable = (o) => !o.disabled && !o.closest("optgroup[disabled]");
   const valueOf = (el, type) => {
     if (type === "file") return [...(el.files || [])].map((f) => `${f.name}|${f.size}|${digests.get(f) || "?"}`).join(",");
     if (type === "checkbox" || type === "radio") return el.checked ? el.value : "";
-    if (el instanceof HTMLSelectElement) return [...el.selectedOptions].filter((o) => !o.disabled).map((o) => o.value).join(",");
+    if (el instanceof HTMLSelectElement) return [...el.selectedOptions].filter(sendable).map((o) => o.value).join(",");
     return el.value;
   };
   // The bytes behind each file the identified form holds, so what leaves is the CV Hunter attached and no other with the
@@ -726,7 +728,8 @@
     const held = [...ownerList.call(owner)].filter((el) => el instanceof HTMLInputElement && el.type === "file" && (el.files || []).length);
     if (held.length !== 1 || held[0].matches(":disabled") || held[0].files.length !== 1 || held[0].files[0].size > MAX_CV_BYTES) return;
     const file = held[0].files[0];
-    if (digests.has(file)) return;
+    // Only the file Hunter attached itself: a substitute is never read, and its «?» digest then fails the comparison.
+    if (digests.has(file) || ![...decided.values()].some((d) => d.file === file)) return;
     const sum = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
     digests.set(file, [...new Uint8Array(sum)].map((b) => b.toString(16).padStart(2, "0")).join(""));
   }
@@ -744,9 +747,10 @@
       if ((type === "checkbox" || type === "radio") && !el.checked) continue;
       const label = labelOf(el) || el.name;
       if (el instanceof HTMLSelectElement && el.multiple) { // one entry per chosen option, as the browser sends them
-        for (const o of el.selectedOptions) if (!o.disabled && !o.closest("optgroup[disabled]")) out.push({ el, label, name: el.name, type, value: o.value });
+        for (const o of el.selectedOptions) if (sendable(o)) out.push({ el, label, name: el.name, type, value: o.value });
         continue;
       }
+      if (el instanceof HTMLSelectElement && ![...el.selectedOptions].some(sendable)) continue; // nothing the browser would send
       out.push({ el, label, name: el.name, type, value: valueOf(el, type) });
     }
     return out;
@@ -762,10 +766,15 @@
     const now = snapshot() || [];
     const opaque = owner && owner.isConnected ? [...owner.querySelectorAll(OPAQUE)].filter((n) => !n.matches("input, select, textarea")).length
       + [...owner.querySelectorAll("button")].filter((b) => YES_NO.test(clean(b.textContent))).length : 0;
-    const unexplained = now.filter((e) => e.value !== "" && !decided.has(e.el)).length + opaque;
+    // A required answer that carries no name is not sent: it cannot be vouched for, decided or not.
+    const unsent = owner && owner.isConnected ? [...ownerList.call(owner)].filter((el) => (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)
+      && !el.name && !UNLISTED.has((el.type || "").toLowerCase()) && !el.matches(":disabled") && (el.required || el.getAttribute("aria-required") === "true")
+      && (el.type === "checkbox" || el.type === "radio" ? el.checked : valueOf(el, (el.type || "").toLowerCase()) !== "")).length : 0;
+    const unexplained = now.filter((e) => e.value !== "" && !decided.has(e.el)).length + opaque + unsent;
     const changed = [...decided].filter(([el, d]) => {
       // An answer that would not be sent (no name, disabled) is not one Hunter can vouch for either.
       if (!el.isConnected || !owner || el.form !== owner || edited.has(el) || !el.name || el.name !== d.name || el.matches(":disabled")) return true;
+      if (d.question && clean(labelOf(el)) !== d.question) return true; // the question it answers is no longer the one decided
       const type = (el.type || "").toLowerCase();
       const value = valueOf(el, type);
       if (type === "file") return !d.file || (el.files || [])[0] !== d.file || el.files.length !== 1; // still the file Hunter attached
