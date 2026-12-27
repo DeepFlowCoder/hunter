@@ -35,12 +35,15 @@
   const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
   const norm = (text) => clean(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
+  const EDITABLE = "[contenteditable]:not([contenteditable=false]), [role=textbox]";
+
   // A node's text with notices, typed values and controls removed at the source, so it can never carry what the person
   // typed or what the page said about it.
   function quietText(node) {
-    if (node.closest(PAGE_ERRORS)) return ""; // a label that is itself the page's notice carries what the person typed
+    // A label that is itself the page's notice, or inside an editor, carries what the person typed.
+    if (node.closest(`${PAGE_ERRORS}, ${EDITABLE}`)) return "";
     const copy = node.cloneNode(true);
-    copy.querySelectorAll(`${PAGE_ERRORS}, input, select, textarea, option, button, script, style, [contenteditable]:not([contenteditable=false]), [role=textbox]`).forEach((n) => n.remove());
+    copy.querySelectorAll(`${PAGE_ERRORS}, input, select, textarea, option, button, script, style, ${EDITABLE}`).forEach((n) => n.remove());
     return clean(copy.textContent);
   }
 
@@ -750,16 +753,14 @@
     // By the form's own owner list (the form attribute counts, not the place in the tree), and only a question whose label
     // is its own: a label borrowed from the text around it or a placeholder could belong to a neighbour.
     const inForm = (n) => ("form" in n ? n.form === form : form.contains(n));
-    const typed = [...document.querySelectorAll("input, textarea")].filter((n) => !["radio", "checkbox", "hidden", "file", "password"].includes(n.type))
-      .map((n) => clean(n.value).toLowerCase()).filter((text) => text.length >= 3);
-    // Only a question still empty: one the person or the rules already answered has nothing for the agent to do.
-    const answered = (nodes) => nodes.some((n) => (n.matches && n.matches("input[type=radio], input[type=checkbox]") ? n.checked
-      : n instanceof HTMLSelectElement ? n.selectedIndex > 0 && clean(n.value) !== "" : "value" in n && clean(n.value) !== ""));
+    const typed = [...document.querySelectorAll(`input, textarea, ${EDITABLE}`)].filter((n) => !["radio", "checkbox", "hidden", "file", "password"].includes(n.type))
+      .map((n) => clean("value" in n ? n.value : n.textContent).toLowerCase()).filter((text) => text.length >= 3);
+    // Only a question `apply` would write: the same `answered` it skips by, so no question is offered that it then leaves.
     return [...controls].filter(([id, target]) => {
       const nodes = [].concat(target);
       const entry = entries.get(id);
       return entry && entry.kind !== "buttons" && nodes.every((n) => n instanceof Element) && agentSafe(entry, nodes, typed)
-        && !answered(nodes) && nodes.every(inForm);
+        && !answered(target) && nodes.every(inForm);
     }).map(([id]) => id);
   }
 
@@ -775,8 +776,10 @@
   // What makes a live question the one the agent was shown: each node's type and options, its own label and the address the
   // form sends to. A page that rewrote any of them under the same nodes is a different question.
   function shapeOf(nodes) {
-    return JSON.stringify([ownLabelText(nodes), nodes.map((n) => [n.type || "", n.getAttribute("name") || "",
-      n instanceof HTMLSelectElement ? [...n.options].map((o) => clean(o.text)) : optionLabel(n),
+    return JSON.stringify([ownLabelText(nodes), nodes.map((n) => [n.type || "", n.getAttribute("name") || "", n.disabled === true,
+      n.getAttribute("role") || "", n.getAttribute("aria-controls") || n.getAttribute("aria-owns") || "",
+      n instanceof HTMLSelectElement ? [...n.options].map((o) => [clean(o.text), o.value, o.disabled, Boolean(o.closest("optgroup[disabled]"))])
+        : [optionLabel(n), n.value],
       "form" in n && n.form ? [n.form.getAttribute("action") || "", (n.form.getAttribute("method") || "").toLowerCase()] : null])]);
   }
 

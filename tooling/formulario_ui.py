@@ -14,6 +14,7 @@ controls still empty, with its own guards.
 """
 import json
 import re
+import secrets
 import threading
 import time
 import urllib.parse
@@ -27,6 +28,7 @@ MAX_JSON = 300_000           # bytes per window request, as the extension's
 HEADER = "X-Ventana-Clave"
 AGENT_TTL = 1800             # seconds a fill's record waits for its one agent turn, as long as the pass
 MAX_VISITS = 50
+INTENT_TTL = 30             # seconds a press waits for its window to open
 BRIDGE = Path(__file__).resolve().parent / "puente_ventana.js"
 
 
@@ -34,7 +36,8 @@ class Views:
     def routes(self):
         return [
             rutas.Route("ANY", "/llenar/ventana/", lambda h: self.api(h, h.route_path), before_session=True, prefix=True),
-            rutas.Route("GET", "/formulario/visita", self.visita),
+            rutas.Route("POST", "/formulario/visita", self.visita,
+                        mac_only="Llenar en Hunter es solo de la Mac."),
         ]
 
     def __init__(self, app, prefill_views):
@@ -42,18 +45,22 @@ class Views:
         # (role, load) -> {"kept", "until", "used"}: the one agent turn of a load. The entry stays after its turn, so a later
         # fill of the same load (Workday's next step) cannot open a second billable turn.
         self.waiting, self.lock = {}, threading.Lock()
-        self.visits = {}  # role -> the visit of Hunter that last opened its form
+        self.visits = {}  # role -> the visit of Hunter whose press the window really opened its form for
+        self.intents = {}  # one-use token -> (role, visit, expiry): a press waiting to be matched with an opened window
 
-    def visita(self, h):
-        """The visit of Hunter that pressed «Llenar en Hunter» for a role: what the model receives for that form is shown
-        to it alone. Sent by the button just before it opens the window, which has no session of its own."""
-        q = getattr(h, "q", None) or {}
-        key = str(q.get("clave") or "")
-        with self.app.lock:
-            row = self.prefill.find_row(key)
-            if row is not None:
-                self.visits = dict(list(self.visits.items())[-MAX_VISITS:]) | {row["key"]: h.sid}
-        return h._send(204, "", "text/plain")
+    def visita(self, h, form):
+        """A press of «Llenar en Hunter» asks for a token naming its visit; the window sends it back when it opens, so the
+        visit is bound to the window that really opened. A press that only brings an open window forward never uses
+        its token, and a failed registration returns no token, so the press opens nothing."""
+        now = time.monotonic()
+        with self.lock:
+            self.intents = {t: v for t, v in self.intents.items() if v[2] > now}
+            row = self.prefill.find_row(str(form.get("clave") or ""))
+            if row is None or len(self.intents) >= MAX_VISITS:
+                return h._send(404, "{}", "application/json")
+            token = secrets.token_urlsafe(16)
+            self.intents[token] = (row["key"], h.sid, now + INTENT_TTL)
+        return h._send(200, json.dumps({"visita": token}), "application/json")
 
     def _json(self, h, status, **data):
         h._send(status, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8")
@@ -109,6 +116,11 @@ class Views:
             raise ValueError("No sé qué página abre el formulario de esta vacante: ábrelo tú desde su enlace.")
         scripts = [(prefill.EXTENSION_DIR / "form.js").read_text(encoding="utf-8"), BRIDGE.read_text(encoding="utf-8")]
         self.app.passes.grant(row["key"])
+        # The window names the press it opened for; without a valid one nobody reads the form's receipts.
+        with self.lock:
+            intent = self.intents.pop(str(body.get("visita") or ""), None)
+            owner = intent[1] if intent and intent[0] == row["key"] and intent[2] > time.monotonic() else ""
+            self.visits = dict(list(self.visits.items())[-MAX_VISITS:]) | {row["key"]: owner}
         return {"key": row["key"], "company": row.get("company") or "", "title": row.get("title") or "", "url": url,
                 "scripts": scripts}
 

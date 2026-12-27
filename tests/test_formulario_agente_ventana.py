@@ -6,11 +6,10 @@ does leaves the app lock held and nothing it receives holds a value of Mis datos
 made-up person; the model is a scripted stand-in and the key a stub, so nothing reaches the network.
 """
 import json
-import urllib.parse
 
 import pytest
 
-from tooling import agente_formulario as agent, prefill, providers, second_reader as sr
+from tooling import agente_formulario as agent, formulario_ui, prefill, providers, second_reader as sr
 from tests.support_agente_formulario import FIELDS, script
 from tests.support_formulario_ui import credential, win
 from tests.support_app import Browser
@@ -264,17 +263,68 @@ def test_a_turn_with_nothing_left_for_the_agent_keeps_the_one_turn_of_the_load(a
     assert ask(running, role)[0] == 200 and len(sent) == 1
 
 
-def test_each_visit_reads_only_what_its_own_form_sent_to_the_model(agent_on, role, monkeypatch):
-    # Intent: «Ver lo que recibió el modelo» is read by the visit that opened the form, not by another one of the Mac.
+def press(browser, role):
+    """What the fill button sends before it tells the window to open: the visit's token, or None where nothing is given."""
+    status, _, text = browser.post("/formulario/visita", {"csrf": browser.csrf(), "clave": role})
+    return json.loads(text)["visita"] if status == 200 else None
+
+
+def open_window(running, role, token):
+    return win(running.app, "/llenar/ventana/abrir", {"key": role, "visita": token}, cred=credential(running))[0]
+
+
+def reads_receipts(browser):
+    return "Lo que recibió el modelo" in browser.get("/formulario/activar")[2]
+
+
+def test_the_receipt_goes_to_the_visit_whose_press_really_opened_the_window(agent_on, role, monkeypatch):
+    # Intent: «Ver lo que recibió el modelo» is read by the visit that opened the form, not by another one of the Mac,
+    # also when two visits press at once and the window only honours one of them.
     running = agent_on
-    monkeypatch.setattr(providers, "call_tools", script([("leer_formulario", {})], [("terminar", {})]))
+    monkeypatch.setattr(providers, "call_tools", script([("leer_formulario", {})], [("terminar", {})], [("leer_formulario", {})], [("terminar", {})]))
     second = Browser(running.app.port)
     assert second.get(f"/entrar?t={running.app.mint_entry()}")[0] == 303
-    assert running.browser.get(f"/formulario/visita?clave={urllib.parse.quote(role)}")[0] == 204
-    running.app.passes.grant(role)
+    first_token, second_token = press(running.browser, role), press(second, role)
+    assert first_token and second_token and first_token != second_token
+    assert open_window(running, role, first_token) == 200  # the window opened for the first press; the second only focused it
     assert filled(running, role)[1]["agente"] is True and ask(running, role)[0] == 200
-    assert "Lo que recibió el modelo" in running.browser.get("/formulario/activar")[2]
-    assert "Lo que recibió el modelo" not in second.get("/formulario/activar")[2]
+    assert reads_receipts(running.browser) and not reads_receipts(second)
+    assert open_window(running, role, second_token) == 200  # a later window opened for the second visit's token
+    assert filled(running, role, load="load-2")[1]["agente"] is True and ask(running, role, load="load-2")[0] == 200
+    assert reads_receipts(second)
+    assert reads_receipts(running.browser)  # its own earlier run stays its own
+
+
+def test_a_window_opened_without_a_valid_press_leaves_the_receipt_to_nobody(agent_on, role, monkeypatch):
+    # Intent: a failed registration or a forged token never gives a visit the earlier visit's receipts.
+    running = agent_on
+    monkeypatch.setattr(providers, "call_tools", script([("leer_formulario", {})], [("terminar", {})]))
+    token = press(running.browser, role)
+    assert open_window(running, role, token) == 200 and open_window(running, role, token) == 200  # the token is used once
+    assert filled(running, role)[1]["agente"] is True and ask(running, role)[0] == 200
+    assert not reads_receipts(running.browser)
+    assert running.browser.post("/formulario/visita", {"csrf": "forged", "clave": role})[0] == 403
+    assert running.browser.post("/formulario/visita", {"csrf": running.browser.csrf(), "clave": "nada"})[0] == 404
+
+
+def test_the_phone_neither_registers_nor_reads_the_receipts(agent_on, role, monkeypatch):
+    running = agent_on
+    monkeypatch.setattr(providers, "call_tools", script([("leer_formulario", {})], [("terminar", {})]))
+    token = press(running.browser, role)
+    assert open_window(running, role, token) == 200
+    assert filled(running, role)[1]["agente"] is True and ask(running, role)[0] == 200
     for session in running.app.sessions.values():
         session["via"] = "phone"
-    assert "Lo que recibió el modelo" not in running.browser.get("/formulario/activar")[2]
+    assert not reads_receipts(running.browser)
+    assert running.browser.post("/formulario/visita", {"csrf": running.browser.csrf(), "clave": role})[0] == 403
+
+
+def test_a_press_the_window_never_answered_in_time_gives_no_one_the_receipt(agent_on, role, monkeypatch):
+    # Intent: a press that was only focus (never matched with a window) cannot be matched to a later window.
+    running = agent_on
+    monkeypatch.setattr(providers, "call_tools", script([("leer_formulario", {})], [("terminar", {})]))
+    monkeypatch.setattr(formulario_ui, "INTENT_TTL", -1)
+    token = press(running.browser, role)
+    assert open_window(running, role, token) == 200
+    assert filled(running, role)[1]["agente"] is True and ask(running, role)[0] == 200
+    assert not reads_receipts(running.browser)

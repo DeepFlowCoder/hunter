@@ -22,9 +22,15 @@ SCRIPT = """
       document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('[data-secundario-en-ventana]').forEach(o => o.classList.replace('p', 't'))); }
     button.addEventListener('click', () => {
       const clave = button.dataset.llenarClave;
-      // The window has no session of its own: this visit tells Hunter it is the one opening the form.
-      fetch('/formulario/visita?clave=' + encodeURIComponent(clave), {credentials: 'same-origin'}).catch(() => null)
-        .finally(() => puente.postMessage({clave}));
+      // The window has no session of its own: Hunter gives this visit a token the window returns when it opens the form,
+      // and a failed registration opens nothing.
+      const csrf = document.querySelector('input[name=csrf]');
+      if (!csrf) return;
+      fetch('/formulario/visita', {method: 'POST', credentials: 'same-origin',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: new URLSearchParams({csrf: csrf.value, clave})})
+        .then(r => r.ok ? r.json() : null).then(j => { if (j && j.visita) puente.postMessage({clave, visita: j.visita}); })
+        .catch(() => null);
     });
   });
 })();

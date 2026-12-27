@@ -328,10 +328,10 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         guard mostrando == nil, m.frameInfo.isMainFrame, m.webView === web, let base = inicio,
               let pagina = m.frameInfo.request.url, Destino.para(pagina, inicio: base) == .dentro,
               let cuerpo = m.body as? [String: Any], let clave = cuerpo["clave"] as? String else { return }
-        abrirFormulario(clave: clave)
+        abrirFormulario(clave: clave, visita: cuerpo["visita"] as? String ?? "")
     }
 
-    func abrirFormulario(clave: String) {
+    func abrirFormulario(clave: String, visita: String = "") {
         // One window per role: a second press brings the open one forward and fills nothing again. A press while the first
         // one is still being asked of Hunter's server counts as open too.
         if let abierta = formularios.first(where: { $0.clave == clave }) { abierta.traerAlFrente(traerAlFrente); return }
@@ -341,7 +341,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
             return
         }
         formulariosPedidos.insert(clave)
-        servidor.pedir("/llenar/ventana/abrir", ["key": clave]) { [self] estado, json in
+        servidor.pedir("/llenar/ventana/abrir", ["key": clave, "visita": visita]) { [self] estado, json in
             formulariosPedidos.remove(clave)
             guard estado == 200, let texto = json["url"] as? String, let url = URL(string: texto),
                   let scripts = json["scripts"] as? [String] else {

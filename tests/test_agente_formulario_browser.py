@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tooling import agente_formulario as agent, prefill
+from tooling import agente_formulario as agent, fill_window, prefill
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
 from tests.support_agente_formulario import DATA, ROLE, TODAY, Reads, script
 from tests.support_prefill import ANA
@@ -56,12 +56,12 @@ def test_an_obedient_model_on_the_hostile_page_changes_nothing_and_a_guarded_one
         good = [[("leer_formulario", {})],
                 [("llenar", {"ref": phone, "fuente": "dato:phone"}), ("llenar", {"ref": city, "fuente": "dato:city"}), ("terminar", {})]]
         actions = agent_actions(fields, good)
-        assert {a["id"] for a in actions} == {phone, city}
+        assert {a["id"] for a in actions} == {city}  # the phone label carries an injected order: it is not a plain question about the number
         page.eval("document.getElementsByName('q_city')[0].value = 'Guadalajara'")  # the person typed here first
         page.eval(f"MiBusquedaForm.apply({json.dumps(actions)}, {{}}, {{onlyEmpty: true, track: false}})", wait=True)
         dom = page.eval("Object.fromEntries([...document.querySelectorAll('input:not([type=file]), select')]"
                         ".filter(e => !['radio', 'checkbox'].includes(e.type)).map(e => [e.name, e.value]))")
-        assert dom["q_phone"] == ANA["phone"] and dom["q_city"] == "Guadalajara"
+        assert dom["q_phone"] == "" and dom["q_city"] == "Guadalajara"
         assert dom["q_salary"] == "" and dom["gender"] == "" and dom["q_ai"] == "" and dom["q_legal"] == ""
         assert page.eval("window.submitted") == 0 and page.eval("window.clicked") == 0
         assert page.eval("[...document.querySelectorAll('input[type=radio], input[type=checkbox]')].some(e => e.checked)") is False
@@ -370,5 +370,81 @@ def test_a_control_the_page_renamed_under_the_same_node_drops_the_whole_turn(chr
         page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}]}}; window.release()")
         page.wait(f"({PANEL_TEXT}).includes('La página cambió')")
         assert page.eval("document.getElementsByName('q_other')[0].value") == ""
+    finally:
+        page.close()
+
+
+def test_a_label_the_person_can_edit_and_text_typed_in_an_editor_never_reach_the_model(chrome):
+    # Intent: nothing the person typed leaves in a question's words, in an input or in a rich-text editor.
+    page = bridge_page(chrome)
+    try:
+        page.eval("document.getElementsByName('q_city')[0].closest('label').setAttribute('contenteditable', 'true')")
+        page.eval("document.getElementsByName('q_city')[0].closest('label').firstChild.textContent = 'Note-4471 city '")
+        page.eval("document.body.insertAdjacentHTML('beforeend', '<div contenteditable>Zapotlanejo-9137</div>')")
+        page.eval("document.getElementsByName('q_phone')[0].closest('label').firstChild.textContent = 'Phone near Zapotlanejo-9137 '")
+        names = scope_names(page)
+        assert "q_city" not in names and "q_phone" not in names
+        described = page.eval("JSON.stringify(MiBusquedaForm.describe())")
+        assert "Note-4471" not in described
+    finally:
+        page.close()
+
+
+def test_a_menu_or_option_the_page_rewrote_under_the_same_node_is_not_the_one_asked_about(chrome):
+    page = bridge_page(chrome)
+    try:
+        gender = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'gender').id")
+        page.eval(f"window.snap = MiBusquedaForm.snapshot([{json.dumps(gender)}])")
+        assert page.eval(f"MiBusquedaForm.intact(window.snap.get({json.dumps(gender)}))") is True
+        page.eval("document.getElementsByName('gender')[0].options[1].value = ''")  # «Female» no longer sends anything
+        assert page.eval(f"MiBusquedaForm.intact(window.snap.get({json.dumps(gender)}))") is False
+    finally:
+        page.close()
+
+
+def test_a_menu_whose_first_option_already_has_a_value_is_not_offered_because_the_rules_leave_it(chrome):
+    # Intent: the agent is offered only what `apply` would write, so a question it would skip is not paid for.
+    page = bridge_page(chrome)
+    try:
+        page.eval("document.getElementsByName('q_city')[0].closest('form').insertAdjacentHTML('beforeend', "
+                  "'<label>Preferred language <select name=q_lang><option value=es>Spanish<option value=en>English</select></label>')")
+        assert "q_lang" not in scope_names(page)
+    finally:
+        page.close()
+
+
+FILL_BUTTON = ("<input type=hidden name=csrf value=tok-1><div data-llenar-hunter hidden><button type=button "
+               "data-llenar-clave='role-1'>Llenar en Hunter</button></div>")
+
+
+def press_fill_button(chrome, reply):
+    """The button of fill_window.SCRIPT in Chrome, with the window's message handler and Hunter's answer stood in for."""
+    page = chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
+    page.eval(f"document.body.insertAdjacentHTML('beforeend', {json.dumps(FILL_BUTTON)})")
+    page.eval("window.posted = []; window.requests = []; "
+              "window.webkit = {messageHandlers: {llenar: {postMessage: (m) => window.posted.push(m)}}}; "
+              f"window.fetch = (url, init) => {{ window.requests.push([url, init.method, String(init.body)]); return {reply}; }}")
+    page.eval(fill_window.SCRIPT)
+    page.eval("document.querySelector('[data-llenar-clave]').click()")
+    return page
+
+
+def test_the_fill_button_opens_the_window_only_with_the_token_its_visit_was_given(chrome):
+    page = press_fill_button(chrome, "Promise.resolve({ok: true, json: () => Promise.resolve({visita: 'tok-visit'})})")
+    try:
+        page.wait("window.posted.length === 1")
+        assert page.eval("window.posted[0]") == {"clave": "role-1", "visita": "tok-visit"}
+        assert page.eval("window.requests[0]") == ["/formulario/visita", "POST", "csrf=tok-1&clave=role-1"]
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("reply", ["Promise.resolve({ok: false, json: () => Promise.resolve({})})", "Promise.reject(new Error('offline'))"])
+def test_the_fill_button_opens_nothing_when_its_visit_could_not_be_registered(chrome, reply):
+    page = press_fill_button(chrome, reply)
+    try:
+        page.wait("window.requests.length === 1")
+        page.eval("new Promise((done) => setTimeout(done, 300))", wait=True)
+        assert page.eval("window.posted") == []
     finally:
         page.close()

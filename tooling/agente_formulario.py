@@ -362,6 +362,21 @@ def option_fits(answer, option):
     return bool(one) and (one == two or (one in YES | NO and two in YES | NO and _polarity(answer) == _polarity(option)))
 
 
+IDENTITY_TOPICS = {"preferido", "nombre_completo", "nombre_pila", "apellido", "correo", "telefono", "linkedin", "github",
+                   "portafolio", "ciudad"}
+OWN_WORDS = frozenset("own personal primary main best contact mobile cell number address principal current present home "
+                      "name legal mi tu numero direccion actual include including country code area".split())
+
+
+def is_the_persons_own(label, topic_name):
+    """A Mis datos value answers only a question that names the person's own datum: what is left of the label after its
+    topic's words, the function words and these own-words must be empty, so «School phone number» or «City of birth»
+    (another holder or another meaning) are never filled with the person's phone or city, whatever else the label lacks."""
+    pattern = dict(TOPICS)[topic_name]
+    rest = re.sub(r"\b(?:" + pattern + r")\b", " ", prefill._clean(label))
+    return all(word in FUNCTION_WORDS or word in OWN_WORDS for word in rest.split())
+
+
 def _places(text):
     folded = geography.fold(text)
     return {code for code in geography.COUNTRIES if geography.has(folded, geography.country_words(code))}
@@ -373,6 +388,15 @@ def _negated(text):
 
 def _future(text):
     return bool(re.search(r"\b(?:will|would|future|in the future|later|eventually|futuro|futura|requerir\w*|necesitar\w*)\b", prefill._clean(text)))
+
+
+def _period(text):
+    """Whether the question is about the past («did you ever…») or hangs on a condition («if hired», «cuando»): another
+    period or condition is another claim, so the saved answer to one never answers the other."""
+    words = prefill._clean(text)
+    past = bool(re.search(r"\b(?:did|ever|previously|formerly|before|past|used to|were|was|alguna vez|antes|previamente|anteriormente|hayas|has tenido)\b", words))
+    cond = bool(re.search(r"\b(?:if|when|unless|once|after|until|upon|provided|si|cuando|salvo|tras|hasta)\b", words))
+    return past, cond
 
 
 FUNCTION_WORDS = frozenset("a an the do does did you your are is be have has had will would can could now currently at in to of for or and "
@@ -396,7 +420,7 @@ def same_declaration(question, label):
     nothing about Spain, a permit held now none about one needed later, and «do you need sponsorship» is not «do you
     have sponsorship». Without that proof the person answers it."""
     return (_places(question) == _places(label) and _negated(question) == _negated(label) and _future(question) == _future(label)
-            and _content(question) == _content(label))
+            and _period(question) == _period(label) and _content(question) == _content(label))
 
 
 class Tools:
@@ -443,6 +467,9 @@ class Tools:
             raise Refusal("Esa fuente no está en la lista de fuentes.")
         if source.topic != control.topic:
             raise Refusal("El tema de esa fuente no es el de esta pregunta; usa una fuente del mismo tema o pide ayuda.")
+        if (source.id.startswith("dato:") and source.topic in IDENTITY_TOPICS
+                and not is_the_persons_own(control.label, source.topic)):
+            raise Refusal("Esa pregunta no es claramente un dato tuyo (otra persona o otro sentido): pide ayuda.")
         return source
 
     def _leer_formulario(self):
@@ -544,11 +571,12 @@ def prompt(count):
     return f"Controles que las reglas dejaron y puedes mirar: {count}."
 
 
-def _size(history, provider, model):
+def _size(history, provider, model, last=False):
     """UTF-8 bytes of the request body this step sends, built by the provider's own function: the instructions, the tool
-    definitions, the whole history (the model's own earlier answers included) and each wire format's wrapping."""
+    definitions, the whole history (the model's own earlier answers included), each wire format's wrapping and, on the
+    last call, the field that forbids tools."""
     payload = providers.tool_payload(history, TOOLS, provider=provider, model=model, system=SYSTEM,
-                                     max_tokens=agente_key.MAX_OUTPUT)
+                                     max_tokens=agente_key.MAX_OUTPUT, last=last)
     return len(json.dumps(payload).encode("utf-8"))
 
 
@@ -605,13 +633,13 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
         for step in range(agente_key.MAX_CALLS):
             left = deadline - time.monotonic()
             if left <= 0:
-                raise Unavailable("Se acabó el tiempo del agente; lo ya llenado queda para tu revisión.")
+                raise Unavailable("Se acabó el tiempo del agente: no aplicó ninguna de sus propuestas; lo que llenaron las reglas sigue en la página.")
             if alive is not None and not alive():
                 raise Unavailable("El pase de esta página terminó o tomaste el control: el agente se detuvo.")
             if _pair(check, "El agente se apagó o cambió de modelo mientras trabajaba: se detuvo.") != (sel["provider"], sel["model"]):
                 raise Unavailable("El agente se apagó o cambió de modelo mientras trabajaba: se detuvo.")
             usage, started = {}, time.monotonic()
-            size = _size(history, sel["provider"], sel["model"])
+            size = _size(history, sel["provider"], sel["model"], last=step == agente_key.MAX_CALLS - 1)
             if spent + size > capacity:
                 raise Unavailable("El contenido completo de la siguiente consulta supera lo reservado; el agente se detuvo.")
             spent += size

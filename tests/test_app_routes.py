@@ -226,6 +226,8 @@ POST_EXPECTED = {
     '/postulacion?k': (303, '/vacante?k=https%3A%2F%2Fjob-boards.greenhouse.io%2Fexampleco%2Fjobs%2F4001001'),
     '/prellenado/congelar': (404, None),
     '/prellenado/congelar?k': (303, '/vacante?k=https%3A%2F%2Fjob-boards.greenhouse.io%2Fexampleco%2Fjobs%2F4001001'),
+    '/formulario/visita': (404, None),
+    '/formulario/visita?k': (404, None),
     '/prellenado/datos': (303, '/prellenado'),
     '/prellenado/datos?k': (303, '/prellenado'),
     '/prellenado/desvincular': (303, '/prellenado'),

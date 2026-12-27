@@ -543,3 +543,59 @@ def test_unknown_tool_attempts_count_toward_the_ceiling_and_close_the_batch(form
     batch = [("navegar", {"url": "https://evil.example"})] * (agent.MAX_TOOL_CALLS + 10)
     result, api = run(batch)
     assert result["tools"] == ["navegar"] * agent.MAX_TOOL_CALLS and len(api.sent) == 1
+
+
+@pytest.mark.parametrize("saved, page", [
+    ("Do you currently need visa sponsorship?", "Did you ever need visa sponsorship?"),
+    ("Do you need visa sponsorship?", "Will you need visa sponsorship if hired?"),
+    ("¿Necesitas patrocinio de visa?", "¿Alguna vez necesitaste patrocinio de visa?"),
+])
+def test_another_period_or_condition_is_another_question(saved, page):
+    # Intent: a saved answer answers only the same claim; a past or conditional one is the person's to answer.
+    assert not agent.same_declaration(saved, page)
+
+
+@pytest.mark.parametrize("label, kind", [("School phone number", "text"), ("City of birth", "text"), ("Previous employer email", "text")])
+def test_a_datum_of_the_person_does_not_answer_a_question_about_someone_or_something_else(form_world, label, kind):
+    topic = agent.topic(label)
+    source = agent.Source("dato:" + {"telefono": "phone", "ciudad": "city", "correo": "email"}[topic], topic, "Dato", value="x")
+    control = agent.Control({"id": "f1", "kind": kind, "label": label, "options": []}, {"reason": "desconocida"}, topic)
+    with pytest.raises(agent.Refusal, match="(?i)dato tuyo"):
+        agent.Tools([control], [source], None, DATA).call("llenar", {"ref": "f1", "fuente": source.id})
+
+
+@pytest.mark.parametrize("label", ["Phone number", "Mobile number (include country code)", "Your personal cell"])
+def test_the_persons_own_phone_still_answers_a_plain_phone_question(form_world, label):
+    source = agent.Source("dato:phone", "telefono", "Teléfono", value="+52 55 0000 0000")
+    control = agent.Control({"id": "f1", "kind": "text", "label": label, "options": []}, {"reason": "desconocida"}, "telefono")
+    tools = agent.Tools([control], [source], None, DATA)
+    tools.call("llenar", {"ref": "f1", "fuente": "dato:phone"})
+    assert tools.actions[0]["value"] == "+52 55 0000 0000"
+
+
+@pytest.mark.parametrize("provider, model", [("anthropic", "claude-haiku-5-5"), ("deepseek", "deepseek-flash")])
+def test_the_last_call_is_measured_with_the_field_that_forbids_tools(provider, model):
+    history = [{"role": "user", "text": agent.prompt(3)}]
+    assert agent._size(history, provider, model, last=True) > agent._size(history, provider, model)
+
+
+def test_the_budget_counts_the_last_call_exactly_so_one_byte_less_stops_it_before_sending(form_world, monkeypatch):
+    # Intent: the check covers the whole body of each call; the final one carries the tool ban.
+    sizes = []
+    real = agent._size
+    monkeypatch.setattr(agent, "_size", lambda *a, **k: sizes.append(real(*a, **k)) or sizes[-1])
+    steps = [[("pedir_ayuda", {"motivo": "otro"})]] * (agent.agente_key.MAX_CALLS - 1) + [[]]
+    run(*steps)
+    total = sum(sizes)
+    assert len(sizes) == agent.agente_key.MAX_CALLS
+    monkeypatch.setattr(agent.agente_key, "capacity", lambda *a: total)
+    run(*steps)  # exactly what the last call needs fits
+    monkeypatch.setattr(agent.agente_key, "capacity", lambda *a: total - 1)
+    with pytest.raises(agent.Unavailable, match="supera lo reservado"):
+        run(*steps)
+
+
+def test_the_timeout_says_the_agent_applied_nothing_and_the_rules_fill_stays(form_world, monkeypatch):
+    monkeypatch.setattr(agent, "LOOP_TIMEOUT", 0)
+    with pytest.raises(agent.Unavailable, match="no aplicó ninguna de sus propuestas.*reglas"):
+        run([("terminar", {})])
