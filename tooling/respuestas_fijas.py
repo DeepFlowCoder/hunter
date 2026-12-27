@@ -191,7 +191,7 @@ def consent_kind(label, *, required=True):
     # The type is named by what is asked for, never by the sender: «from Example Marketing» says nothing about the object.
     kinds = {kind for kind, rx in CONSENT_TYPES if rx.search(sender)}
     # «from us and SMS alerts» asks for a second thing: a conjunction in the tail, or a type the sender part lacks, leaves it.
-    if tail and (re.search(r"\b(?:and|or|y|o)\b", tail.group(1)) or any(rx.search(tail.group(1)) and k not in kinds for k, rx in CONSENT_TYPES)):
+    if tail and (re.search(r"\b(?:and|or|plus|with|also|as|well|y|o|e|con)\b|[&+,/]", tail.group(1)) or any(rx.search(tail.group(1)) and k not in kinds for k, rx in CONSENT_TYPES)):
         return None
     kind = next(iter(kinds)) if len(kinds) == 1 else None
     if kind and not CONSENT_ACT.search(text):
