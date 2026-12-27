@@ -12,12 +12,13 @@ from pathlib import Path
 
 import pytest
 
-from tooling import app_core, applications, documents, envio_auto as ea, prefill
+from tooling import app_core, applications, documents, envio_auto as ea, envio_ui, prefill
 from tests.support_formulario_ui import PDF, credential, win
 from tests.support_prefill import FIXTURES, FORM_URL
 
 RAW = json.loads((FIXTURES / "greenhouse.fields.json").read_text(encoding="utf-8"))
 PDF_NAME = "Program-Regulated.pdf"
+UPLOAD_NAME = "CV_Ana_Ficticia.pdf"  # what the fill names the upload: the person's name, never the PDF's file name
 
 
 @pytest.fixture(autouse=True)
@@ -45,7 +46,7 @@ def reading(**changes):
     """What the window reports once the page is filled: the page's own reading, what is on it and the form's controls."""
     base = {"state": "ready", "reason": "", "touched": False, "forbids": False, "drift": 0, "prefilled": 0, "fields": QUIET,
             "sent": [{"label": "Email", "type": "email", "value": "ana@example.com"},
-                     {"label": "CV", "type": "file", "value": f"{PDF_NAME}|{len(PDF)}"}]}
+                     {"label": "CV", "type": "file", "value": f"{UPLOAD_NAME}|{len(PDF)}"}]}
     return {**base, **changes}
 
 
@@ -136,10 +137,9 @@ def test_the_last_word_before_the_click_arms_the_attempt_once_and_only_for_what_
     permit(running, role)
     door(running, "enviar", key=role, reading=reading())
     attempt = ea.attempt_of(role)
-    assert door(running, "clic", key=role, attempt="not-it", sent=reading()["sent"])[0] == 403
-    assert door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"][:1])[1]["ok"] is False  # the form changed
-    assert door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"])[1] == {"ok": True, "reason": ""}
-    assert door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"])[1]["ok"] is False  # never twice
+    assert door(running, "clic", key=role, attempt="not-it", sent=reading()["sent"], forbids=False)[0] == 403
+    assert door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)[1] == {"ok": True, "reason": ""}
+    assert door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)[1]["ok"] is False  # never twice
 
 
 def test_removing_the_permit_before_the_click_cancels_the_press(running, role):
@@ -150,7 +150,7 @@ def test_removing_the_permit_before_the_click_cancels_the_press(running, role):
     door(running, "enviar", key=role, reading=reading())
     attempt = ea.attempt_of(role)
     assert b.post("/envio/quitar", {"csrf": b.csrf(), "k": role})[0] == 303
-    answer = door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"])
+    answer = door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)
     assert answer[0] == 403 and ea.attempt_of(role) is None  # the press was cancelled: nothing is left to arm
 
 
@@ -168,7 +168,8 @@ def test_a_failed_condition_answers_one_line_writes_no_attempt_and_keeps_the_per
     (dict(drift=1), "cambio"),
     (dict(prefilled=1), "cambio"),
     (dict(sent=[{"label": "CV", "type": "file", "value": f"other.pdf|{len(PDF)}"}]), "archivo"),
-    (dict(sent=[{"label": "CV", "type": "file", "value": f"{PDF_NAME}|{len(PDF) + 1}"}]), "archivo"),
+    (dict(sent=[{"label": "CV", "type": "file", "value": f"{UPLOAD_NAME}|{len(PDF) + 1}"}]), "archivo"),
+    (dict(sent=[{"label": "CV", "type": "file", "value": f"{PDF_NAME}|{len(PDF)}"}]), "archivo"),
 ])
 def test_what_is_on_the_page_now_must_be_what_hunter_filled_and_the_cv_that_was_shown(running, role, change, code):
     earn()
@@ -258,7 +259,7 @@ def test_the_outcome_comes_from_the_page_that_stayed_or_from_a_later_load_of_the
     assert door(running, "resultado", key=role, attempt="not-it", outcome="confirmada")[0] == 422
     assert door(running, "resultado", key=role, confirmed=True)[0] == 403  # the page of the same load is not «the next page»
     assert door(running, "resultado", key=role, load="load-2", confirmed=True)[0] == 403  # the press was never armed: nothing to settle
-    door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"])
+    door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False)
     other_site = door(running, "resultado", key=role, load="load-2", confirmed=True, url="https://evil.example/thanks")
     assert other_site[0] == 403 and ea.attempt_of(role)["outcome"] is None
     assert door(running, "resultado", key=role, load="load-2", confirmed=True,
@@ -289,3 +290,59 @@ def test_the_persons_own_click_counts_only_after_a_later_page_says_it_arrived(ru
     assert door(running, "medida", key=role, changed=-1)[0] == 422
     assert door(running, "medida", key=role, changed=True)[0] == 422
     assert door(running, "medida", key=role, changed=0, url="https://careers.fictional.example/jobs/1")[1]["recorded"] is False
+
+
+def test_the_last_word_refuses_a_page_that_now_forbids_automation_and_records_the_cancellation(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    attempt = ea.attempt_of(role)
+    answer = door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=True)[1]
+    assert answer == {"ok": False, "reason": ea.VERDICTS["prohibido"]}
+    assert ea.attempt_of(role) is None and not ea.attempts()[0]["armed"]  # cancelled, nothing was pressed
+
+
+def test_removing_the_permit_before_the_press_writes_the_cancellation_into_the_roles_receipt(running, role):
+    b = running.browser
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    b.post("/envio/quitar", {"csrf": b.csrf(), "k": role})
+    row = app_core.find_row(role, running.targets)
+    receipt, = json.loads((documents.role_root(row) / ".envio.json").read_text())
+    assert receipt["outcome"] == "cancelada" and not ea.has_receipt(documents.role_root(row))  # nothing was sent: not blocked as sent
+
+
+def test_a_role_the_person_already_sent_and_a_later_page_confirmed_never_gets_a_press(running, role):
+    earn()
+    opened(running, role)
+    ea.record_application(role, "greenhouse", "persona", 0, 2000.0, load="form")
+    assert ea.confirm_application(role, "thanks", 2001.0)
+    assert permit(running, role) == 303 and ea.live(role, time.time()) is None  # no permit is even given
+    assert "ya tuvo un intento de envío" in running.browser.get(f"/envio?k={role}")[2]
+
+
+def test_a_form_that_no_longer_shows_what_the_receipt_says_cancels_the_press_for_good(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    attempt = ea.attempt_of(role)
+    answer = door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"][:1], forbids=False)[1]
+    assert answer == {"ok": False, "reason": ea.VERDICTS["cambio"]} and ea.attempt_of(role) is None
+
+
+def test_a_press_that_never_reported_stops_reading_as_sending_and_a_role_without_a_folder_has_no_receipt(running, role):
+    earn()
+    opened(running, role)
+    permit(running, role)
+    door(running, "enviar", key=role, reading=reading())
+    assert "Hunter está enviándola ahora" in running.browser.get(f"/envio?k={role}")[2]
+    old = ea.attempts()
+    old[0]["at"] -= 3600
+    ea._write("intentos.json", old)  # the window closed an hour ago and nothing reported
+    page = running.browser.get(f"/envio?k={role}")[2]
+    assert "No pude saber si llegó" in page and "enviándola ahora" not in page  # not «sending now» for ever
+    assert envio_ui.Views._earlier({"key": "https://nowhere.example/jobs/1"}) is False

@@ -10,10 +10,13 @@ from tooling import envio_auto
 
 def permit_line(key):
     """The role's permit as the vacancy shows it: what the link to /envio leads to says whether Hunter may send."""
-    if envio_auto.attempt_of(key):
-        return "Hunter ya intentó enviarla: ver cómo quedó"
-    if envio_auto.live(key, time.time()):
-        return "Permiso para enviar activo: ver o quitar"
+    try:
+        if envio_auto.attempt_of(key):
+            return "Hunter ya intentó enviarla: ver cómo quedó"
+        if envio_auto.live(key, time.time()):
+            return "Permiso para enviar: ver si sigue vigente o quitarlo"
+    except Exception:  # an unreadable private record must not break the vacancy: the screen of the permit says why
+        pass
     return "Permiso para que Hunter la envíe"
 
 

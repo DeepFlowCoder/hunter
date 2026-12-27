@@ -354,7 +354,7 @@ class Views:
         rows = self.candidates(h)
         tick = h.q.get('marcar') == 'poco'
         out = ['<h1>Preparar varias en tanda</h1><p class=sub>Elige las vacantes a las que quieres postular de una vez. '
-               'Hunter las prepara y redacta sus borradores; cada borrador lo apruebas tú y cada formulario lo envías tú.</p>'
+               'Hunter las prepara y redacta sus borradores; cada borrador lo apruebas tú y cada formulario lo envías tú, salvo una vacante para la que des el permiso de envío en la ventana de Hunter.</p>'
                '<p><a href="/por-enviar">Volver a Por enviar</a></p>']
         if not rows:
             out.append('<div class=box>No hay vacantes por decidir que pasen tu puntaje mínimo y tengan su descripción.</div>')

@@ -19,8 +19,16 @@ MANIFEST = json.loads((ROOT / "extension" / "manifest.json").read_text(encoding=
 # scripts, what the window evaluates there, and the Python that builds or serves any of that. Hunter's own pages and
 # windows (menu, capture sheet, the app's forms) are not in this list: their clicks never reach an employer.
 IN_THE_COMPANYS_PAGE = sorted({f"extension/{name}" for entry in MANIFEST["content_scripts"] for name in entry["js"]}
-                              | {"tooling/puente_ventana.js", "tooling/enviar_ventana.js", "tooling/ventana/Formulario.swift",
-                                 "tooling/envio_ui.py", "tooling/formulario_ui.py", "tooling/prefill_ui.py", "tooling/fill_window.py"})
+                              | {"tooling/ventana/Formulario.swift", "tooling/envio_ui.py", "tooling/formulario_ui.py",
+                                 "tooling/prefill_ui.py", "tooling/fill_window.py"})
+
+
+def handed_to_a_page():
+    """Every script file that some Python or Swift file of the product names as a literal: what the window or the server
+    can inject into an employer's page, derived so a new script is scanned without being listed."""
+    named = {m for p in (ROOT / "tooling").rglob("*") if p.suffix in {".py", ".swift"}
+             for m in re.findall(r"[\"']([\w-]+\.js)[\"']", p.read_text(encoding="utf-8"))}
+    return sorted(f"{folder}/{name}" for name in named for folder in ("tooling", "extension") if (ROOT / folder / name).is_file())
 
 
 def code(text):
@@ -41,9 +49,10 @@ def test_the_scan_sees_a_click_in_every_kind_of_file_that_reaches_a_page():
 
 
 def test_every_script_that_reaches_a_companys_page_clicks_only_where_expected_and_the_send_function_is_the_one_final_press():
-    missing = [name for name in IN_THE_COMPANYS_PAGE if not (ROOT / name).is_file()]
-    assert missing == []
-    found = {name: clicks_in((ROOT / name).read_text(encoding="utf-8")) for name in IN_THE_COMPANYS_PAGE}
+    scanned = sorted(set(IN_THE_COMPANYS_PAGE) | set(handed_to_a_page()))
+    assert {"tooling/puente_ventana.js", "tooling/enviar_ventana.js", "extension/form.js"} <= set(scanned)
+    assert [name for name in scanned if not (ROOT / name).is_file()] == []
+    found = {name: clicks_in((ROOT / name).read_text(encoding="utf-8")) for name in scanned}
     assert {name: n for name, n in found.items() if n} == {
         "extension/form.js": 1,           # press(): a labelled question's own control, never a final button
         "tooling/enviar_ventana.js": 1,   # the one press of a final button

@@ -59,7 +59,7 @@ def case_hashes(pdf, note, answers):
 def grant(key, case, now):
     """The person's permission for this one role. Refused when an attempt already exists: nothing is retried."""
     with LOCK:
-        if attempt_of(key):
+        if attempt_of(key) or applied(key):
             raise ValueError("Esta vacante ya tuvo un intento de envío: Hunter no lo repite. Revísala tú.")
         permits = _read("permisos.json", {})
         permits[key] = {"granted": now, "expires": now + PERMIT_TTL, "case": case}
@@ -129,7 +129,7 @@ def begin_attempt(key, *, load, system, url, now, sent=()):
         permit = live(key, now)
         if not permit:
             raise ValueError(VERDICTS["sin_permiso"])
-        if attempt_of(key):
+        if attempt_of(key) or applied(key):
             raise ValueError(VERDICTS["intento_previo"])
         if sent_today(now) >= cap():
             raise ValueError(VERDICTS["tope"].format(cap=cap()))
@@ -207,6 +207,11 @@ def confirm_application(key, load, now):
         entry["confirmed"] = True
         _write("registro.json", items)
         return True
+
+
+def applied(key):
+    """The person already sent this role's application themselves (confirmed by a later page): Hunter never sends it again."""
+    return any(x["key"] == key and x.get("confirmed") for x in registro())
 
 
 def _streak(items):
@@ -295,7 +300,7 @@ def may_send(*, key, row, system, own_page, gate_ok, case, reading, left, now, e
         return no("sin_ganar", mine=unlock_progress(system)[0], need=UNLOCK_SYSTEM)
     if not own_page:
         return no("pagina")
-    if attempt_of(key) or earlier:
+    if attempt_of(key) or earlier or applied(key):
         return no("intento_previo")
     if sent_today(now) >= cap():
         return no("tope", cap=cap())

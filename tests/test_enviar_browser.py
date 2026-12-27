@@ -105,7 +105,7 @@ def test_a_page_that_stays_and_flags_a_problem_after_the_press_is_reported_rejec
         page.eval("document.querySelector('form').addEventListener('submit', () => { document.querySelector('input[name=name]').value = ''; });")
         page.eval("HunterEnviar.press('attempt-1')", context, wait=True)
         assert page.eval("window.submitted") == 1
-        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "rechazada"}]
+        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "cancelada"}]
     finally:
         page.close()
 
@@ -129,7 +129,7 @@ def test_a_page_the_person_touched_or_that_changed_while_the_last_word_was_pendi
         page.eval("onClic = () => { document.querySelector('input[name=email]').value = 'other@example.com'; }", context)
         page.eval("HunterEnviar.press('attempt-1')", context, wait=True)
         assert page.eval("window.clicked") == 0 and page.eval("window.submitted") == 0
-        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "rechazada"}]
+        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "cancelada"}]
     finally:
         page.close()
     page, context = filled(chrome)

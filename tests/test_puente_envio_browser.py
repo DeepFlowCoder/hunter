@@ -161,3 +161,17 @@ def test_a_page_shown_after_a_click_reports_only_when_it_says_the_application_ar
         assert "resultado" not in types(page, context)
     finally:
         page.close()
+
+
+@pytest.mark.parametrize("text, forbids", [
+    ("No automated applications.", True),
+    ("Please do not use bots to apply to this role.", True),
+    ("We do not accept automated submissions.", True),
+    ("No se permiten envíos automatizados.", True),
+    ("We love applications from everyone and automation of our own hiring tools.", False),
+])
+def test_a_page_that_says_it_takes_no_automated_applications_is_left_to_the_person(chrome, text, forbids):
+    """Intent: a site's explicit refusal of automated applications keeps the click with the person (the approved plan)."""
+    page, context = window(chrome)
+    page.eval(f"document.body.append({json.dumps(text)})")
+    assert page.eval("MiBusquedaForm.forbids()", context) is forbids

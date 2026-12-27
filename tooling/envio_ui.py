@@ -19,6 +19,7 @@ from tooling import rutas
 
 ENVIAR_JS = Path(__file__).resolve().parent / "enviar_ventana.js"
 READING_STATES = {"ready", "filling", "help", "missing", "check", "step"}
+IN_PROGRESS = 600           # seconds an attempt with no outcome still reads as being sent
 MAX_SENT = 300              # entries of the form's snapshot a send may carry
 
 
@@ -47,7 +48,7 @@ class Views:
         answers = [x for x in data.get("answers") or [] if x.get("scope") in {"all", row["key"]}]
         personal = {key: data.get(key) or "" for key, _, _ in prefill.FIELDS}
         return (envio_auto.case_hashes(pdf.read_bytes() if pdf else b"", note, {"answers": answers, "datos": personal}),
-                {"pdf": pdf.name if pdf else "", "size": pdf.stat().st_size if pdf else 0, "why": why, "note": note or "",
+                {"pdf": pdf.name if pdf else "", "upload": prefill.upload_name(data) if pdf else "", "size": pdf.stat().st_size if pdf else 0, "why": why, "note": note or "",
                  "personal": {label: personal[key] for key, label, _ in prefill.FIELDS if personal[key]}}, answers)
 
     @staticmethod
@@ -71,6 +72,14 @@ class Views:
         except ValueError:
             return ""
 
+    @staticmethod
+    def _earlier(row):
+        """Hunter's own send is written in the role's folder; a role with no folder yet has none."""
+        try:
+            return envio_auto.has_receipt(documents.role_root(row))
+        except ValueError:
+            return False
+
     def state_of(self, row, now=None):
         """One word for the role's permit, read by the screen and by the vacancy's page: activo, cambio (the case moved
         since it was given), enviando (the press is armed or running), enviada/rechazada/desconocida (an attempt happened)
@@ -78,8 +87,12 @@ class Views:
         now = self.clock() if now is None else now
         earlier = envio_auto.attempt_of(row["key"])
         if earlier:
-            return envio_auto.outcome_of(earlier) if earlier["outcome"] else "enviando"
-        if envio_auto.has_receipt(documents.role_root(row)):
+            if earlier["outcome"]:
+                return envio_auto.outcome_of(earlier)
+            return "enviando" if now - earlier["at"] <= IN_PROGRESS else "desconocida"  # a press that never reported is not «now»
+        if envio_auto.applied(row["key"]):
+            return "confirmada"
+        if self._earlier(row):
             return "desconocida"
         permit = envio_auto.live(row["key"], now)
         if not permit:
@@ -127,6 +140,10 @@ class Views:
                     "rechazada": "La página la rechazó o marcó algo por corregir.",
                     "desconocida": "No pude saber si llegó."}[state]
             out.append(f"<p class=warn>Esta vacante ya tuvo un intento de envío. {_e(said)} Hunter no lo repite: revisa su página tú.</p>")
+            pending = envio_auto.attempt_of(row["key"])
+            if state == "enviando" and pending and not pending.get("armed"):
+                out.append(f"<form method=post action=/envio/quitar>{hidden(h, k=row['key'])}"
+                           "<button class=t>Cancelar el envío antes del clic</button></form>")
         elif permit:
             until = time.strftime("%H:%M", time.localtime(permit["expires"]))
             out.append(("<p class=warn>El permiso ya no vale: cambió algo de lo que viste. Dalo de nuevo.</p>" if state == "cambio"
@@ -164,7 +181,7 @@ class Views:
                 raise ValueError("No hay PDF de tu CV para esta vacante: no hay nada que enviar.")
             if self._system(row) not in envio_auto.SYSTEMS:
                 raise ValueError("No conozco el sistema de esta página: Hunter no la envía, el clic es tuyo.")
-            if envio_auto.has_receipt(documents.role_root(row)):
+            if self._earlier(row):
                 raise ValueError("Esta vacante ya tuvo un envío de Hunter: no lo repite.")
             envio_auto.grant(row["key"], hashes, self.clock())
         except (ValueError, OSError) as exc:
@@ -173,7 +190,11 @@ class Views:
 
     def remove(self, h, form):
         key = form.get("k", "")
-        self._back(h, key, "ok", "Permiso quitado." if envio_auto.revoke(key) else "Esta vacante no tenía permiso.")
+        removed = envio_auto.revoke(key)
+        row = self.prefill.find_row(key)
+        if row is not None:
+            self._receipt(row)  # a cancelled attempt is written to the receipt too, so a restored role is not blocked as sent
+        self._back(h, key, "ok", "Permiso quitado." if removed else "Esta vacante no tenía permiso.")
 
     def set_cap(self, h, form):
         try:
@@ -207,8 +228,9 @@ class Views:
         return out
 
     def _file_ok(self, sent, files):
-        """The attached file is the CV that was shown: same name and size as the PDF of the case."""
-        wanted = f"{files['pdf']}|{files['size']}"
+        """The attached file is the CV that was shown: the name the fill gives the upload and the size of the PDF of the case.
+        Hunter places those bytes itself from the shown PDF; the page only reports name and size back."""
+        wanted = f"{files['upload']}|{files['size']}"
         return any(x["type"] == "file" and x["value"] == wanted for x in sent)
 
     def enviar(self, body):
@@ -234,7 +256,7 @@ class Views:
         code, line = envio_auto.may_send(
             key=key, row=row, system=system, own_page=bool(system in envio_auto.SYSTEMS and prefill.vacancy(row, url)),
             gate_ok=self.gate_ok(row), case=hashes, left=left, now=now,
-            earlier=envio_auto.has_receipt(documents.role_root(row)),
+            earlier=self._earlier(row),
             reading={"state": reading["state"], "reason": str(reading.get("reason") or "")[:20], "touched": reading["touched"],
                      "forbids": reading["forbids"], "drift": reading["drift"], "prefilled": reading["prefilled"]})
         if code == "ok" and not self._file_ok(sent, files):
@@ -260,7 +282,18 @@ class Views:
         entry = envio_auto.attempt_of(row["key"])
         if entry is None or str(body.get("attempt")) != entry["id"]:
             raise PermissionError("Nada que enviar.")
-        reason = envio_auto.arm(entry["id"], str(body.get("load") or ""), self._sent(body.get("sent")))
+        reason = ""
+        if row.get("status") not in prefill.PREPARING:
+            reason = envio_auto.VERDICTS["estado"]
+        elif self.case(row)[0] != entry["case"]:
+            reason = envio_auto.VERDICTS["caso_cambio"]
+        elif body.get("forbids") is not False:
+            reason = envio_auto.VERDICTS["prohibido"]
+        if not reason:
+            reason = envio_auto.arm(entry["id"], str(body.get("load") or ""), self._sent(body.get("sent")))
+        if reason:
+            envio_auto.finish(entry["id"], "cancelada", self.clock())
+            self._receipt(row)
         return {"ok": not reason, "reason": reason}
 
     def _receipt(self, row):

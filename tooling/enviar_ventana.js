@@ -3,7 +3,7 @@
 // envio_auto.may_send, with the attempt and its receipt already written; the window runs it in its own content world,
 // after form.js, and appends one call with that attempt. It presses at most once per page, whatever calls it again, and it
 // never types, navigates or resolves anything. Right before the click it asks Hunter for the last word (`clic`), which
-// refuses an attempt the person cancelled or a form that no longer shows what the receipt says; and it checks, in the
+// refuses an attempt the person cancelled, a case that changed, a page that now forbids automation or a form that no longer shows what the receipt says; and it checks, in the
 // same breath as the click, that the person did not touch the page and the form still reads as it did.
 (() => {
   "use strict";
@@ -33,11 +33,11 @@
     const shown = wire();
     if (touched() || !form.finalButton()) { await report(attempt, "cancelada"); return; }
     let word = null;
-    try { word = await native.postMessage({ type: "clic", attempt, sent: shown }); } catch { word = null; }
+    try { word = await native.postMessage({ type: "clic", attempt, sent: shown, forbids: form.forbids() }); } catch { word = null; }
     if (!word || !word.ok) { await report(attempt, "cancelada"); return; }
     // Nothing between this check and the click awaits: what was approved is what is pressed.
     const button = form.finalButton();
-    if (touched() || !button || JSON.stringify(wire()) !== JSON.stringify(shown)) { await report(attempt, "rechazada"); return; }
+    if (touched() || !button || JSON.stringify(wire()) !== JSON.stringify(shown) || form.forbids()) { await report(attempt, "cancelada"); return; }
     const already = form.received();
     button.click();
     // Most systems leave the page here, and the next load reports what it shows. A page that stays says so itself.

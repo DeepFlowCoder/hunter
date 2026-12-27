@@ -718,7 +718,7 @@
   }
 
   // The page itself says it does not take automated applications: Hunter fills it and leaves the click to the person.
-  const FORBIDS = /(\b(do not|don['’]t|must not|may not)\s+(use\s+)?(an?\s+)?(automated|bots?|scripts?)\b[^.]{0,80}(appl|submi))|((automated|bot|script)\w*[^.]{0,60}(submissions?|applications?)[^.]{0,60}(prohibited|forbidden|not (allowed|permitted)))|((no se permiten?|prohibid[oa]s?)[^.]{0,40}(envíos?|solicitudes|postulaciones)[^.]{0,30}automatizad)/i;
+  const FORBIDS = /\b(no|not|without|prohibit\w*|forbid\w*)\b[^.]{0,40}\b(automated|bots?|scripted?|scripts?)\b[^.]{0,40}(appl|submi)|\b(do not|don['’]t|must not|may not)\s+(use\s+)?(an?\s+)?(automated|bots?|scripts?)\b[^.]{0,80}(appl|submi)|(automated|bot|script)\w*[^.]{0,60}(submissions?|applications?)[^.]{0,60}(prohibited|forbidden|not (allowed|permitted))|(no se permiten?|prohibid[oa]s?)[^.]{0,40}(envíos?|solicitudes|postulaciones)[^.]{0,30}automatizad|no (se admiten|aceptamos)[^.]{0,40}(postulaciones|solicitudes|envíos)[^.]{0,30}automatizad/i;
   const forbids = () => FORBIDS.test(document.body ? document.body.innerText : "");
 
   // The one rule for «the page says the application arrived», shared by every script that asks.

@@ -253,7 +253,7 @@ def test_the_pass_is_spent_by_one_page_load_and_a_reload_fills_nothing(harness, 
 def test_the_page_cannot_reach_the_bridge_or_the_fill_scripts(harness, running, role, employer, tmp_path, monkeypatch):
     got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-mundos")
     assert got["mundoDeLaPagina"] == "undefined|undefined|undefined|undefined"  # no handler in the page's world: not even WebKit's `webkit` object
-    assert got["mundoPropio"] == "object|boolean|object"  # the named world has all three
+    assert got["mundoPropio"] == "object|object|object"  # the named world has all three: the fill script, the bridge (an interface) and the native handler
     assert got["intentoDeLaPagina"] == "sin-puente"
     assert len(calls) == 1  # the page's own attempt asked the server for nothing: only the bridge's one fill happened
 

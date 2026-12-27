@@ -33,7 +33,7 @@ def test_outreach_preview_confirmation_and_referral_response(running):
     assert b.get(preview, cookie=False)[0] == 403
     page = b.get(preview)[2]
     assert "Copiar y abrir LinkedIn" in page and "¿lo enviaste?" in page
-    assert "La app nunca envía por ti" in page
+    assert "Hunter solo envía una vacante con tu permiso" in page
     assert _db(running, "SELECT * FROM outreach") == []
     form = dict(k=key, tipo="referral", actual="", desde="", accion="sent")
     assert b.post("/mensaje/confirmar", form)[0] == 403
