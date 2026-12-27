@@ -35,7 +35,7 @@ globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
                {id: id('email'), action: 'fill', value: 'ana@example.com'},
                ...(m.fields.some(x => x.name === 'langs') ? [{id: id('langs'), action: 'fill', value: 'x,y'}] : [])]};
   }
-  if (m.type === 'enviar' && !m.reading) return live === 'uncertain' ? {ok: false, uncertain: true, reason: 'Ya pulsaste Enviar y no sé si llegó. No lo repitas: revisa la página de la empresa.'} : live === 'lost' ? null : live ? {need: 'reading'} : {quiet: true};
+  if (m.type === 'enviar' && !m.reading) return live === 'uncertain' ? {ok: false, uncertain: true, reason: 'Ya pulsaste Enviar y no sé si llegó. No lo repitas: revisa la página de la empresa.'} : live === 'lost' ? null : live === 'error' ? {ok: false, error: 'Hunter no respondió.'} : live ? {need: 'reading'} : {quiet: true};
   return sendAnswer;
 }}}};""" % json.dumps(DESTINATIONS)
 
@@ -324,7 +324,22 @@ def test_a_control_that_was_renamed_is_moved_structure_and_leaves_no_receipt(chr
         send_by_hand(page)
         reading = wait_for(page, context, "medida")
         quiet(page, context)
-        assert reading["changed"] >= 1 and not receipts(page, context)
+        assert reading["changed"] == 0 and reading["complete"] is False and not receipts(page, context)
+    finally:
+        page.close()
+
+
+def test_a_transport_failure_after_the_persons_click_never_offers_the_click_again(chrome):
+    """Intent: once the person's click was seen, an error answer from the window program says «No lo repitas», never «Queda lista para tu clic»."""
+    page, context = window(chrome, before=REAL_SUBMIT)
+    try:
+        ready(page, context)
+        send_by_hand(page)
+        wait_for(page, context, "medida")
+        wait_for(page, context, "enviar")  # the first pass is over, so the next ask is not swallowed by it
+        page.eval("live = 'error'; HunterPuente.resume()", context)
+        assert panel_has(page, context, "No pude saber si el envío llegó. No lo repitas"), (panel_texts(page), page.eval("posted.map(m=>m.type+(m.reading?'R':''))", context))
+        assert not any("para tu clic" in t for t in panel_texts(page)), panel_texts(page)
     finally:
         page.close()
 

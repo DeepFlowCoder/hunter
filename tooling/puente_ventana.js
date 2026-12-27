@@ -50,7 +50,8 @@
     if (endWatch) endWatch(); // an earlier click's observers never deliver this click's submission
     const click = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     const reading = form.verify();
-    native.postMessage({ type: "medida", changed: reading.changed, complete: reading.unexplained === 0, click }).catch(() => null); // `changed` already counts moved answers; an unexplained answer makes the measure incomplete, never a correction
+    // `changed` also counts moved answers: a question the page changed is no correction of the person, so it makes the measure incomplete instead.
+    native.postMessage({ type: "medida", changed: reading.changed - reading.moved, complete: reading.unexplained === 0 && reading.moved === 0, click }).catch(() => null);
     globalThis.HunterPuente.result("Resultado desconocido: pulsaste Enviar y no puedo asegurar que llegara. No lo repitas: revisa la página de la empresa.");
     const owner = button.form;
     let submitted = null;
@@ -99,7 +100,7 @@
     if (answer && answer.quiet) return;
     if (answer?.uncertain === true && answer.reason) {
       globalThis.HunterPuente.result(answer.reason);  // a click already on record: never invite another
-    } else if (answer?.refused === true && answer.reason) {
+    } else if (answer?.refused === true && answer.reason && !clickedHere) {
       show({ ...lastPanel, notice: `Hunter no envió: ${answer.reason} Queda lista para tu clic.` });
     } else {
       const detail = answer && answer.error ? `${answer.error} ` : "";
@@ -112,7 +113,7 @@
     try {
       const first = await native.postMessage({ type: "enviar" }).catch(() => null);
       if (first?.uncertain === true && first.reason) { stopped(first); return; } // a click already on record: «No lo repitas», on any load
-      if (!first && clickedHere) { stopped(null); return; } // the click was seen and the answer was lost: still «No lo repitas»
+      if (clickedHere && first?.need !== "reading" && !first?.quiet) { stopped(first); return; } // the click was seen and the answer was lost or failed in transport: still «No lo repitas»
       if (first?.quiet || !wasFilled) return;
       if (first?.need !== "reading") {
         // This first ask carries no reading and can never hand out the press: when it fails, nothing was sent and the click is the person's.

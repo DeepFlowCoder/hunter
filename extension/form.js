@@ -736,12 +736,15 @@
   // The bytes behind each file the identified form holds, so what leaves is the CV Hunter attached and no other with the
   // same name and size. Call it before `snapshot`; a File that was replaced afterwards reads «?» there.
   async function hashFiles() {
-    const owner = applicationForm && applicationForm.deref();
-    if (!owner || !owner.isConnected || !vacancy || applicationPage !== location.href) return; // the vacancy was identified and the page is still the one filled
+    const before = applicationForm && applicationForm.deref();
+    if (!before || !before.isConnected || !vacancy || applicationPage !== location.href) return; // the vacancy was identified and the page is still the one filled
     // The same ownership and destination check as the reading: a contact form, another action or a rival file form is never read.
     // The fill holds the page for a moment (`guards`): the reading is only valid once it is over.
     for (let i = 0; i < 100 && guards > 0; i++) await new Promise((done) => setTimeout(done, 50));
     if (guards > 0 || inspect(false, true).state === "help") return;
+    // The form read below is the one just verified: a step that replaced the form during the wait ends the reading.
+    const owner = applicationForm && applicationForm.deref();
+    if (owner !== before || !owner.isConnected) return;
     // Only the one enabled attachment of a form that holds exactly one file, and a CV-sized one: any other document is never read.
     const held = [...ownerList.call(owner)].filter((el) => el instanceof HTMLInputElement && el.type === "file" && (el.files || []).length);
     if (held.length !== 1 || held[0].matches(":disabled") || held[0].files.length !== 1 || held[0].files[0].size > MAX_CV_BYTES) return;
