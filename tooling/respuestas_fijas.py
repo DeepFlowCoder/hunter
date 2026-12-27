@@ -79,10 +79,13 @@ OPTINS = (
                        + r")|(?:notify|text|message) me (?:by|via|through) " + _SMS + r")" + _APPLICATION + r"$")),
     ("marketing", re.compile(r"^" + _LEAD + _RECEIVE + r" " + _MARKETING + r"(?:(?: and | or |, ?| ?& ?)" + _MARKETING + r")*"
                              r"(?: about (?:new |our |future |other )?(?:roles|jobs|opportunities|openings|positions|products|services))?$")),
-    ("talent_pool", re.compile(r"^" + _LEAD + r"(?:keep me (?:in|on) |add me to |join |be added to |stay in |be contacted about |"
-                               r"contact me about |keep my (?:application|profile|resume|cv) (?:on file )?for )" + _TALENT
+    ("talent_pool", re.compile(r"^" + _LEAD + r"(?:keep me (?:in|on|informed about|updated about) |add me to |join |be added to |stay in |be contacted about |"
+                               r"contact me about |receiv(?:e|ing) |be notified (?:of|about) |keep my (?:application|profile|resume|cv) (?:on file )?for )" + _TALENT
                                + r"(?: for " + _TALENT + r")?$")),
 )
+# A required consent is an act of accepting or agreeing, besides the policy it names.
+CONSENT_ACT = _rx(r"agree\w*", r"accept\w*", r"consent\w*", r"acknowledg\w*", r"authori[sz]\w*", r"acepto", r"autorizo",
+                  r"reconozco", r"doy mi consentimiento")
 # The required consent is the statement made only of these words that names a policy.
 POLICY = _rx(r"privacy", r"privacidad", r"gdpr", r"terms", r"terminos", r"data processing", r"tratamiento de (?:mis )?datos",
              r"consent to (?:the )?(?:processing|collection)")
@@ -173,28 +176,20 @@ def _only(text, *vocab):
         text = rx.sub(" ", text)
     return not re.search(r"\w", text)
 
-
-
-
 SELF_SENDERS = {"us", "them", "our company", "the company", "this company", "our team"}
-# A name never holds a pronoun, a function word or a condition: «Us For A Fee» is capitalised words, not a company.
-NOT_A_NAME = _rx(r"us", r"we", r"you", r"your", r"my", r"our", r"them", r"for", r"a", r"an", r"to", r"of", r"in", r"on", r"at", r"by",
-                 r"and", r"or", r"plus", r"with", r"fee", r"free", r"charge", r"cost", r"paid", r"including", r"alongside", r"via")
 
 
-def _statement(label, text):
-    """The statement of a permission without its sender, or None when what follows «from» is anything but who sends it."""
+def _statement(label, text, company=""):
+    """The statement of a permission without its sender, or None when what follows «from» is anything but the company itself
+    or the vacancy's company: a partner, an affiliate or any other name would hand the person's data to someone else."""
     tail = re.search(r"\bfrom ((?:\w+ ){0,3}\w+)$", text)
     if not tail:
         return text
-    named = re.search(r"\bfrom\s+((?:[A-Z][\w&.'-]*\s+){0,3}[A-Z][\w&.'-]*)[\s*✱.!?:]*$", str(label))
     who = tail.group(1)
-    if who in SELF_SENDERS or (named and _N(named.group(1)) == who and not NOT_A_NAME.search(who)):
+    if who in SELF_SENDERS or (_N(company) and _N(company) == who):
         return text[:tail.start()].strip()
     return None
-
-
-def consent_kind(label, *, required=True):
+def consent_kind(label, *, required=True, company=""):
     """Which saved type a consent's text belongs to, or None: the person decides a legal text, a negated sentence, any
     statement that is not wholly one saved permission, and a required-consent box the page does not mark required."""
     text = _N(label)
@@ -204,13 +199,13 @@ def consent_kind(label, *, required=True):
         return "certify_truth"
     if CERTIFY.search(text):
         return None
-    statement = _statement(label, text)
+    statement = _statement(label, text, company)
     if statement is None:
         return None
     for kind, rx in OPTINS:
         if rx.match(statement):
             return kind
-    return "consent_required" if required and POLICY.search(text) and _only(text, CONSENT_WORDS) else None
+    return "consent_required" if required and CONSENT_ACT.search(text) and POLICY.search(text) and _only(text, CONSENT_WORDS) else None
 
 
 def demographic_kind(field):
@@ -238,9 +233,9 @@ def _vetoed(label):
     return bool(LEGAL.search(_N(label)) or (prefill.AI_TERMS.search(text) and prefill.AI_USE.search(text)))
 
 
-def _consent(field, standing, reason):
+def _consent(field, standing, reason, company=""):
     marked = bool(field.get("required")) or str(field["label"]).rstrip().endswith(("*", "\u2731"))
-    kind = consent_kind(field["label"], required=marked)
+    kind = consent_kind(field["label"], required=marked, company=company)
     if reason == "desconocida" and kind != "certify_truth":
         return None  # only the certification is recognised outside the plan's own consent words
     answer = consent_setting(standing, kind) if kind else None
@@ -286,7 +281,7 @@ def _eligibility(field, answers):
     return None
 
 
-def apply(fields, decisions, standing, role_key, answers=()):
+def apply(fields, decisions, standing, role_key, answers=(), company=""):
     """The plan with the left fields the saved answers cover turned into «regla» fills; the rest unchanged. The vetoes
     (AI use, legal texts, a label cut short) come before every conversion."""
     standing = clean(standing)
@@ -296,7 +291,7 @@ def apply(fields, decisions, standing, role_key, answers=()):
         found = None
         if reason and not field.get("cut") and not _vetoed(field["label"]):
             if reason in {"consentimiento", "desconocida"}:
-                found = _consent(field, standing, reason)
+                found = _consent(field, standing, reason, company)
             elif reason == "demografica":
                 found = _demographic(field, standing)
             elif reason == "sueldo":

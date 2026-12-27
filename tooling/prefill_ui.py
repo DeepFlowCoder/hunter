@@ -486,7 +486,7 @@ class Views:
                 for label in respuestas_fijas.conflicts(fields, decisions, rules):
                     warnings.append(f"Guardaste dos respuestas distintas para «{label[:80]}»: usé la normal, no tu regla de la ventana. "
                                     "Borra una en Mis datos.")
-                decisions = respuestas_fijas.apply(fields, decisions, data.get("standing"), row["key"], rules)
+                decisions = respuestas_fijas.apply(fields, decisions, data.get("standing"), row["key"], rules, row.get("company") or "")
             except ValueError as exc:  # a damaged block: the form fills without it and the panel says why
                 warnings.append(str(exc))
         upload = note_upload = None

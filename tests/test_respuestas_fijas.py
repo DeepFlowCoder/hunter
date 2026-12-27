@@ -16,15 +16,15 @@ ALL_YES = {"consents": {"consent_required": "yes", "certify_truth": "yes"}}
 def planned(name, standing, role="k", system="greenhouse", data=None):
     form = fields(name)
     plan = prefill.plan(form, data or {**ANA, "answers": []}, role, system)
-    return {d["label"]: d for d in fijas.apply(form, plan, standing, role)}
+    return {d["label"]: d for d in fijas.apply(form, plan, standing, role, company="Example Co")}
 
 
-def one(label, kind="checkbox", options=(), standing=None, system="greenhouse", role="k"):
+def one(label, kind="checkbox", options=(), standing=None, system="greenhouse", role="k", company=""):
     """The decision the post-pass gives one field of its own, as the page would describe it."""
     raw = [{"id": "f0", "kind": kind, "type": kind, "name": "q", "label": label, "options": list(options)}]
     form = prefill.descriptors(raw)
     plan = prefill.plan(form, {**ANA, "answers": []}, role, system)
-    return fijas.apply(form, plan, standing or {}, role)[0]
+    return fijas.apply(form, plan, standing or {}, role, company=company)[0]
 
 
 def test_required_consents_and_the_truth_certification_are_filled_from_the_saved_yes():
@@ -96,7 +96,20 @@ def test_a_consent_is_recognised_only_by_its_whole_statement_and_never_when_it_a
         assert one(label, standing={"consents": {"sms": "yes"}})["action"] == "leave", label
     for label in ("I agree to receive SMS updates about my application", "Receive updates by SMS about my application", "Notify me by SMS about my application", "Receive SMS updates about my application status", "Receive updates through SMS about my application"):
         assert one(label, standing={"consents": {"sms": "yes"}})["action"] == "tick", label
-    assert one("Receive marketing emails from Marketing Jobs", standing={"consents": {"marketing": "yes"}})["action"] == "tick"  # a sender's name is not the object
+    assert one("Receive marketing emails from Marketing Jobs", standing={"consents": {"marketing": "yes"}}, company="Marketing Jobs")["action"] == "tick"  # the vacancy's own company, whatever its name
+    for label in ("Receive marketing emails from Selected Partners", "Receive marketing emails from Third Parties",
+                  "Receive marketing emails from Affiliates", "Sign me up for newsletters from Partners",
+                  "Receive marketing emails from Marketing Jobs"):  # any company but the vacancy's own would receive the person's data
+        assert one(label, standing={"consents": {"marketing": "yes"}}, company="Example Co")["action"] == "leave", label
+    assert one("Receive marketing emails from us", standing={"consents": {"marketing": "yes"}})["action"] == "tick"
+    for label in ("Join our talent community", "Keep my application on file for future opportunities", "Stay in our talent pool",
+                  "Keep me informed about future opportunities", "Receive job alerts"):
+        assert one(label, standing={"consents": {"talent_pool": "yes"}})["action"] == "tick", label
+    for label in ("Sign me up for the newsletter", "Receive newsletters", "Receive promotions"):
+        assert fijas.consent_kind(label) == "marketing", label  # the plan's own consent words decide which labels reach the post-pass
+    assert one("Receive text messages about my application", standing={"consents": {"sms": "yes"}})["action"] == "tick"
+    for label in ("Privacy Policy *", "Terms and Conditions", "I have read the privacy policy*", "He leído la política de privacidad*"):
+        assert one(label, standing=yes)["action"] == "leave", label  # a policy named without the act of accepting it is no statement
     assert one("I certify that the information in this application is true and complete.", standing=yes)["action"] == "tick"
     assert one("Certifico que la información de esta solicitud es verdadera y completa", standing=yes)["action"] == "tick"
 
@@ -166,7 +179,7 @@ def test_a_consent_names_an_act_and_an_object_and_a_subcategory_is_not_the_saved
                   "Opt in to updates about my application"):  # a verb alone names no saved type
         assert one(label, standing={"consents": {"marketing": "no", "talent_pool": "no"}})["action"] == "leave", label
     assert one("Receive updates about my application from Example Marketing", standing={"consents": {"marketing": "no"}})["action"] == "leave"
-    assert one("I agree to receive marketing emails from Example Marketing", standing={"consents": {"marketing": "no"}})["action"] != "leave"
+    assert one("I agree to receive marketing emails from Example Marketing", standing={"consents": {"marketing": "no"}}, company="Example Marketing")["action"] != "leave"
     assert one("Receive marketing emails from us alongside phone calls", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("Receive marketing updates from us by phone", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("Receive SMS and email updates", standing={"consents": {"sms": "no"}})["action"] == "leave"
@@ -177,7 +190,7 @@ def test_a_consent_names_an_act_and_an_object_and_a_subcategory_is_not_the_saved
     assert one("I agree to receive marketing emails and promotional offers", standing={"consents": {"marketing": "no"}})["action"] != "leave"
     assert one("Send me marketing emails and keep my application", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("Receive marketing emails and allow you to keep my application", standing={"consents": {"marketing": "no"}})["action"] == "leave"
-    assert one("I agree to receive marketing emails from Example Marketing", standing={"consents": {"marketing": "no"}})["action"] != "leave"
+    assert one("I agree to receive marketing emails from Example Marketing", standing={"consents": {"marketing": "no"}}, company="Example Marketing")["action"] != "leave"
     assert one("Receive marketing emails from us for a fee", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("Receive marketing emails from us plus automated calls", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("Receive marketing emails from us and SMS alerts", standing={"consents": {"marketing": "no", "sms": "no"}})["action"] == "leave"
