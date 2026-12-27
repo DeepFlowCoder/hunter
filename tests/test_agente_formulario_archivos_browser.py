@@ -369,11 +369,14 @@ def test_a_same_name_file_that_arrives_while_the_window_denies_the_hand_off_is_t
         page.close()
 
 
+@pytest.mark.parametrize("agent", [True, False], ids=["agent-on", "agent-off"])
 @pytest.mark.parametrize("when", ["after-the-picker-opened", "before-the-picker-opened"])
-def test_a_same_name_file_the_page_announces_itself_is_kept_and_attributed_to_nobody(bridge_chrome, tmp_path, when):
+def test_a_same_name_file_the_page_announces_itself_is_kept_and_attributed_to_nobody(bridge_chrome, tmp_path, when, agent):
     # Intent (the panel says «CV subido» only for a file the window delivered, and «Elegiste tú» only for one the person chose):
     # a page that restores a same-name file and fires its own change, before or after Hunter's picker is asked to open, with the
-    # window denying. The turn stops, and the panel does not say the person took the page.
+    # window denying. The turn stops, and the panel does not say the person took the page. The field stays pending, and its row
+    # says a file appeared that the person did not choose (with the agent off it is the only line that says so), never
+    # «No pude llenarlo» beside a field that holds a file.
     page = bridge_chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
     try:
         page.eval(OPEN_PANEL)
@@ -382,15 +385,15 @@ def test_a_same_name_file_the_page_announces_itself_is_kept_and_attributed_to_no
           const send = window.webkit.messageHandlers.hunter.postMessage;
           window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
             ? (window.sent.push(m), new Promise((resolve) => { window.releaseFile = (handed) => resolve({handed}); }))
-            : send(m);
+            : m.type === "fill" ? send(m).then((a) => ({...a, agente: %s})) : send(m);
           HTMLInputElement.prototype.showPicker = function () {};
           window.restore = () => {
             const input = document.querySelector('input[type=file]');
             const transfer = new DataTransfer();
-            transfer.items.add(new File(["%PDF-1.4 restored by the page\\n"], "CV.pdf", {type: "application/pdf"}));
+            transfer.items.add(new File(["%%PDF-1.4 restored by the page\\n"], "CV.pdf", {type: "application/pdf"}));
             input.files = transfer.files;
             input.dispatchEvent(new Event("change", {bubbles: true}));
-          };""")
+          };""" % ("true" if agent else "false"))
         page.eval(FORM_JS)
         page.eval(BRIDGE_JS)
         page.wait("window.sent.some((m) => m.type === 'attach')")
@@ -402,10 +405,14 @@ def test_a_same_name_file_the_page_announces_itself_is_kept_and_attributed_to_no
         if when == "after-the-picker-opened":
             page.eval("window.restore()")
         page.eval("window.releaseFile(false)")
-        page.wait(f"({PANEL_TEXT}).includes('No pude llenarlo')")
+        page.wait(f"({PANEL_TEXT}).includes('Te tocan 1')")
         text = page.eval(PANEL_TEXT)
+        assert "Apareció un archivo que no elegiste: revisa que sea el que quieres enviar." in text
+        assert "No pude llenarlo" not in text
         assert "CV subido" not in text and "Elegiste tú" not in text and "Tomaste el control" not in text
-        page.wait(f"({PANEL_TEXT}).includes('sin que lo eligieras')")  # the turn stopped for a reason that is true
+        assert page.eval(FILE_OUTLINE) == PENDING_OUTLINE  # still the person's to review
+        if agent:
+            page.wait(f"({PANEL_TEXT}).includes('sin que lo eligieras')")  # the turn stopped for a reason that is true
         kept = page.eval("(async () => { const f = document.querySelector('input[type=file]').files; return [f.length, f[0] && f[0].name, f[0] && await f[0].text()]; })()", wait=True)
         assert kept == [1, "CV.pdf", "%PDF-1.4 restored by the page\n"]
         assert not page.eval("window.sent.some((m) => m.type === 'agent' && !m.stop)")
