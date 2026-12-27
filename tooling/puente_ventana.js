@@ -19,6 +19,8 @@
     if (!(input instanceof HTMLInputElement) || !input.isConnected) return false;
     // The person chose a file before the window's call arrived: the picker must not open over their choice.
     if (receiving.has(input) && receiving.get(input).cancelled) return false;
+    // The person's own picker is already open on this field: a second one would not open, and its choice is theirs to make.
+    if (opened.has(input)) return false;
     const state = receiving.get(input);
     if (state) state.started = true;
     try {
@@ -35,6 +37,8 @@
   // that follows is the bridge's own; any earlier one, even of a same-name file, is the person's.
   // manual: the person chose or dropped a file there meanwhile, so that choice is theirs and is never rewritten.
   const receiving = new Map();
+  // File fields where the person pressed to open the picker themselves; until they choose, a failed hand-off must not write over it.
+  const opened = new WeakSet();
 
   function ownDelivery(event) {
     const state = receiving.get(event.target);
@@ -52,18 +56,20 @@
     const saw = (event) => {
       if (event.target === input) took = input.files.length === 1 && input.files[0].name.normalize() === state.name;
     };
+    // The person's own picker open on the field counts like their having acted on it: Hunter's copy never goes over it.
+    const outcome = () => (state.manual ? "manual" : state.cancelled || (opened.has(input) && !took) ? "held" : took);
     window.addEventListener("change", saw, true);
     handing.set(mark, input);
     receiving.set(input, state);
     try {
       const answer = await native.postMessage({ type: "attach", which, token: mark });
-      if (!state.cancelled && (!answer || answer.handed !== true)) return false;
+      if (!state.cancelled && (!answer || answer.handed !== true)) return outcome();
       for (let i = 0; i < 20 && !took && !state.cancelled; i += 1) await new Promise((done) => setTimeout(done, 100));
       // A drop the page refuses leaves the field empty: it is neither Hunter's file nor a chosen one, so it stays pending.
       for (let i = 0; i < 5 && state.cancelled && !state.manual; i += 1) await new Promise((done) => setTimeout(done, 100));
-      return state.manual ? "manual" : state.cancelled ? "held" : took;
+      return outcome();
     } catch {
-      return state.manual ? "manual" : state.cancelled ? "held" : false;
+      return outcome();
     } finally {
       handing.delete(mark);
       receiving.delete(input);
@@ -89,6 +95,8 @@
       // Taking the page back stops the agent anywhere. A gesture on the field waiting for Hunter's PDF cancels that hand-off (no picker,
       // no fallback copy), but the file counts as the person's only once the field itself reports holding one.
       const state = receiving.get(event.target);
+      if (event.isTrusted && event.target instanceof HTMLInputElement && event.target.type === "file"
+          && (type === "pointerdown" || (type === "keydown" && (event.key === "Enter" || event.key === " ")))) opened.add(event.target);
       if (event.isTrusted && state && !ownDelivery(event)) {
         if (type === "drop" || type === "input") state.cancelled = true;
         if (type === "input" && event.target.files.length > 0) state.manual = true;

@@ -27,6 +27,7 @@ from tests.chrome_pipe import NO_CHROME_REASON  # noqa: E402
 # test file. They import tooling, so they load only after the private paths above point at the scratch folder.
 pytest_plugins = [
     "tests.support_agente_formulario",
+    "tests.support_agente_puente",
     "tests.support_agente_tarjeta",
     "tests.support_discover",
     "tests.support_gmail_alerts",

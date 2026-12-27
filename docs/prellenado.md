@@ -339,7 +339,7 @@ receive the questions the rules left, never the values of Mis datos. The extensi
   window closes or Hunter quits; a folder whose Hunter ended without closing its windows (a crash) goes the next time a
   copy is made. When the hand-off does not take, `form.js` makes the file in the page, as the extension does. A file you choose or drop in
   that field while the hand-off is pending stays as it is (a drop the page refuses leaves the field empty and pending for you,
-  with no picker and no copy of Hunter's): the window opens no picker over it and `form.js` never rewrites it
+  with no picker and no copy of Hunter's; the same when you pressed the field to open your own picker and have not chosen yet): the window opens no picker over it and `form.js` never rewrites it
   with Hunter's. The panel names it apart («Elegiste tú el archivo de …»), not among the attachments Hunter made and not among
   the questions left for you.
 - **Closing.** Closing the window shows the role's «¿La enviaste?» step in the main window; it changes no stage.

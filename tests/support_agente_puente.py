@@ -6,7 +6,9 @@ so the stand-in and the readers of the panel live once.
 import base64
 from pathlib import Path
 
-from tests.chrome_pipe import EXTENSION
+import pytest
+
+from tests.chrome_pipe import EXTENSION, Chrome
 
 FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")
 HOSTILE = "../formulario/hostil.html"
@@ -41,3 +43,10 @@ PANEL_TEXT = "(document.getElementById('mi-busqueda-panel') || {shadowRoot: null
 def press_key(page):
     for kind in ("keyDown", "keyUp"):
         page.chrome.send("Input.dispatchKeyEvent", {"type": kind, "key": "Shift", "code": "ShiftLeft"}, page.session)
+
+
+@pytest.fixture(scope="module")
+def bridge_chrome(tmp_path_factory):
+    browser = Chrome(tmp_path_factory.mktemp("chrome-profile"))
+    yield browser
+    browser.close()
