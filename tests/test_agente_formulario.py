@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from tooling import agente_formulario as agent, agente_key, claude_code, prefill, providers, second_reader as sr
-from tests.support_agente_formulario import ANSWERS, DATA, FIELDS, RIGHT, ROLE, SPONSOR, Reads, context, field, script
+from tests.support_agente_formulario import ANSWERS, DATA, FIELDS, RIGHT, ROLE, SPONSOR, Reads, context, field, on, script
 from tests.support_prefill import ANA
 
 
@@ -88,7 +88,7 @@ def test_a_scripted_run_fills_each_control_from_its_own_source_and_the_server_wr
     (("elegir", {"ref": "f2", "fuente": "dato:phone"}), "opciones"),  # a text control takes llenar
     (("elegir", {"ref": "f3", "opcion": "No", "fuente": f"respuesta:{RIGHT}"}), "argumentos"),  # the model never names an option
     (("elegir", {"ref": "f3", "fuente": f"respuesta:{SPONSOR}"}), "tema"),
-    (("elegir", {"ref": "f3", "fuente": "dato:work_authorization"}), "ninguna opción"),
+    (("elegir", {"ref": "f3", "fuente": "dato:work_authorization"}), "dato tuyo"),
     (("llenar", {"ref": "f2", "fuente": "dato:phone", "valor": "otro"}), "argumentos"),  # no free text
     (("llenar", {"ref": "f2", "fuente": 3}), "argumentos"),
     (("llenar", {"ref": "f2"}), "argumentos"),
@@ -579,23 +579,72 @@ def test_the_last_call_is_measured_with_the_field_that_forbids_tools(provider, m
     assert agent._size(history, provider, model, last=True) > agent._size(history, provider, model)
 
 
-def test_the_budget_counts_the_last_call_exactly_so_one_byte_less_stops_it_before_sending(form_world, monkeypatch):
-    # Intent: the check covers the whole body of each call; the final one carries the tool ban.
-    sizes = []
-    real = agent._size
-    monkeypatch.setattr(agent, "_size", lambda *a, **k: sizes.append(real(*a, **k)) or sizes[-1])
-    steps = [[("pedir_ayuda", {"motivo": "otro"})]] * (agent.agente_key.MAX_CALLS - 1) + [[]]
-    run(*steps)
-    total = sum(sizes)
-    assert len(sizes) == agent.agente_key.MAX_CALLS
+@pytest.mark.parametrize("provider, model, reply", [
+    ("anthropic", "claude-haiku-5-5", {"content": [{"type": "tool_use", "id": "t1", "name": "pedir_ayuda", "input": {"motivo": "otro"}}],
+                                       "usage": {"input_tokens": 10, "output_tokens": 5}}),
+    ("deepseek", "deepseek-flash", {"choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "content": "", "tool_calls": [
+        {"id": "t1", "type": "function", "function": {"name": "pedir_ayuda", "arguments": "{\"motivo\": \"otro\"}"}}]}}],
+                                    "usage": {"prompt_tokens": 10, "completion_tokens": 5}}),
+])
+def test_the_budget_matches_the_bytes_the_transport_sends_to_the_last_one(form_world, monkeypatch, provider, model, reply):
+    # Intent: the check covers the whole body of each request, the last with its tool ban, for both providers; the
+    # expected total is the length of the bodies a stand-in transport receives, never agent._size.
+    import io
+    on(provider, model)
+    monkeypatch.setattr(providers, "api_key", lambda p, keychain=None: providers.Key("sk-test", p))
+    real, bodies = providers.call_tools, []
+
+    class Answer(io.BytesIO):
+        __enter__ = lambda self: self  # noqa: E731
+        __exit__ = lambda self, *a: None  # noqa: E731
+
+    def opener(request, timeout=None):
+        bodies.append(len(request.data))
+        return Answer(json.dumps(reply).encode())
+
+    monkeypatch.setattr(providers, "call_tools", lambda *a, **k: real(*a, opener=opener, **k))
+    monkeypatch.setattr(agent.agente_key, "capacity", lambda *a: 10**9)
+    agent.run(context(), keychain=Reads(), api=None, names=None)
+    assert len(bodies) == agent.agente_key.MAX_CALLS
+    total = sum(bodies)
     monkeypatch.setattr(agent.agente_key, "capacity", lambda *a: total)
-    run(*steps)  # exactly what the last call needs fits
+    bodies.clear()
+    agent.run(context(), keychain=Reads(), api=None, names=None)  # exactly what the real bodies need fits
+    assert len(bodies) == agent.agente_key.MAX_CALLS
     monkeypatch.setattr(agent.agente_key, "capacity", lambda *a: total - 1)
+    bodies.clear()
     with pytest.raises(agent.Unavailable, match="supera lo reservado"):
-        run(*steps)
+        agent.run(context(), keychain=Reads(), api=None, names=None)
+    assert len(bodies) == agent.agente_key.MAX_CALLS - 1  # the last request was never sent
 
 
 def test_the_timeout_says_the_agent_applied_nothing_and_the_rules_fill_stays(form_world, monkeypatch):
     monkeypatch.setattr(agent, "LOOP_TIMEOUT", 0)
     with pytest.raises(agent.Unavailable, match="no aplicó ninguna de sus propuestas.*reglas"):
         run([("terminar", {})])
+
+
+@pytest.mark.parametrize("saved, page", [
+    ("Can you work in Mexico or Canada?", "Can you work in Mexico and Canada?"),
+    ("¿Puedes trabajar en México y Canadá?", "¿Puedes trabajar en México o Canadá?"),
+])
+def test_either_place_is_not_both_places(saved, page):
+    assert not agent.same_declaration(saved, page)
+
+
+@pytest.mark.parametrize("label, source_id, topic", [("Phone area code", "dato:phone", "telefono"),
+                                                    ("Earliest possible start date", "dato:notice_period", "preaviso")])
+def test_a_datum_answers_only_the_whole_thing_it_is(form_world, label, source_id, topic):
+    source = agent.Source(source_id, topic, "Dato", value="x")
+    control = agent.Control({"id": "f1", "kind": "text", "label": label, "options": []}, {"reason": "desconocida"}, topic)
+    with pytest.raises(agent.Refusal, match="(?i)dato tuyo"):
+        agent.Tools([control], [source], None, DATA).call("llenar", {"ref": "f1", "fuente": source_id})
+
+
+def test_a_form_whose_only_question_the_only_source_cannot_answer_spends_no_turn(form_world):
+    # Intent: no billable turn where every offered question fails the source check.
+    only = [field("f1", "text", "School phone number", name="q1")]
+    ctx = context(fields=only)
+    assert not agent.has_work(only, ctx.decisions, DATA, ROLE["key"])
+    plain = [field("f1", "text", "Mobile number (include country code)", name="q1")]
+    assert agent.has_work(plain, context(fields=plain).decisions, DATA, ROLE["key"])

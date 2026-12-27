@@ -249,13 +249,20 @@
 
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  // The list the control itself points to; two different lists named by aria-controls and aria-owns, or none found, give
+  // none, so the menu is left to the person rather than guessed.
   function listboxOf(input, owner) {
-    const ids = `${input.getAttribute("aria-controls") || ""} ${input.getAttribute("aria-owns") || ""}`.split(/\s+/);
-    for (const id of ids) {
-      const node = id && document.getElementById(id);
-      if (node) return node;
-    }
-    return owner.querySelector("[role=listbox]");
+    const ids = [input.getAttribute("aria-controls"), input.getAttribute("aria-owns")].flatMap((v) => (v || "").split(/\s+/)).filter(Boolean);
+    const nodes = [...new Set(ids.map((id) => document.getElementById(id)).filter(Boolean))];
+    if (nodes.length > 1) return null;
+    return nodes[0] || (ids.length ? null : owner.querySelector("[role=listbox]"));
+  }
+
+  // The one option of the list that shows exactly this text and can be chosen; a duplicate or a disabled twin is no match.
+  function usableOption(box, value) {
+    const found = [...box.querySelectorAll("[role=option]")].filter((o) => norm(o.textContent) === norm(value));
+    const usable = found.filter((o) => o.getAttribute("aria-disabled") !== "true" && !o.hidden && !o.closest("[hidden], [aria-hidden=true]"));
+    return found.length === 1 && usable.length === 1 ? usable[0] : null;
   }
 
   // react-select style menus: open the question's own menu, pick the option
@@ -272,7 +279,7 @@
     for (let tries = 0; tries < 15 && !wanted; tries += 1) {
       await pause(100);
       box = listboxOf(input, owner);
-      wanted = box && [...box.querySelectorAll("[role=option]")].find((o) => norm(o.textContent) === norm(value));
+      wanted = box && usableOption(box, value);
       if (box && !wanted && tries >= 3) break;
     }
     if (stop() || !wanted || !press(wanted, { kind: "option", owner, listbox: box, label })) {  // the person may have taken the page while the menu opened
@@ -777,7 +784,7 @@
   // form sends to. A page that rewrote any of them under the same nodes is a different question.
   function shapeOf(nodes) {
     return JSON.stringify([ownLabelText(nodes), nodes.map((n) => [n.type || "", n.getAttribute("name") || "", n.disabled === true,
-      n.getAttribute("role") || "", n.getAttribute("aria-controls") || n.getAttribute("aria-owns") || "",
+      n.getAttribute("role") || "", n.getAttribute("aria-controls") || "", n.getAttribute("aria-owns") || "",
       n instanceof HTMLSelectElement ? [...n.options].map((o) => [clean(o.text), o.value, o.disabled, Boolean(o.closest("optgroup[disabled]"))])
         : [optionLabel(n), n.value],
       "form" in n && n.form ? [n.form.getAttribute("action") || "", (n.form.getAttribute("method") || "").toLowerCase()] : null])]);

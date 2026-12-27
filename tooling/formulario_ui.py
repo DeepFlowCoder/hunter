@@ -203,11 +203,15 @@ class Views:
             decisions = [d for d in kept["decisions"] if d["id"] in ids]
             if not agent.has_work(fields, decisions, kept["data"], row["key"], kept["system"] == prefill.ANY_SYSTEM):
                 return {"agente_error": "Las reglas ya cubrieron lo que el agente podía llenar aquí: no actúa."}
+            owner = self.visits.get(row["key"], "")
+            if not owner:
+                # The receipt of what the model gets is read by the visit that opened the form: with none, no request goes out.
+                return {"agente_error": "No sé qué visita de Hunter abrió este formulario, así que el agente no consulta: las reglas ya llenaron lo suyo. Pulsa «Llenar en Hunter» otra vez."}
             with self.lock:
                 held["used"] = True  # spent only by a turn with a form and work to do: a first Workday step without one leaves it
             ctx = agent.Context(row, fields, decisions, kept["data"], self.prefill.today(),
                                 restricted=kept["system"] == prefill.ANY_SYSTEM, load=load,
-                                owner=self.visits.get(row["key"], ""))
+                                owner=owner)
 
         def alive():
             with self.app.lock:

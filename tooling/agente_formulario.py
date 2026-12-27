@@ -264,12 +264,22 @@ def offered(field, decision):
     return None
 
 
+def usable(label, source):
+    """Whether the source may answer a question with this label: the check the tools make, shared so a turn is never spent
+    on a form where every offered question fails it."""
+    if source.id.startswith("respuesta:"):
+        return same_declaration(source.label, label)
+    return answers_datum(label, source)
+
+
 def has_work(fields, decisions, data, key, restricted=False):
-    """Whether this page has a question the agent may be offered and a source of the person's own for its topic. The catalogue
-    itself (masked, cut to fit) is built once, by the run."""
+    """Whether this page has a question the agent may be offered and a source of the person's own that may answer it. The
+    catalogue itself (masked, cut to fit) is built once, by the run."""
     by_id = {d["id"]: d for d in decisions}
-    topics = {offered(f, by_id[f["id"]]) for f in fields if f["id"] in by_id} - {None}
-    return bool(topics) and bool(sources(data, key, restricted=restricted, topics=topics))
+    offers = [(f["label"], offered(f, by_id[f["id"]])) for f in fields if f["id"] in by_id]
+    topics = {t for _, t in offers} - {None}
+    found = sources(data, key, restricted=restricted, topics=topics) if topics else []
+    return any(s.topic == t and usable(label, s) for label, t in offers if t for s in found)
 
 
 def controls(fields, decisions, names=None, data=None):
@@ -365,7 +375,8 @@ def option_fits(answer, option):
 IDENTITY_TOPICS = {"preferido", "nombre_completo", "nombre_pila", "apellido", "correo", "telefono", "linkedin", "github",
                    "portafolio", "ciudad"}
 OWN_WORDS = frozenset("own personal primary main best contact mobile cell number address principal current present home "
-                      "name legal mi tu numero direccion actual include including country code area".split())
+                      "name legal mi tu numero direccion actual".split())
+COUNTRY_CODE = re.compile(r"\b(?:include|including|con|incluye)? ?(?:the )?(?:country|international) code\b")
 
 
 def is_the_persons_own(label, topic_name):
@@ -373,8 +384,17 @@ def is_the_persons_own(label, topic_name):
     topic's words, the function words and these own-words must be empty, so «School phone number» or «City of birth»
     (another holder or another meaning) are never filled with the person's phone or city, whatever else the label lacks."""
     pattern = dict(TOPICS)[topic_name]
-    rest = re.sub(r"\b(?:" + pattern + r")\b", " ", prefill._clean(label))
+    rest = re.sub(r"\b(?:" + pattern + r")\b", " ", COUNTRY_CODE.sub(" ", prefill._clean(label)))
     return all(word in FUNCTION_WORDS or word in OWN_WORDS for word in rest.split())
+
+
+def answers_datum(label, source):
+    """Whether this Mis datos field is the complete answer to the question: an identity datum by `is_the_persons_own`, and
+    the other fields (work authorization, notice) only for the labels the rules already know as that datum, so a start date
+    is never answered with a notice period."""
+    if source.topic in IDENTITY_TOPICS:
+        return is_the_persons_own(label, source.topic)
+    return prefill._clean(label) in prefill.LABELS.get(source.id.split(":", 1)[1], ())
 
 
 def _places(text):
@@ -399,9 +419,9 @@ def _period(text):
     return past, cond
 
 
-FUNCTION_WORDS = frozenset("a an the do does did you your are is be have has had will would can could now currently at in to of for or and "
+FUNCTION_WORDS = frozenset("a an the do does did you your are is be have has had will would can could now currently at in to of for "
                            "with this that if any ever now please us we our legally de la el en que tu tus eres puedes para con un una "
-                           "los las y o".split())
+                           "los las".split())
 
 
 NEEDED = {"need", "requir", "must", "necesi", "requie"}  # asking for a need is not asking about holding
@@ -467,8 +487,7 @@ class Tools:
             raise Refusal("Esa fuente no está en la lista de fuentes.")
         if source.topic != control.topic:
             raise Refusal("El tema de esa fuente no es el de esta pregunta; usa una fuente del mismo tema o pide ayuda.")
-        if (source.id.startswith("dato:") and source.topic in IDENTITY_TOPICS
-                and not is_the_persons_own(control.label, source.topic)):
+        if source.id.startswith("dato:") and not answers_datum(control.label, source):
             raise Refusal("Esa pregunta no es claramente un dato tuyo (otra persona o otro sentido): pide ayuda.")
         return source
 

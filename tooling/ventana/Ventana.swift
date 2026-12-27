@@ -322,8 +322,8 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
 
     // MARK: Llenar en Hunter
 
-    /// A Hunter page's button asks for it by role key, nothing else: Hunter's server decides the address, the pass and the
-    /// scripts, so a page can never name a place to open. Only the main frame of a Hunter page of this window may ask.
+    /// A Hunter page's button asks for it by role key and the one-use visit token Hunter's server gave that press: the server
+    /// decides the address, the pass and the scripts, so a page can never name a place to open. Only the main frame of a Hunter page of this window may ask.
     func llenarEnHunter(_ m: WKScriptMessage) {
         guard mostrando == nil, m.frameInfo.isMainFrame, m.webView === web, let base = inicio,
               let pagina = m.frameInfo.request.url, Destino.para(pagina, inicio: base) == .dentro,

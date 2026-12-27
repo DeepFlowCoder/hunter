@@ -35,11 +35,12 @@ def filled(running, key, load="load-1", fields=None):
 
 
 @pytest.fixture
-def agent_on(running, monkeypatch):
+def agent_on(running, monkeypatch, role):
     sr.set_selection(agent.USE, "anthropic", "claude-haiku-5-5")
     agent.activate("anthropic", "claude-haiku-5-5", "2026-12-27")
     monkeypatch.setattr(providers, "api_key", lambda provider, keychain=None: "sk-test-stub")
     monkeypatch.setattr(agent, "has_key", lambda provider: True)
+    assert open_window(running, role, press(running.browser, role)) == 200  # the visit that opened the form reads its receipts
     return running
 
 
@@ -277,6 +278,15 @@ def reads_receipts(browser):
     return "Lo que recibió el modelo" in browser.get("/formulario/activar")[2]
 
 
+def marked(mark):
+    """The agent's questions with a distinct public word in the city question, so each run's receipt is told by its content."""
+    return [{**q, "label": q["label"] + f" ({mark})"} if q["id"] == "f104" else q for q in QUESTIONS]
+
+
+def shows(browser, mark):
+    return mark in browser.get("/formulario/activar")[2]
+
+
 def test_the_receipt_goes_to_the_visit_whose_press_really_opened_the_window(agent_on, role, monkeypatch):
     # Intent: «Ver lo que recibió el modelo» is read by the visit that opened the form, not by another one of the Mac,
     # also when two visits press at once and the window only honours one of them.
@@ -287,12 +297,12 @@ def test_the_receipt_goes_to_the_visit_whose_press_really_opened_the_window(agen
     first_token, second_token = press(running.browser, role), press(second, role)
     assert first_token and second_token and first_token != second_token
     assert open_window(running, role, first_token) == 200  # the window opened for the first press; the second only focused it
-    assert filled(running, role)[1]["agente"] is True and ask(running, role)[0] == 200
-    assert reads_receipts(running.browser) and not reads_receipts(second)
+    assert filled(running, role, fields=RAW + marked("ALFA"))[1]["agente"] is True and ask(running, role)[0] == 200
+    assert shows(running.browser, "ALFA") and not shows(second, "ALFA")
     assert open_window(running, role, second_token) == 200  # a later window opened for the second visit's token
-    assert filled(running, role, load="load-2")[1]["agente"] is True and ask(running, role, load="load-2")[0] == 200
-    assert reads_receipts(second)
-    assert reads_receipts(running.browser)  # its own earlier run stays its own
+    assert filled(running, role, load="load-2", fields=RAW + marked("ZETA"))[1]["agente"] is True and ask(running, role, load="load-2")[0] == 200
+    assert shows(second, "ZETA") and not shows(second, "ALFA")
+    assert shows(running.browser, "ALFA") and not shows(running.browser, "ZETA")  # each keeps only its own run
 
 
 def test_a_window_opened_without_a_valid_press_leaves_the_receipt_to_nobody(agent_on, role, monkeypatch):
@@ -328,3 +338,15 @@ def test_a_press_the_window_never_answered_in_time_gives_no_one_the_receipt(agen
     assert open_window(running, role, token) == 200
     assert filled(running, role)[1]["agente"] is True and ask(running, role)[0] == 200
     assert not reads_receipts(running.browser)
+
+
+def test_without_a_visit_that_can_read_the_receipt_the_model_is_not_asked(agent_on, role, monkeypatch):
+    # Intent: «Ver lo que recibió el modelo» and «solo en la visita que abrió el formulario» hold together: no owner, no request.
+    running = agent_on
+    sent = []
+    monkeypatch.setattr(providers, "call_tools", script([("terminar", {})], sent=sent))
+    assert open_window(running, role, "expired") == 200
+    assert filled(running, role)[1]["agente"] is True
+    assert "visita" in ask(running, role)[1]["agente_error"] and sent == []
+    assert open_window(running, role, press(running.browser, role)) == 200
+    assert filled(running, role, load="load-2")[1]["agente"] is True and ask(running, role, load="load-2")[0] == 200 and len(sent) == 1

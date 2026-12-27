@@ -268,6 +268,44 @@ def test_a_menu_the_person_interrupted_while_it_opened_is_not_picked(chrome, tmp
         page.close()
 
 
+@pytest.mark.parametrize("variant, picked", [
+    ("", 1),
+    ("<div role=option>Mexico City</div>", 0),                       # a duplicate: which one is meant?
+    ("<div role=option aria-disabled=true>Mexico City</div>", 0),    # a disabled twin
+    ("<div role=option hidden>Mexico City</div>", 0),                # a hidden twin
+])
+def test_a_menu_option_is_picked_only_when_exactly_one_usable_option_shows_that_text(chrome, tmp_path, variant, picked):
+    # Intent: the model names an option by its text; Hunter never guesses between lookalikes.
+    page_html = MENU_PAGE.replace("<div role=option>Mexico City</div>", "<div role=option>Mexico City</div>" + variant)
+    page_html = page_html.replace("window.picked = 0; document.querySelector('[role=option]').addEventListener('click', () => { window.picked += 1; });",
+                                  "window.picked = 0; document.querySelectorAll('[role=option]').forEach((o) => o.addEventListener('click', () => { window.picked += 1; }));")
+    (tmp_path / "menu.html").write_text(page_html, encoding="utf-8")
+    page = chrome.open((tmp_path / "menu.html").resolve().as_uri())
+    try:
+        page.eval(FORM_JS)
+        where = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'q_where').id")
+        decision = [{"id": where, "label": "", "action": "fill", "value": "Mexico City"}]
+        page.eval(f"MiBusquedaForm.apply({json.dumps(decision)}, {{}}, {{onlyEmpty: true, track: false}})", wait=True)
+        assert page.eval("window.picked") == picked
+    finally:
+        page.close()
+
+
+def test_a_menu_whose_two_pointers_name_different_lists_is_left_alone(chrome, tmp_path):
+    page_html = MENU_PAGE.replace("aria-controls=menu1", "aria-controls=menu1 aria-owns=menu2").replace(
+        "<script>", "<div id=menu2 role=listbox><div role=option>Mexico City</div></div><script>")
+    (tmp_path / "menu.html").write_text(page_html, encoding="utf-8")
+    page = chrome.open((tmp_path / "menu.html").resolve().as_uri())
+    try:
+        page.eval(FORM_JS)
+        where = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'q_where').id")
+        decision = [{"id": where, "label": "", "action": "fill", "value": "Mexico City"}]
+        page.eval(f"MiBusquedaForm.apply({json.dumps(decision)}, {{}}, {{onlyEmpty: true, track: false}})", wait=True)
+        assert page.eval("window.picked") == 0
+    finally:
+        page.close()
+
+
 # ---------- two Workday steps in a page served from a Workday-looking host ----------
 WORKDAY_STUB = """
 window.sent = []; window.fills = 0; window.linkedin = "https://www.linkedin.com/in/ana-ficticia";
@@ -446,5 +484,6 @@ def test_the_fill_button_opens_nothing_when_its_visit_could_not_be_registered(ch
         page.wait("window.requests.length === 1")
         page.eval("new Promise((done) => setTimeout(done, 300))", wait=True)
         assert page.eval("window.posted") == []
+        assert "No pude abrir el formulario" in page.eval("document.querySelector('[data-llenar-estado]').textContent")
     finally:
         page.close()

@@ -123,7 +123,17 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         web.load(URLRequest(url: url))
     }
 
+    /// A turn of the form agent waiting for the model when the load it belongs to ends (window closed, page replaced): Hunter
+    /// is told, so no further request of that turn goes out. A request already sent is not taken back.
+    private var agenteEnCurso = false
+    private func detenerTurno() {
+        guard agenteEnCurso else { return }
+        agenteEnCurso = false
+        servidor.pedir("/llenar/ventana/agente", ["key": clave, "load": carga, "stop": true]) { _, _ in }
+    }
+
     func windowWillClose(_ n: Notification) {
+        detenerTurno()
         web.navigationDelegate = nil
         web.uiDelegate = nil
         web.configuration.userContentController.removeAllScriptMessageHandlers()
@@ -165,7 +175,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
 
     // MARK: navigation: https only, never LinkedIn, no downloads
 
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { carga = UUID().uuidString }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { detenerTurno(); carga = UUID().uuidString }
 
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let u = a.request.url else { decisionHandler(.cancel); return }
@@ -210,7 +220,9 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
             let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)),
                                          "main": m.frameInfo.isMainFrame, "scope": (cuerpo["scope"] as? [Any]) ?? [],
                                          "stop": (cuerpo["stop"] as? Bool) ?? false]
-            servidor.pedir("/llenar/ventana/agente", pedido, espera: 170) { estado, json in
+            if pedido["stop"] as? Bool != true && m.frameInfo.isMainFrame { agenteEnCurso = true }
+            servidor.pedir("/llenar/ventana/agente", pedido, espera: 170) { [weak self] estado, json in
+                if pedido["stop"] as? Bool != true { self?.agenteEnCurso = false }
                 if estado == 200 { replyHandler(json.merging(["ok": true]) { a, _ in a }, nil); return }
                 if estado == 403 { replyHandler(["ok": false, "quiet": true], nil); return }
                 replyHandler(["ok": false, "error": (json["error"] as? String) ?? "Hunter no respondió."], nil)
