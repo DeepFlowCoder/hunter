@@ -344,10 +344,10 @@
     if (target instanceof HTMLSelectElement) {
       const option = [...target.options].find((o) => o.value !== "" && !o.disabled && clean(o.text) === value
         && !(strict && o.closest("optgroup[disabled]")));
-      if (!option) return false;
+      if (!option || (strict && [...target.options].filter((o) => o.value === option.value).length !== 1)) return false;
       native.select.call(target, option.value);
       notify(target);
-      return target.value === option.value;
+      return strict ? target.selectedOptions[0] === option : target.value === option.value;
     }
     if (target instanceof HTMLTextAreaElement) {
       native.textarea.call(target, value);
@@ -778,6 +778,15 @@
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
+  // A select whose options the agent may name: assigning a value picks the first option holding it, so two options with one
+  // value (one of them maybe in a disabled group) or two with one text cannot be told apart by their words.
+  function namesOneOption(node) {
+    if (!(node instanceof HTMLSelectElement)) return true;
+    const usable = [...node.options].filter((o) => o.value !== "" && !o.disabled && !o.closest("optgroup[disabled]"));
+    return usable.every((o) => [...node.options].filter((p) => p.value === o.value).length === 1
+      && usable.filter((p) => clean(p.text) === clean(o.text)).length === 1);
+  }
+
   // The ids of the controls inside the form identified as the vacancy's application (see inspect), as the last describe()
   // numbered them: what the form agent may be shown. Empty while the application is not identified.
   function scopeIds() {
@@ -793,7 +802,7 @@
       const nodes = [].concat(target);
       const entry = entries.get(id);
       return entry && entry.kind !== "buttons" && nodes.every((n) => n instanceof Element) && agentSafe(entry, nodes, typed)
-        && !answered(target) && nodes.every(inForm);
+        && nodes.every(namesOneOption) && !answered(target) && nodes.every(inForm);
     }).map(([id]) => id);
   }
 

@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from tooling import agente_formulario as agent, formulario_ui, prefill, providers, second_reader as sr
+from tooling import agente_formulario as agent, app_core, formulario_ui, prefill, providers, second_reader as sr
 from tests.support_agente_formulario import FIELDS, script
 from tests.support_formulario_ui import credential, win
 from tests.support_app import Browser
@@ -244,6 +244,32 @@ def test_a_later_step_of_the_load_replaces_the_context_of_a_turn_that_was_never_
     assert step(RAW + second)["agente"] is True
     answer = ask(running, role, url=WORKDAY, scope=[q["id"] for q in second])[1]
     assert [(f["id"], f["value"]) for f in answer["fields"]] == [("f400", ANA["phone"])]
+
+
+def test_a_proposal_the_window_never_applies_leaves_the_question_pending_in_the_rules_receipt(agent_on, role, monkeypatch):
+    # Intent: Por enviar reads the receipt of the rules' fill; the agent's proposals are written only by the page, so a
+    # batch the window discards (a touch, a changed page) leaves the question asked there, never marked as filled.
+    running = agent_on
+    monkeypatch.setattr(providers, "call_tools", script([("llenar", {"ref": "f102", "fuente": "dato:phone"}), ("terminar", {})]))
+    running.app.passes.grant(role)
+    assert filled(running, role)[1]["agente"] is True
+    row = app_core.find_row(role)
+    left = lambda: [label for label, _ in prefill.receipts(row)[-1]["left"]]  # noqa: E731
+    phone = QUESTIONS[0]["label"]
+    assert phone in left()
+    answer = ask(running, role)[1]
+    assert [f["id"] for f in answer["fields"]] == ["f102"]  # proposed, and the window is the only one that writes it
+    assert phone in left() and phone not in prefill.receipts(row)[-1]["filled"]
+
+
+def test_forty_other_questions_ahead_of_the_application_form_do_not_hide_its_work(agent_on, role, monkeypatch):
+    # Intent: the 40-control cut belongs to the application form's own controls, known only when the page reports its scope.
+    running = agent_on
+    school = [{**QUESTIONS[0], "id": f"f2{i:02d}", "name": f"school_{i}", "label": f"School phone number {i}"}
+              for i in range(agent.MAX_CONTROLS)]
+    monkeypatch.setattr(providers, "call_tools", script([("terminar", {})]))
+    running.app.passes.grant(role)
+    assert filled(running, role, fields=RAW + school + QUESTIONS)[1]["agente"] is True
 
 
 def test_no_typical_cost_is_shown_for_the_agent_until_it_is_measured(running, monkeypatch):

@@ -74,34 +74,39 @@
     const snap = form.snapshot(scope);
     waiting = mine;
     // A step the page swaps in under the same names (no new fill follows) still ends the turn: any question the model was
-    // shown that is no longer the same live control stops it before it asks again.
+    // shown that is no longer the same live control stops it before it asks again. Throttled, never debounced: a page that
+    // keeps changing must still be checked, and the same check runs once more when the answer arrives (before anything is applied).
     let timer = 0;
+    let replaced = false;
+    const stale = () => location.href !== page || [...snap.values()].some((entry) => !form.intact(entry));
+    const cut = () => {
+      if (!replaced && waiting === mine && stale()) {
+        replaced = true;
+        epoch += 1;
+        stopWaiting();
+      }
+    };
     const changed = new MutationObserver(() => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (waiting === mine && ([...snap.values()].some((entry) => !form.intact(entry)) || location.href !== page)) {
-          epoch += 1;
-          stopWaiting();
-        }
-      }, 100);
+      if (!timer) timer = setTimeout(() => { timer = 0; cut(); }, 100);
     });
-    changed.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+    changed.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+    const changedWords = "La página cambió mientras el agente trabajaba: no escribió nada.";
     const answer = await native.postMessage({ type: "agent", scope })
       .finally(() => { changed.disconnect(); clearTimeout(timer); if (waiting === mine) waiting = 0; });
     if (!answer || answer.quiet) return show({});
-    if (epoch !== asked) return stopped();
+    if (epoch !== asked) return stopped(replaced ? changedWords : undefined);
     if (answer.agente_error || !answer.ok) {
       return show({ agent: { filled: [], helps: [], error: answer.agente_error || answer.error || "El agente no respondió." } });
     }
     // The same live questions the model was shown: when the page replaced, moved or relabelled any of them the whole turn is
     // dropped, never part of it.
     form.describe();
-    const map = location.href === page ? form.rebind(snap, answer.fields.map((d) => d.id)) : null;
-    if (!map) return stopped("La página cambió mientras el agente trabajaba: no escribió nada.");
+    const map = stale() ? null : form.rebind(snap, answer.fields.map((d) => d.id));
+    if (!map) return stopped(changedWords);
     const was = new Map([...map].map(([old, now]) => [now, old]));
     const fields = answer.fields.map((d) => ({ ...d, id: map.get(d.id) }));
     const results = await form.apply(fields, {}, { onlyEmpty: true, track: true, vacancy: summary.vacancy, page, strict: true,
-      stop: (d) => epoch !== asked || location.href !== page || !form.intact(snap.get(was.get(d.id))) });
+      stop: (d) => epoch !== asked || stale() });
     const done = results.filter((r) => r.done);
     done.forEach((r) => form.mark(r.id, true));
     const ids = new Set(done.map((r) => was.get(r.id)));  // the summary still lists the first description's numbers

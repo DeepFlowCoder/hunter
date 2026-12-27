@@ -165,7 +165,7 @@ class Views:
         result = self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None, keep=kept)
         before = self.waiting.get((row["key"], load))
         if body.get("main") is True and kept and (before is None or not before["used"]):
-            if agent.has_work(kept["fields"], kept["decisions"], kept["data"], row["key"], unlisted) and agent.ready():
+            if agent.has_work(kept["fields"], kept["decisions"], kept["data"], row["key"], unlisted, capped=False) and agent.ready():
                 with self.lock:
                     self.waiting = {k: v for k, v in self.waiting.items() if v["until"] > time.time()}
                     self.waiting[(row["key"], load)] = {"kept": kept, "until": time.time() + AGENT_TTL, "used": False}
@@ -190,7 +190,7 @@ class Views:
             with self.lock:
                 held = self.waiting.get((row["key"], load))
                 usable = (body.get("main") is True and held is not None and not held["used"] and held["until"] > time.time()
-                          and self.app.passes.again(row["key"], load))
+                          and not held.get("running") and self.app.passes.again(row["key"], load))
             if held is None or not usable:
                 raise PermissionError("El agente solo trabaja una vez, después de llenar esta página.")
             kept = held["kept"]
@@ -208,18 +208,25 @@ class Views:
                 # The receipt of what the model gets is read by the visit that opened the form: with none, no request goes out.
                 return {"agente_error": "No sé qué visita de Hunter abrió este formulario, así que el agente no consulta: las reglas ya llenaron lo suyo. Sigue con ellas, o cierra este formulario y ábrelo de nuevo con «Llenar en Hunter»."}
             with self.lock:
-                held["used"] = True  # spent only by a turn with a form and work to do: a first Workday step without one leaves it
+                held["running"] = True  # a second request for this load waits out the first; the turn is spent only once `run` accepts work
             ctx = agent.Context(row, fields, decisions, kept["data"], self.prefill.today(),
                                 restricted=kept["system"] == prefill.ANY_SYSTEM, load=load,
                                 owner=owner)
+
+        def spend():
+            with self.lock:
+                held["used"] = True  # a step with no compatible control and source leaves the turn for the next step
 
         def alive():
             with self.app.lock:
                 return self.app.passes.again(row["key"], load) and not held.get("stopped")
         try:
-            run = agent.run(ctx, lock=self.app.lock, alive=alive)
+            run = agent.run(ctx, lock=self.app.lock, alive=alive, accepted=spend)
         except agent.Unavailable as exc:
             return {"agente_error": str(exc)}
+        finally:
+            with self.lock:
+                held["running"] = False
         out = {"fields": run["actions"], "helps": [agent.HELP[m] for m in run["helps"]], "model": run["short"]}
         with self.app.lock:
             # What the person allowed can change while the model works: nothing is handed back unless it still holds.

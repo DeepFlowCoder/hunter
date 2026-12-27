@@ -284,12 +284,13 @@ def usable(field, label, source):
     return not (source.kind == "choice" and field["kind"] != "menu")
 
 
-def has_work(fields, decisions, data, key, restricted=False):
+def has_work(fields, decisions, data, key, restricted=False, capped=True):
     """Whether this page has a question the agent may be offered and a source of the person's own that may answer it. The
-    catalogue itself (masked, cut to fit) is built once, by the run."""
+    catalogue itself (masked, cut to fit) is built once, by the run. `capped` is off before the form of the application is
+    known: the cut then belongs to that form's controls, not to the first ones of the whole document."""
     by_id = {d["id"]: d for d in decisions}
     offers = [(f, offered(f, by_id[f["id"]])) for f in fields if f["id"] in by_id]
-    offers = [(f, t) for f, t in offers if t][:MAX_CONTROLS]  # the catalogue holds no more than this many controls
+    offers = [(f, t) for f, t in offers if t][:MAX_CONTROLS if capped else None]  # the catalogue holds no more than this many controls
     topics = {t for _, t in offers} - {None}
     found = sources(data, key, restricted=restricted, topics=topics) if topics else []
     return any(s.topic == t and usable(f, f["label"], s) for f, t in offers if t for s in found)
@@ -389,20 +390,20 @@ IDENTITY_TOPICS = {"preferido", "nombre_completo", "nombre_pila", "apellido", "c
                    "portafolio", "ciudad"}
 OWN_WORDS = frozenset("own personal primary main best contact mobile cell number address principal current present home "
                       "name legal mi tu numero direccion actual".split())
-ASKING = frozenset("do does did are is can could will would have has had tienes tiene eres puedes tienes".split())  # a question's first word
+# The few ways of asking for the datum itself: a bare label, «your …», or one of these request openings. Any other opening
+# («do you have», «please, do you have») may ask for a yes or a no, so it is not a request for the whole datum.
+REQUEST = re.compile(r"^(?:please )?(?:(?:what is|whats|enter|provide|type|cual es|ingresa|escribe) )?(?:the |your |tu |tus |mi |el |la )*")
 COUNTRY_CODE = re.compile(r"\b(?:include|including|con|incluye) (?:the )?(?:country|international) code\b")
 
 
 def is_the_persons_own(label, topic_name):
-    """A Mis datos value answers only a question that names the person's own datum: what is left of the label after its
-    topic's words, the function words and these own-words must be empty, so «School phone number» or «City of birth»
-    (another holder or another meaning) are never filled with the person's phone or city, whatever else the label lacks."""
+    """A Mis datos value answers only a question that names the person's own datum: after an explicit request opening
+    (`REQUEST`) and the topic's words, only the own-words may remain, so «School phone number», «City of birth» or «Do you
+    have a mobile phone?» (another holder, another meaning or a yes or no) are never filled with the person's phone or city."""
     pattern = dict(TOPICS)[topic_name]
-    words = prefill._clean(label)
-    if (words.split() or [""])[0] in ASKING:
-        return False  # «Do you have a mobile phone?» asks whether, not for the number
+    words = REQUEST.sub("", prefill._clean(label), count=1)
     rest = re.sub(r"\b(?:" + pattern + r")\b", " ", COUNTRY_CODE.sub(" ", words))
-    return all(word in FUNCTION_WORDS or word in OWN_WORDS for word in rest.split())
+    return all(word in OWN_WORDS or word == "de" for word in rest.split())
 
 
 def answers_datum(label, source):
@@ -419,21 +420,18 @@ def answers_datum(label, source):
 PARAPHRASES = (
     (r"(?:do you have the |do you have |are you |am i |is the candidate )?(?:currently |now )?(?:legally )?(?:authori[sz]ed|eligible|permitted|entitled|allowed) to work", "AUTH"),
     (r"(?:do you have the |do you have )?(?:legal )?right to work", "AUTH"),
-    (r"(?:do you )?(?:currently |now )?(?:need|require)s? (?:visa )?sponsorship(?: now or in the future)?", "SPONSOR"),
+    (r"(?:do you )?(?:currently |now )?(?:need|require)s? (?:visa )?sponsorship", "SPONSOR"),
 )
 
 
 def _canonical(text):
-    words = geography.fold(prefill._clean(text))
+    # Only a trailing «required»/«optional» mark is dropped: prefill._clean would also delete it from inside the question
+    # («Are you required to relocate?»), which changes what is asked.
+    words = geography.fold(bank.norm(text))
+    words = re.sub(r"\s+(?:required|optional|obligatorio|opcional|requerido)$", "", words)
     for pattern, token in PARAPHRASES:
         words = re.sub(r"\b" + pattern + r"\b", token, words)
     return " ".join(words.split())
-
-
-FUNCTION_WORDS = frozenset("a an the do does did you your are is be have has had will would can could now currently at in to of for "
-                           "with this that if any ever now please us we our legally de la el en que tu tus eres puedes para con un una "
-                           "los las".split())
-
 
 
 def same_declaration(question, label):
@@ -615,10 +613,11 @@ def _transcript(history):
     return "\n\n".join(parts)
 
 
-def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
+def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None, accepted=None):
     """One run -> {"actions", "helps", "tools", "sent", "company", "short", "model"}. Raises Unavailable with what to do;
     nothing is applied then. The key is read only after `check` and the loop's worst case are settled; the network runs
-    outside `lock`. `alive` is asked before every request and ends the run when the person's pass is gone."""
+    outside `lock`. `alive` is asked before every request and ends the run when the person's pass is gone. `accepted` is called
+    once the form has a control and a source that can work together, before any key is read: only then is the turn spent."""
     lock = lock if lock is not None else contextlib.nullcontext()
     sel = check()
     names = names_pattern() if names is None else names
@@ -628,6 +627,8 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
     items = shown_controls(items, available)
     if not any(s.topic == c.topic and usable({"kind": c.kind, "options": c.options}, c.label, s) for c in items for s in available):
         raise Unavailable("No hay nada que el agente pueda llenar aquí.")  # judged on what the cut left, before any key or send
+    if accepted is not None:
+        accepted()
     tools = Tools(items, available, names, ctx.data)
     text = clean(prompt(len(items)), names)
     try:

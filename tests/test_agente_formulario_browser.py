@@ -17,6 +17,7 @@ import pytest
 
 from tooling import agente_formulario as agent, fill_window, prefill
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
+from tests.support_comprobar import PANEL, WATCH, shown_sentence
 from tests.support_agente_formulario import DATA, ROLE, TODAY, Reads, script
 from tests.support_prefill import ANA
 
@@ -247,9 +248,72 @@ def test_a_step_swapped_in_under_the_same_names_stops_the_turn_and_a_late_answer
         page.eval("(() => { const old = document.getElementsByName('q_phone')[0]; old.replaceWith(old.cloneNode(true)); })()")
         page.wait("window.sent.some((m) => m.type === 'agent' && m.stop === true)")
         page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}]}}; window.release()")
-        page.wait(f"({PANEL_TEXT}).includes('Tomaste el control') && !({PANEL_TEXT}).includes('está revisando')")
+        page.wait(f"({PANEL_TEXT}).includes('La página cambió') && !({PANEL_TEXT}).includes('está revisando')")
+        assert "Tomaste el control" not in page.eval(PANEL_TEXT)  # the person touched nothing: the page replaced the step
         assert page.eval("document.getElementsByName('q_phone')[0].value") == ""
         assert page.eval("window.sent.filter((m) => m.type === 'agent' && !m.stop).length") == 1
+    finally:
+        page.close()
+
+
+def test_a_change_to_a_question_the_model_was_shown_but_did_not_answer_stops_the_turn_on_a_page_that_never_rests(chrome):
+    # Intent: «cualquier clic o tecla tuya te da el control» and a turn that ends when the page changes under it: a page
+    # that keeps mutating (a ticker) must not postpone the check, a text-only change counts, and the check covers every
+    # offered question, not only the ones the answer names.
+    page = bridge_page(chrome)
+    try:
+        phone = phone_id(page)
+        page.eval("setInterval(() => { document.body.dataset.tick = String(Date.now()); }, 20)")
+        page.eval("document.getElementsByName('q_city')[0].closest('label').firstChild.textContent = 'Visa sponsorship needed? '")
+        page.wait("window.sent.some((m) => m.type === 'agent' && m.stop === true)")
+        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}]}}; window.release()")
+        page.wait(f"({PANEL_TEXT}).includes('La página cambió') && !({PANEL_TEXT}).includes('está revisando')")
+        assert page.eval("document.getElementsByName('q_phone')[0].value") == ""
+    finally:
+        page.close()
+
+
+def test_an_answer_that_arrives_before_the_check_still_finds_a_changed_unanswered_question(chrome):
+    page = bridge_page(chrome)
+    try:
+        phone = phone_id(page)
+        page.eval("document.getElementsByName('q_city')[0].closest('label').firstChild.textContent = 'Visa sponsorship needed? '")
+        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}]}}; window.release()")
+        page.wait(f"({PANEL_TEXT}).includes('La página cambió')")  # answered at once: the 100 ms check never ran, the answer's own did
+        assert page.eval("document.getElementsByName('q_phone')[0].value") == ""
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("first, usable_written", [
+    ("<option value=''>Choose</option><optgroup label=Old disabled><option value=mx>Mexico DF</option></optgroup><option value=mx>Mexico City</option>", False),
+    ("<option value=''>Choose</option><option value=mx>Mexico City</option><option value=cdmx>Ciudad de México</option>", True),
+])
+def test_a_select_whose_options_share_a_value_is_not_offered_nor_written_by_the_agent(chrome, tmp_path, first, usable_written):
+    # Intent: the model names an option by its words; assigning a value picks the first option holding it, which may be
+    # the one the agent was never offered. The rules' own fill keeps reading the select the way it always did.
+    (tmp_path / "select.html").write_text(f"<form action=/jobs/1/applications><label>Where do you live? <select name=q_where>{first}</select></label>"
+                                          "<label>Phone <input name=q_phone></label></form>", encoding="utf-8")
+    page = chrome.open((tmp_path / "select.html").resolve().as_uri())
+    try:
+        page.eval(FORM_JS)
+        where = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'q_where').id")
+        decision = [{"id": where, "label": "", "action": "fill", "value": "Mexico City"}]
+        page.eval(f"MiBusquedaForm.apply({json.dumps(decision)}, {{}}, {{onlyEmpty: true, track: false, strict: true}})", wait=True)
+        assert page.eval("document.getElementsByName('q_where')[0].selectedOptions[0].text") == ("Mexico City" if usable_written else "Choose")
+    finally:
+        page.close()
+
+
+def test_a_select_with_two_options_of_one_value_is_not_in_the_scope_the_model_sees(chrome):
+    page = bridge_page(chrome)
+    try:
+        page.eval("document.getElementsByName('q_city')[0].closest('form').insertAdjacentHTML('beforeend', "
+                  "'<label>Country <select name=q_clean><option value=\"\">Choose</option><option value=mx>Mexico</option></select></label>"
+                  "<label>State <select name=q_twin><option value=\"\">Choose</option><option value=a>Jalisco</option><option value=a>Jalisco Norte</option></select></label>')")
+        page.eval("MiBusquedaForm.describe()")
+        names = scope_names(page)
+        assert "q_clean" in names and "q_twin" not in names
     finally:
         page.close()
 
@@ -416,7 +480,9 @@ def test_two_workday_steps_each_get_their_turn_and_end_with_the_final_panel_in_c
 
 def test_a_step_the_page_replaces_inside_the_document_stops_the_turn_still_waiting_for_the_model(tmp_path_factory):
     # Intent: «cualquier clic o tecla tuya te da el control»: the step the page swaps in under a waiting turn is not left
-    # to send the model's next request; the server is told to stop it before the replacing fill asks for anything.
+    # to send the model's next request; the window tells the server to stop it before the replacing fill asks for anything.
+    # What the server then does (no further provider request) is observed over HTTP, by the stop test of
+    # test_formulario_agente_ventana.py: this one only counts the window's own messages.
     held = WORKDAY_STUB.replace("if (message.scope.length === 0) return Promise.resolve({ok: true, helps: [], fields: []});",
                                 "if (message.scope.length === 0 && window.sent.filter((m) => m.type === 'agent').length > 1) return Promise.resolve({ok: true, helps: [], fields: []});\n  if (message.scope.length === 0) return new Promise((resolve) => { window.releaseFirst = resolve; });")
     with workday_page(tmp_path_factory, held) as page:
@@ -496,6 +562,51 @@ def test_a_label_the_person_can_edit_and_text_typed_in_an_editor_never_reach_the
         assert "q_city" not in names and "q_phone" not in names
         described = page.eval("JSON.stringify(MiBusquedaForm.describe())")
         assert "Note-4471" not in described
+    finally:
+        page.close()
+
+
+def test_the_cv_and_the_letter_the_rules_attached_stay_two_files_in_two_fields_when_the_person_checks(chrome):
+    # Intent (the form agent leaves attachments to the rules): after the rules attach both documents, «Comprobar ahora»
+    # reads the form and changes neither file, presses nothing and sends nothing.
+    page = chrome.open((FIXTURES / "teamtailor.html").as_uri() + "?job=1234567")
+    context = page.isolated()
+    try:
+        page.eval(WATCH, context)
+        page.eval(FORM_JS, context)
+        decisions = prefill.plan(prefill.descriptors(page.eval("MiBusquedaForm.describe()", context)), DATA, "k", "teamtailor",
+                                 note="Nota.", pdf=True, note_pdf=True)
+        files = {"resume": {"name": "CV.pdf", "data": "JVBERi0xLjQK"}, "note": {"name": "Carta.pdf", "data": "JVBERi0xLjQK"}}
+        vacancy = json.dumps({"destinations": ["file:///jobs/1234567/applications"]})
+        page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, {json.dumps(files)}, {{track: true, vacancy: {vacancy}}})", context, wait=True)
+        attached = "[...document.querySelectorAll('input[type=file]')].map((i) => [...i.files].map((f) => f.name))"
+        assert sorted(sum(page.eval(attached), [])) == ["CV.pdf", "Carta.pdf"]
+        before = page.eval(attached)
+        page.eval(PANEL % "[]", context)
+        assert shown_sentence(page).startswith("Última comprobación:")
+        assert page.eval(attached) == before
+    finally:
+        page.close()
+
+
+def test_the_text_prepared_for_the_provider_holds_nothing_typed_in_an_editor_inside_a_question(chrome, form_world):
+    # Intent: nothing the person typed leaves; observed where it would leave, in every request the scripted model receives,
+    # for the description the page's real code made and the scope the page reported.
+    page = bridge_page(chrome)
+    try:
+        page.eval("document.getElementsByName('q_city')[0].closest('label').insertAdjacentHTML('afterbegin', '<span contenteditable>Zapotlanejo-9137</span>')")
+        page.eval("document.body.insertAdjacentHTML('beforeend', '<div contenteditable>Note-4471</div>')")
+        inside = set(page.eval("MiBusquedaForm.scopeIds()"))
+        fields = [f for f in page.eval("MiBusquedaForm.describe()") if f["id"] in inside]
+        assert any(f["name"] == "q_city" for f in fields)  # the question stays; only the typed words are left out of it
+        described = prefill.descriptors(fields)
+        decisions = prefill.plan(described, DATA, ROLE["key"], "greenhouse", pdf=False)
+        sent = []
+        api = script([("leer_formulario", {})], [("terminar", {})], sent=sent)
+        agent.run(agent.Context(ROLE, described, decisions, DATA, TODAY), keychain=Reads(), api=api, names=None)
+        text = json.dumps(sent, ensure_ascii=False)
+        assert "currently based" in text  # the question itself reached the model
+        assert "Zapotlanejo-9137" not in text and "Note-4471" not in text
     finally:
         page.close()
 

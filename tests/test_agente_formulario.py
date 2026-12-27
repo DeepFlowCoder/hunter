@@ -388,6 +388,10 @@ def test_a_second_request_that_fails_keeps_the_first_as_answered_and_is_itself_u
     labels = [label for label, _ in agent.RUNS[(ROLE["key"], "")][0]["sent"]]
     assert any(label.startswith("Envío 1 a ") and "respuesta recibida" in label for label in labels)
     assert any(label.startswith("Intento 2 a ") and "sin respuesta confirmada" in label for label in labels)
+    rows = [json.loads(line) for line in (sr.DIR / "uso.jsonl").read_text(encoding="utf-8").splitlines()]
+    ok = [r for r in rows if r["via"] == agent.USE and r["ok"]]
+    assert [(r["input_tokens"], r["output_tokens"]) for r in ok] == [(2000, 300)]  # the confirmed first answer's units are recorded
+    assert any(r["via"] == agent.USE and not r["ok"] for r in rows)
 
 
 def test_a_run_stops_before_the_next_request_when_the_model_is_switched_while_it_works(form_world):
@@ -665,6 +669,10 @@ def test_only_the_listed_paraphrases_are_the_same_question_anything_else_is_left
     assert not agent.same_declaration("Do you need visa sponsorship?", "Will you now require sponsorship?")  # «will» is another time
     assert agent.same_declaration("Do you need visa sponsorship?", "Do you currently require sponsorship?")
     assert not agent.same_declaration(saved, "Are you able to legally work in Mexico?")
+    # Intent (equivalence by explicit match): «now or in the future» is part of what is asked, and «required» inside a question is not a mark.
+    assert not agent.same_declaration("Do you currently need visa sponsorship?", "Do you require visa sponsorship now or in the future?")
+    assert not agent.same_declaration("Are you required to relocate?", "Are you relocate?")
+    assert agent.same_declaration("Do you need visa sponsorship?", "Do you currently require visa sponsorship? (required)")
     assert not agent.same_declaration(saved, "Do you have the legal right to work in Mexico after graduating?")
 
 
@@ -675,6 +683,8 @@ def test_a_bare_country_code_is_not_the_whole_phone_but_the_number_with_its_code
     assert not agent.answers_datum("Country code", source)
     assert not agent.answers_datum("Do you have a mobile phone?", source)  # a question about having one, not for the number
     assert agent.answers_datum("Your mobile phone", source)
+    assert not agent.answers_datum("Please, do you have a mobile phone?", source)  # only the listed request openings ask for the datum
+    assert agent.answers_datum("What is your phone number?", source)
 
 
 def test_a_question_only_the_forty_first_control_could_have_is_no_work_for_the_agent(form_world):
@@ -685,6 +695,21 @@ def test_a_question_only_the_forty_first_control_could_have_is_no_work_for_the_a
     ctx = context(fields=form)
     assert agent.has_work(form[-1:], ctx.decisions, DATA, ROLE["key"])
     assert not agent.has_work(form, ctx.decisions, DATA, ROLE["key"])
+    # Before the application form is known the cut is not made: the first forty of the whole document are not its controls.
+    assert agent.has_work(form, ctx.decisions, DATA, ROLE["key"], capped=False)
+
+
+def test_the_turn_is_spent_only_when_the_run_accepts_a_control_and_a_source(form_world):
+    # Intent: a step with nothing the agent can fill must keep the load's one turn (decided with the catalogue that fits).
+    spent = []
+    school = [field("f1", "text", "School phone number", name="q1")]
+    api = script([("terminar", {})])
+    with pytest.raises(agent.Unavailable, match="nada que el agente"):
+        agent.run(context(fields=school), keychain=Reads(), api=api, names=None, accepted=lambda: spent.append(1))
+    assert spent == [] and api.sent == []
+    mobile = [field("f1", "text", "Mobile number (include country code)", name="q1")]
+    agent.run(context(fields=mobile), keychain=Reads(), api=api, names=None, accepted=lambda: spent.append(api.sent[:]))
+    assert spent == [[]]  # accepted before the first request goes out
 
 
 def test_a_saved_yes_with_no_option_to_carry_it_spends_no_turn(form_world):
