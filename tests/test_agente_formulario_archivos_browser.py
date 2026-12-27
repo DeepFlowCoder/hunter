@@ -13,6 +13,11 @@ from tests.support_agente_puente import BRIDGE_JS, FORM_JS, HOSTILE, OPEN_PANEL,
 
 pytestmark = needs_chrome
 
+# The file field's own inline outline, and its priority: Hunter's pending mark is orange and important.
+FILE_OUTLINE = "(s => s.getPropertyValue('outline') + '|' + s.getPropertyPriority('outline'))(document.querySelector('input[type=file]').style)"
+PENDING_OUTLINE = "3px solid rgb(196, 127, 0)|important"
+PAGE_OUTLINE = "1px dotted rgb(0, 0, 255)|"
+
 
 @pytest.mark.parametrize("who", ["window", "window-site-empties", "key", "other-file", "dropped"],
                          ids=["no-intervention", "site-empties-the-field", "key-on-the-field", "other-file-chosen", "same-name-dropped"])
@@ -266,12 +271,13 @@ def test_a_picker_that_fails_to_open_lets_the_person_keep_a_same_name_file_and_o
         page.close()
 
 
-@pytest.mark.parametrize("how", ["confirms", "confirms-and-the-site-empties-the-field", "leaves-it-empty"])
+@pytest.mark.parametrize("how", ["confirms", "confirms-and-the-site-empties-the-field", "confirms-with-the-panel-closed", "leaves-it-empty"])
 def test_a_picker_the_window_saw_open_gets_no_copy_and_the_panel_follows_what_the_person_does(bridge_chrome, tmp_path, how):
     # Intent (a field the person acted on is never rewritten, the person's control ends the agent's turn, and the panel says who
     # attached what): the window answers choosing when the person's own file panel is open; the field stays pending and no
-    # request reaches the agent, and a file chosen afterwards leaves «Te tocan» for «Elegiste tú» without asking again. The
-    # double never closes a dialog: person-cancels only observes the pending field.
+    # request reaches the agent, and a file chosen afterwards leaves «Te tocan» for «Elegiste tú» without asking again, and the
+    # field loses Hunter's pending outline (the page's own comes back), also with the panel closed. The double never closes a
+    # dialog: leaves-it-empty only observes the pending field.
     mine = tmp_path / "elsewhere" / "CV.pdf"
     mine.parent.mkdir()
     mine.write_bytes(b"%PDF-1.4 the person's own CV, not Hunter's\n")
@@ -285,15 +291,25 @@ def test_a_picker_the_window_saw_open_gets_no_copy_and_the_panel_follows_what_th
             ? (window.sent.push(m), Promise.resolve({handed: false, choosing: true}))
             : send(m);
           // A page that uploads the chosen file and empties the field in a handler registered before Hunter's bridge exists.
-          document.querySelector('input[type=file]').addEventListener('input', (e) => { if (window.empties) e.target.value = ''; });""")
+          document.querySelector('input[type=file]').addEventListener('input', (e) => { if (window.empties) e.target.value = ''; });
+          document.querySelector('input[type=file]').style.outline = '1px dotted rgb(0, 0, 255)';  // the page's own""")
         page.eval(FORM_JS)
         page.eval(BRIDGE_JS)
         page.wait(f"({PANEL_TEXT}).includes('No pude llenarlo')")  # pending for the person, nothing attached by Hunter
         assert page.eval("document.querySelector('input[type=file]').files.length") == 0
+        assert page.eval(FILE_OUTLINE) == PENDING_OUTLINE
         assert not page.eval("window.sent.some((m) => m.type === 'agent' && !m.stop)")
         page.eval("window.changes = 0; document.addEventListener('change', () => { window.changes += 1; }, true)")
         confirms = how != "leaves-it-empty"
-        if confirms:
+        if how == "confirms-with-the-panel-closed":
+            page.eval("""[...document.getElementById('mi-busqueda-panel').shadowRoot.querySelectorAll('button')]
+              .find((b) => b.getAttribute('aria-label') === 'Cerrar').click()""")
+            root = page.chrome.send("DOM.getDocument", {}, page.session)["root"]["nodeId"]
+            node = page.chrome.send("DOM.querySelector", {"nodeId": root, "selector": "input[type=file]"}, page.session)["nodeId"]
+            page.chrome.send("DOM.setFileInputFiles", {"files": [str(mine)], "nodeId": node}, page.session)
+            page.wait(f"{FILE_OUTLINE} === {json.dumps(PAGE_OUTLINE)}")
+            assert not page.eval("!!document.getElementById('mi-busqueda-panel')")  # the closed panel stays closed
+        elif confirms:
             page.eval("""
               window.panelHost = document.getElementById('mi-busqueda-panel');
               [...window.panelHost.shadowRoot.querySelectorAll('button')].find((b) => b.textContent === 'Comprobar ahora').click();
@@ -302,6 +318,7 @@ def test_a_picker_the_window_saw_open_gets_no_copy_and_the_panel_follows_what_th
             node = page.chrome.send("DOM.querySelector", {"nodeId": root, "selector": "input[type=file]"}, page.session)["nodeId"]
             page.chrome.send("DOM.setFileInputFiles", {"files": [str(mine)], "nodeId": node}, page.session)
             page.wait(f"({PANEL_TEXT}).includes('Elegiste tú el archivo')")
+            assert page.eval(FILE_OUTLINE) == PAGE_OUTLINE  # Hunter's pending outline went, and the page's own is back
             assert "No pude llenarlo" not in page.eval(PANEL_TEXT)
             kept = page.eval("(async () => { const f = document.querySelector('input[type=file]').files; return [f.length, f[0] && f[0].name, f[0] && await f[0].text()]; })()", wait=True)
             assert kept == ([0, None, None] if how == "confirms-and-the-site-empties-the-field" else [1, "CV.pdf", mine.read_text()])
@@ -312,6 +329,7 @@ def test_a_picker_the_window_saw_open_gets_no_copy_and_the_panel_follows_what_th
             assert "Última comprobación" in text and "Cambió algo después" in text and "Si cambias algo" not in text
         else:
             assert "Elegiste tú" not in page.eval(PANEL_TEXT)
+            assert page.eval(FILE_OUTLINE) == PENDING_OUTLINE
     finally:
         page.close()
 
@@ -351,11 +369,14 @@ def test_a_same_name_file_that_arrives_while_the_window_denies_the_hand_off_is_t
         page.close()
 
 
+@pytest.mark.parametrize("agent", [True, False], ids=["agent-on", "agent-off"])
 @pytest.mark.parametrize("when", ["after-the-picker-opened", "before-the-picker-opened"])
-def test_a_same_name_file_the_page_announces_itself_is_kept_and_attributed_to_nobody(bridge_chrome, tmp_path, when):
+def test_a_same_name_file_the_page_announces_itself_is_kept_and_attributed_to_nobody(bridge_chrome, tmp_path, when, agent):
     # Intent (the panel says «CV subido» only for a file the window delivered, and «Elegiste tú» only for one the person chose):
     # a page that restores a same-name file and fires its own change, before or after Hunter's picker is asked to open, with the
-    # window denying. The turn stops, and the panel does not say the person took the page.
+    # window denying. The turn stops, and the panel does not say the person took the page. The field stays pending, and its row
+    # says a file appeared that the person did not choose (with the agent off it is the only line that says so), never
+    # «No pude llenarlo» beside a field that holds a file.
     page = bridge_chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
     try:
         page.eval(OPEN_PANEL)
@@ -364,15 +385,15 @@ def test_a_same_name_file_the_page_announces_itself_is_kept_and_attributed_to_no
           const send = window.webkit.messageHandlers.hunter.postMessage;
           window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
             ? (window.sent.push(m), new Promise((resolve) => { window.releaseFile = (handed) => resolve({handed}); }))
-            : send(m);
+            : m.type === "fill" ? send(m).then((a) => ({...a, agente: %s})) : send(m);
           HTMLInputElement.prototype.showPicker = function () {};
           window.restore = () => {
             const input = document.querySelector('input[type=file]');
             const transfer = new DataTransfer();
-            transfer.items.add(new File(["%PDF-1.4 restored by the page\\n"], "CV.pdf", {type: "application/pdf"}));
+            transfer.items.add(new File(["%%PDF-1.4 restored by the page\\n"], "CV.pdf", {type: "application/pdf"}));
             input.files = transfer.files;
             input.dispatchEvent(new Event("change", {bubbles: true}));
-          };""")
+          };""" % ("true" if agent else "false"))
         page.eval(FORM_JS)
         page.eval(BRIDGE_JS)
         page.wait("window.sent.some((m) => m.type === 'attach')")
@@ -384,10 +405,14 @@ def test_a_same_name_file_the_page_announces_itself_is_kept_and_attributed_to_no
         if when == "after-the-picker-opened":
             page.eval("window.restore()")
         page.eval("window.releaseFile(false)")
-        page.wait(f"({PANEL_TEXT}).includes('No pude llenarlo')")
+        page.wait(f"({PANEL_TEXT}).includes('Te tocan 1')")
         text = page.eval(PANEL_TEXT)
+        assert "Apareció un archivo que no elegiste: revisa que sea el que quieres enviar." in text
+        assert "No pude llenarlo" not in text
         assert "CV subido" not in text and "Elegiste tú" not in text and "Tomaste el control" not in text
-        page.wait(f"({PANEL_TEXT}).includes('sin que lo eligieras')")  # the turn stopped for a reason that is true
+        assert page.eval(FILE_OUTLINE) == PENDING_OUTLINE  # still the person's to review
+        if agent:
+            page.wait(f"({PANEL_TEXT}).includes('sin que lo eligieras')")  # the turn stopped for a reason that is true
         kept = page.eval("(async () => { const f = document.querySelector('input[type=file]').files; return [f.length, f[0] && f[0].name, f[0] && await f[0].text()]; })()", wait=True)
         assert kept == [1, "CV.pdf", "%PDF-1.4 restored by the page\n"]
         assert not page.eval("window.sent.some((m) => m.type === 'agent' && !m.stop)")
@@ -434,6 +459,9 @@ def test_a_file_the_person_chooses_while_hunter_waits_on_the_next_field_leaves_t
         assert page.eval("document.querySelector('input[name=cover_letter]').files[0]?.name") == "Carta.pdf"
         kept = page.eval("(async () => { const f = document.querySelector('input[name=resume]').files; return [f.length, f[0] && await f[0].text()]; })()", wait=True)
         assert kept == [1, mine.read_text()]
+        # Chosen before the summary was drawn: the CV field carries no pending outline of Hunter's, the letter Hunter's filled one.
+        assert page.eval(FILE_OUTLINE.replace("input[type=file]", "input[name=resume]")) == "|"
+        assert page.eval(FILE_OUTLINE.replace("input[type=file]", "input[name=cover_letter]")) == "3px solid rgb(26, 127, 55)|important"
     finally:
         page.close()
 

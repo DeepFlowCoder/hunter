@@ -55,8 +55,10 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     /// The PDFs Hunter's server answered for this page load, by the bridge's name for them ("resume", "note"): the only
     /// files this window ever hands to a page.
     private var archivos: [String: (nombre: String, datos: Data)] = [:]
-    /// The one open panel a hand-off may answer, set only while the window's call into that frame runs.
-    private var entrega: (marco: WKFrameInfo, copia: URL)?
+    /// The one open panel a hand-off may answer, set only while the window's call into that frame runs, with the PDF it hands.
+    /// Its copy is written only when WebKit asks for that panel: a hand-off the bridge declines (a field that already holds
+    /// a file, a hand-off the person cancelled, a picker that does not open) leaves no copy of the CV on the Mac.
+    private var entrega: (marco: WKFrameInfo, archivo: (nombre: String, datos: Data))?
     private var entregada = false
     private var eligiendo = false  // the person's own file panel is open
     /// This window's private folder (0700) of the copies it handed to the page, each 0600 in a folder of its own. WebKit
@@ -215,8 +217,10 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     func webView(_ w: WKWebView, runOpenPanelWith o: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         if let e = entrega, VentanaFormulario.mismoMarco(e.marco, f) {
             entrega = nil
+            // No copy, no file: the hand-off reports nothing handed, and form.js makes the file in the page instead.
+            guard let copia = copiar(e.archivo) else { completionHandler(nil); return }
             entregada = true
-            completionHandler([e.copia])
+            completionHandler([copia])
             return
         }
         eligiendo = true
@@ -301,8 +305,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         // The person already opened their own panel: Hunter's copy never goes over what they are choosing, and the bridge is told why.
         if eligiendo { responder(["handed": false, "choosing": true], nil); return }
         guard entrega == nil, let cual = cuerpo["which"] as? String, let a = archivos[cual], let marca = cuerpo["token"] as? String,
-              let copia = copiar(a) else { responder(["handed": false], nil); return }
-        entrega = (marco, copia)
+              VentanaFormulario.nombreDeCopia(a.nombre) else { responder(["handed": false], nil); return }
+        entrega = (marco, a)
         entregada = false
         web.callAsyncJavaScript("return globalThis.HunterEntrega(marca)", arguments: ["marca": marca], in: marco,
                                 in: VentanaFormulario.mundo) { [weak self] r in
@@ -315,10 +319,16 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         }
     }
 
+    /// A name a copy may take: one plain file name, never a path or a hidden file. Checked before the hand-off starts, so a
+    /// PDF that could not be copied never opens the field's picker.
+    static func nombreDeCopia(_ nombre: String) -> Bool {
+        !nombre.isEmpty && !nombre.hasPrefix(".") && nombre == (nombre as NSString).lastPathComponent
+    }
+
     /// A copy of one PDF under its own name, in a folder of its own: the CV and the note may share a name.
     private func copiar(_ a: (nombre: String, datos: Data)) -> URL? {
         let fm = FileManager.default
-        guard !a.nombre.isEmpty, !a.nombre.hasPrefix("."), a.nombre == (a.nombre as NSString).lastPathComponent else { return nil }
+        guard VentanaFormulario.nombreDeCopia(a.nombre) else { return nil }
         if carpetaDeCopias == nil {
             VentanaFormulario.borrarCopiasHuerfanas(en: temporal)
             let c = temporal.appendingPathComponent("hunter-formulario-\(getpid())-\(UUID().uuidString)", isDirectory: true)

@@ -41,6 +41,9 @@
   // origin is there) that the person later filled with a file of their own: told to the panel, which would otherwise keep asking
   // for it. Watched from the moment a field is left pending, because the page may consume the file before the summary exists.
   let picked = new Set();
+  // The file fields of the current step whose hand-off ended pending because a file neither the person nor Hunter put there
+  // appeared in them (the page's own, or one it restored): their row says so instead of asking the person to fill an empty field.
+  let foreign = new Set();
   let watching = new AbortController();
   // What the panel last drew for the current step, before the late choices are applied to it.
   let base = null;
@@ -80,7 +83,10 @@
       // Anything but Hunter's own delivery or a plain failure means the person (or the page) is at the field: the turn of the step that
       // asked ends there, never that of a later step this slow answer outlived.
       if (result !== true && result !== false && step === at) {
-        if (result === "held" && unsure && !choosing && !state.cancelled) stopWhy = "Un archivo apareció en un campo sin que lo eligieras: el agente se detuvo y no escribió nada.";
+        if (result === "held" && unsure && !choosing && !state.cancelled) {
+          stopWhy = "Un archivo apareció en un campo sin que lo eligieras: el agente se detuvo y no escribió nada.";
+          foreign.add(input);
+        }
         epoch += 1;
         stopWaiting();
       }
@@ -89,7 +95,8 @@
         window.addEventListener("input", (event) => {
           if (event.target !== input || !event.isTrusted || input.files.length === 0 || step !== at) return;
           picked.add(input);
-          if (base && form.panelOpen()) form.update(project(base));
+          // Also with the panel closed: the field's pending outline goes either way.
+          if (base) form.update(project(base));
         }, { capture: true, signal: watching.signal });
       }
       return result;
@@ -157,6 +164,7 @@
     watching.abort();
     watching = new AbortController();
     picked = new Set();
+    foreign = new Set();
     base = null;
     stopWhy = null;
     const described = form.describe();
@@ -172,8 +180,10 @@
     // "manual": the person put a file in that field themselves; it is neither Hunter's attachment nor a task left for them.
     const chosen = results.filter((r) => r.action === "file" && r.done === "manual");
     const filled = results.filter((r) => r.action !== "leave" && r.done && r.done !== "manual");
+    const noteOf = (r) => (r.action === "file" && foreign.has(form.targetOf(r.id))
+      ? "Apareció un archivo que no elegiste: revisa que sea el que quieres enviar." : "No pude llenarlo: hazlo tú.");
     const left = results.filter((r) => r.action === "leave" || !r.done)
-      .map((r) => (r.action === "leave" ? r : { ...r, note: "No pude llenarlo: hazlo tú." }));
+      .map((r) => (r.action === "leave" ? r : { ...r, note: noteOf(r) }));
     results.filter((r) => r.done !== "manual").forEach((r) => form.mark(r.id, r.action !== "leave" && r.done));
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
     const summary = { company: answer.company, title: answer.title, vacancy: answer.vacancy, filled, left, chosen,

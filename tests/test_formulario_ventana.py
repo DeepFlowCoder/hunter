@@ -60,7 +60,11 @@ CURRICULUM = ("<!doctype html><meta charset=utf-8><title>Apply</title><style>lab
               "<label for=email>Email</label><input id=email type=email>"
               "<label for=resume>Resume/CV</label><input id=resume type=file accept=.pdf style='width:30em'>"
               "<button type=submit>Submit application</button></form><script src=/harness.js></script>")
-PAGES = {"/enlaces.html": LINKS, "/curriculum.html": CURRICULUM, "/marcos.html": frames_page(True), "/marcos-vacia.html": frames_page(False), "/widget.html": WIDGET, "/tarde.html": LATE}
+# The same form whose CV field the page filled itself before Hunter's fill, as a site that restores an earlier upload may.
+OCCUPIED = CURRICULUM + ("<script>const t = new DataTransfer();"
+                         " t.items.add(new File(['%PDF-1.4 restored by the page'], 'CV_Ana_Ficticia.pdf', {type: 'application/pdf'}));"
+                         " const r = document.getElementById('resume'); r.files = t.files; r.dispatchEvent(new Event('change', {bubbles: true}));</script>")
+PAGES = {"/enlaces.html": LINKS, "/curriculum.html": CURRICULUM, "/curriculum-ocupado.html": OCCUPIED, "/marcos.html": frames_page(True), "/marcos-vacia.html": frames_page(False), "/widget.html": WIDGET, "/tarde.html": LATE}
 
 
 @pytest.fixture
@@ -183,6 +187,18 @@ def test_the_cv_field_shows_the_pdfs_own_name_and_its_copy_leaves_with_the_windo
     assert values["first_name"] == "Ana" and values["email"] == "ana@example.com"
     assert (submitted, clicked, json.loads(click_log)) == ("0", "0", [])  # the chooser opened without a click; nothing sent
     assert len(calls) == 1
+
+
+def test_a_cv_field_the_page_already_filled_keeps_its_file_and_no_copy_of_the_cv_is_written(harness, running, role, employer, tmp_path, monkeypatch):
+    """Intent: the window writes its private copy of the CV only when it hands the CV to a field. A field that already holds a
+    file gets no picker from the bridge, so no copy of the CV reaches the Mac's disk and the page's own file stays."""
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-cv-ocupado", "curriculum-ocupado.html")
+    assert got["lleno"], got
+    assert "paneles" not in got and "pidioArchivo" not in got, got  # no file panel was asked for, Hunter's or the person's
+    assert got["carpeta"] is False and got["copias"] == [], got
+    uploads = json.loads(got["subidas"])  # what the page's own change handler read: its own file, once
+    assert [(u["field"], u["name"], u["size"]) for u in uploads] == [("resume", "CV_Ana_Ficticia.pdf", 29)], uploads
+    assert got["enElCampo"] == "1|CV_Ana_Ficticia.pdf|29", got
 
 
 def test_quitting_hunter_with_a_form_window_open_removes_the_copy_of_the_cv(harness, running, role, employer, tmp_path, monkeypatch):
