@@ -62,7 +62,8 @@
   // again (the window program calls `resume`), and one ask is never answered twice at once.
   let wasFilled = false, asking = false;
   // The first ask of a load starts with the fill, and the fill draws nothing before it is answered: a click already on record
-  // is heard before any panel can invite another one. `trySend` takes this same answer for its own first ask.
+  // is heard before any panel can invite another one. The server only knows a permit once the fill has taken this load's pass,
+  // so this early answer is never a permit's answer: `trySend` reuses it only when the fill did not succeed, and asks again after it.
   let firstAsk = null, firstTaken = false;
   const knownClick = async () => {
     const early = firstAsk && await firstAsk;
@@ -83,7 +84,7 @@
     if (window !== window.top || asking) return;
     asking = true;
     try {
-      const first = await (firstAsk && !firstTaken ? (firstTaken = true, firstAsk) : native.postMessage({ type: "enviar" }).catch(() => null));
+      const first = await (firstAsk && !firstTaken && !wasFilled ? (firstTaken = true, firstAsk) : native.postMessage({ type: "enviar" }).catch(() => null));
       if (first?.uncertain === true && first.reason) { stopped(first); return; } // a click already on record: «No lo repitas», on any load
       if (clickedHere && first?.need !== "reading" && !first?.quiet) { stopped(first); return; } // the click was seen and the answer was lost or failed in transport: still «No lo repitas»
       if (first?.quiet || !wasFilled) return;

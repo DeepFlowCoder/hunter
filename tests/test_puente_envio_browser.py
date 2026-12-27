@@ -80,7 +80,27 @@ def test_after_the_fill_the_bridge_asks_once_with_the_reading_and_no_value(chrom
         # the bytes Chrome really holds in the file field, read by the window: the digest of the 9 bytes the plan carried
         assert [x["value"] for x in asked["sent"] if x["type"] == "file"] == [f"CV.pdf|9|{hashlib.sha256(base64.b64decode('JVBERi0xLjQK')).hexdigest()}"]
         assert all(set(f) >= {"id", "label", "kind"} for f in asked["fields"])
-        assert types(page, context).count("enviar") == 2 and page.eval("window.submitted") == 0  # the plain ask, then the reading
+        assert types(page, context).count("enviar") == 3 and page.eval("window.submitted") == 0  # the early ask, the plain ask after the fill, then the reading
+    finally:
+        page.close()
+
+
+# Hunter's server knows a permit only once the fill has taken the pass of this load: before that it answers silence.
+PASS_FIRST = """const orig = webkit.messageHandlers.hunter.postMessage;
+globalThis.passTaken = false;
+webkit.messageHandlers.hunter.postMessage = async (m) => {
+  const answer = await orig(m);
+  if (m.type === 'fill') globalThis.passTaken = true;
+  return m.type === 'enviar' && !m.reading && !globalThis.passTaken ? {quiet: true} : answer;
+};"""
+
+
+def test_a_permit_is_asked_again_after_the_fill_because_the_early_ask_leaves_before_the_pass_exists(chrome):
+    page, context = window(chrome, inside=PASS_FIRST)
+    try:
+        asked = wait_for(page, context, "enviar")["reading"]
+        assert asked["state"] == "ready"
+        assert page.eval("passTaken", context) is True
     finally:
         page.close()
 
@@ -94,7 +114,8 @@ def test_without_a_live_permit_the_page_is_never_read_for_sending(chrome):
         page.eval(BRIDGE_JS, context)
         page.wait("posted.some(m => m.type === 'enviar')", timeout=15, context=context)
         page.eval("new Promise((done) => setTimeout(done, 1500))", context, wait=True)
-        assert [m for m in page.eval("posted", context) if m["type"] == "enviar"] == [{"type": "enviar"}]
+        asks = [m for m in page.eval("posted", context) if m["type"] == "enviar"]
+        assert asks and all(m == {"type": "enviar"} for m in asks)  # plain asks only: no reading ever leaves
     finally:
         page.close()
 
