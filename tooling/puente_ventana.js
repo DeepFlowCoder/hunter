@@ -35,9 +35,13 @@
   // that follows is the bridge's own; any earlier one, even of a same-name file, is the person's.
   // manual: the person chose or dropped a file there meanwhile, so that choice is theirs and is never rewritten.
   const receiving = new Map();
-  // The file fields whose hand-off ended pending (the person's own picker was open, or a drop was refused), by which file: a file
-  // chosen there later is told to the panel, which would otherwise keep asking for it.
-  const held = new Map();
+  // The file fields whose hand-off ended pending (the person's own picker was open, a drop was refused, or a file of unknown
+  // origin is there) that the person later filled with a file of their own: told to the panel, which would otherwise keep asking
+  // for it. Watched from the moment a field is left pending, because the page may consume the file before the summary exists.
+  let picked = new Set();
+  let watching = new AbortController();
+  // What the panel last drew for the current step, before the late choices are applied to it.
+  let base = null;
 
   function ownDelivery(event) {
     const state = receiving.get(event.target);
@@ -50,19 +54,35 @@
   async function handOff(input, file, which) {
     const mark = String(++marks);
     let took = false;
+    let unsure = false;  // a same-name file arrived while the picker was Hunter's, but the page, not the person or WebKit, announced it
+    const at = step;
     const state = { name: file.name.normalize(), manual: false, cancelled: false, started: false };
     // Read at WebKit's own change event, before the page's handlers, which may upload the file and empty the field.
     // Only a file that arrives while the window's own picker is open can be Hunter's: the same name alone proves nothing.
     const saw = (event) => {
-      if (event.target === input) took = state.started && !state.cancelled && input.files.length === 1 && input.files[0].name.normalize() === state.name;
+      if (event.target !== input) return;
+      if (!(state.started && !state.cancelled && input.files.length === 1 && input.files[0].name.normalize() === state.name)) return;
+      if (event.isTrusted) took = true; else unsure = true;
     };
     let confirmed = false;  // the window said it answered the picker with its copy
     let choosing = false;   // the window said the person's own picker was open when Hunter asked
 
     // A file in the field that the window did not confirm is the person's, never Hunter's.
+    // A file the page announced itself is attributed to nobody: it stays, and stays pending.
     const outcome = () => {
-      const result = state.manual ? "manual" : state.cancelled ? "held" : took ? (confirmed ? true : "manual") : choosing ? "held" : false;
-      if (result === "held") held.set(which, input);
+      const result = state.manual ? "manual" : state.cancelled ? "held" : took ? (confirmed ? true : "manual") : choosing || unsure ? "held" : false;
+      if (result !== true && result !== false) {
+        // Anything but Hunter's own delivery or a plain failure means the person (or the page) is at the field: the turn ends there.
+        epoch += 1;
+        stopWaiting();
+      }
+      if (result === "held") {
+        input.addEventListener("input", (event) => {
+          if (!event.isTrusted || input.files.length === 0 || step !== at) return;
+          picked.add(input);
+          if (base && form.panelOpen()) draw(base);
+        }, { signal: watching.signal });
+      }
       return result;
     };
     window.addEventListener("change", saw, true);
@@ -73,7 +93,7 @@
       confirmed = !!answer && answer.handed === true;
       choosing = !!answer && answer.choosing === true;
       if (!state.cancelled && (!answer || answer.handed !== true)) return outcome();
-      for (let i = 0; i < 20 && !took && !state.cancelled; i += 1) await new Promise((done) => setTimeout(done, 100));
+      for (let i = 0; i < 20 && !took && !unsure && !state.cancelled; i += 1) await new Promise((done) => setTimeout(done, 100));
       // A drop the page refuses leaves the field empty: it is neither Hunter's file nor a chosen one, so it stays pending.
       for (let i = 0; i < 5 && state.cancelled && !state.manual; i += 1) await new Promise((done) => setTimeout(done, 100));
       return outcome();
@@ -122,7 +142,10 @@
     stopWaiting();
     const asked = epoch;
     const mine = step;
-    held.clear();
+    watching.abort();
+    watching = new AbortController();
+    picked = new Set();
+    base = null;
     const described = form.describe();
     const answer = await native.postMessage({ type: "fill", fields: described });
     if (!answer || answer.quiet) return { ok: false, quiet: true };
@@ -142,31 +165,27 @@
     const summary = { company: answer.company, title: answer.title, vacancy: answer.vacancy, filled, left, chosen,
                       upload: sent("resume") ? answer.file : null, noteUpload: sent("note") ? answer.note_file : null,
                       warnings: answer.warnings || [], check: window === window.top ? form.inspect : undefined };
-    form.panel(summary);
-    watchHeld(summary, mine);
+    for (const item of left) if (item.action === "file") item.target = form.targetOf(item.id);
+    draw(summary);
     if (answer.agente && window === window.top) {
-      agent(summary, asked, page, mine).catch(() => { if (step === mine && form.panelOpen()) form.panel(summary); });
+      agent(summary, asked, page, mine).catch(() => { if (step === mine && form.panelOpen()) draw(summary); });
     }
     return { ok: true };
   }
 
-  // A file the person chooses in a field left pending moves it from «Te tocan» to what they chose, without writing anything.
-  function watchHeld(summary, mine) {
-    for (const [which, input] of held) {
-      input.addEventListener("input", (event) => {
-        const at = summary.left.findIndex((r) => r.action === "file" && r.which === which);
-        if (!event.isTrusted || input.files.length === 0 || at < 0 || step !== mine) return;
-        summary.chosen.push(...summary.left.splice(at, 1));
-        if (form.panelOpen()) form.panel(summary);
-      }, { once: true });
-    }
+  // The panel shows the step's last state with the files the person chose in pending fields moved from «Te tocan» to what they chose:
+  // nothing is written, and what the agent and the answered questions already changed on screen stays as it was.
+  function draw(view) {
+    base = view;
+    const mine = (item) => item.action === "file" && picked.has(item.target);
+    form.panel({ ...view, left: view.left.filter((item) => !mine(item)), chosen: [...view.chosen, ...view.left.filter(mine)] });
   }
 
   // The form agent's one turn: what the plan left, answered only from the person's own data by code. Its decisions go
   // through form.apply onto controls still empty, like every fill; nothing here presses or sends.
   async function agent(summary, asked, page, mine) {
     // Nothing below draws a panel the person closed, and every way out leaves the panel without the waiting line.
-    const show = (extra) => { if (step === mine && form.panelOpen()) form.panel({ ...summary, ...extra }); };
+    const show = (extra) => { if (step === mine && form.panelOpen()) draw({ ...summary, ...extra }); };
     const stopped = (why = "Tomaste el control de la página: el agente se detuvo y no escribió nada.") =>
       show({ agent: { filled: [], helps: [why] } });
     if (epoch !== asked) return stopped(); // the person already touched the page: no turn is started
