@@ -687,6 +687,13 @@ def test_a_saved_eligibility_answer_is_chosen_and_marked_in_the_page_and_stops_a
         assert any(SPONSORSHIP.rstrip("*").split(" to work")[0] in row for row in rows(page, context))
     finally:
         page.close()
+    action, fields = press_button(chrome, tmp_path, b.get(BASE)[2], "Guardar respuesta", pregunta=SPONSORSHIP.rstrip("*"), respuesta="Yes")
+    assert b.post(action, fields)[0] == 303  # edited: the same question now saved as Yes
+    page, context = run_bridge(chrome, running, role, fixture="greenhouse", saved={"consent_marketing": "no"})
+    try:
+        assert page.eval("document.getElementById('question_3').selectedOptions[0].text") == "Yes"
+    finally:
+        page.close()
     action, fields = press_button(chrome, tmp_path, b.get("/prellenado")[2], "Borrar")
     assert b.post(action, fields)[0] == 303
     page, context = run_bridge(chrome, running, role, fixture="greenhouse", saved={"consent_marketing": "no"})
@@ -739,16 +746,57 @@ def test_a_member_of_the_group_that_is_enabled_but_hidden_counts_as_a_second_equ
         page.close()
 
 
-def test_a_pressed_state_that_is_not_the_saved_option_is_not_called_the_rule(chrome, running, role):
-    """Intent (plan: «resaltado para revisar»): a Yes/No pair whose page presses No beside the clicked Yes does not show the
-    rule's Yes as the answer, so it is not reported as done."""
+@pytest.mark.parametrize("order", [("No", "Yes"), ("Yes", "No")])
+def test_a_pressed_state_that_is_not_the_saved_option_is_not_called_the_rule(chrome, running, role, order):
+    """Intent (plan: «resaltado para revisar»): a Yes/No pair whose page presses both buttons beside the clicked Yes does not
+    show the rule's Yes as the answer, whichever button comes first, so it is not reported as done."""
     page, context = run_bridge(chrome, running, role)
     try:
-        page.eval("""document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div id=ash><label>Are you a veteran?</label>
-          <button type=button aria-pressed=false>No</button><button type=button aria-pressed=false>Yes</button></div>`);
-          document.querySelectorAll('#ash button')[1].addEventListener('click', () => document.querySelectorAll('#ash button').forEach((o) => o.setAttribute('aria-pressed', 'true')));""")
+        buttons = "".join(f"<button type=button aria-pressed=false>{name}</button>" for name in order)
+        page.eval(f"""document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div id=ash><label>Are you a veteran?</label>{buttons}</div>`);
+          [...document.querySelectorAll('#ash button')].find((b) => b.textContent === 'Yes').addEventListener('click',
+            () => document.querySelectorAll('#ash button').forEach((o) => o.setAttribute('aria-pressed', 'true')));""")
         question = next(f for f in page.eval("MiBusquedaForm.describe({windowOnly: true})", context) if f["kind"] == "buttons")
         rule = {"id": question["id"], "label": question["label"], "action": "fill", "value": "Yes", "origin": "regla", "category": "demografica"}
         assert page.eval(f"MiBusquedaForm.apply([{json.dumps(rule)}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)[0]["done"] is False
+    finally:
+        page.close()
+
+
+def test_a_no_for_a_subscription_box_is_not_reported_when_a_later_write_of_the_pass_ticks_the_box(chrome, running, role):
+    """Intent (plan: a saved No stays No): the box was off when the rule looked, but the page ticks it while the pass writes the
+    next answer, so the pass does not report the No as done."""
+    page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "no", "salary": PAY})
+    try:
+        page.eval("""document.getElementById('question_15').addEventListener('change', () => { document.getElementById('newsletter').checked = true; });
+          document.getElementById('newsletter').checked = false; document.getElementById('question_15').value = ''""")
+        raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
+        assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
+        status, answer = win(running.app, "/llenar/ventana/llenar",
+                             {"key": role, "load": "later-write", "url": FORM_URL, "main": True, "fields": raw}, cred=credential(running))
+        assert status == 200
+        off = [d for d in answer["fields"] if d["action"] == "off" and d["label"] == "Send me the marketing newsletter"]
+        write = [d for d in answer["fields"] if d["label"] == "What is your expected salary range?" and d["action"] == "fill"]
+        assert off and write
+        ordered = off + write  # the box is judged before the write that ticks it
+        results = page.eval(f"MiBusquedaForm.apply({json.dumps(ordered)}, {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        assert checked(page, "newsletter") is True
+        assert [r["done"] for r in results if r["action"] == "off"] == [False]
+    finally:
+        page.close()
+
+
+def test_a_question_the_door_stops_answering_as_the_rule_loses_its_outline_at_the_next_step(chrome, running, role):
+    """Intent (the approved plan: what the rule marked returns to the person when it is revoked): the salary menu the rule
+    chose and outlined is left by the door at the next step, and the outline goes though the person's choice stays."""
+    page, context = run_bridge(chrome, running, role)
+    try:
+        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
+        raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
+        question = next(d for d in raw if d["label"] == "What is your expected salary range?")
+        left = {"id": question["id"], "label": question["label"], "action": "leave", "reason": "sueldo"}
+        page.eval(f"MiBusquedaForm.apply([{json.dumps(left)}], {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        assert page.eval("document.getElementById('question_15').style.outline") == ""
+        assert page.eval("document.getElementById('question_15').value") == "2"
     finally:
         page.close()

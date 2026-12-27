@@ -549,8 +549,9 @@
       return on ? optionLabel(on) : "";
     }
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return clean(target.value);
-    const on = target && target.querySelector("button[aria-pressed=true], button[aria-checked=true]");
-    return on ? clean(on.textContent) : "";
+    // Two buttons pressed at once is no answer: the first one in the page is not the one that is chosen.
+    const on = target ? target.querySelectorAll("button[aria-pressed=true], button[aria-checked=true]") : [];
+    return on.length === 1 ? clean(on[0].textContent) : "";
   }
 
   // A menu drawn by script or a button pair without a pressed state has no value to read back: it is judged as before, by being answered.
@@ -559,7 +560,7 @@
   const readable = (target) => target instanceof HTMLSelectElement || Array.isArray(target) || stateful(target)
     || (target instanceof HTMLInputElement && kindOf(target, "text") === "text");
   const stillApplied = (d, target) => Boolean(target && realControls(target).every((el) => el.isConnected))
-    && (d.action === "tick" ? target.checked : d.action === "fill" && (readable(target) ? shownAnswer(target) === d.value : answered(target)));
+    && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && (readable(target) ? shownAnswer(target) === d.value : answered(target)));
 
   // The mark of an answer that stopped being the rule's (the person changed it) goes with it.
   function unmark(target) {
@@ -576,6 +577,12 @@
         if (stop(d)) break; // the person took the page back, or the control is no longer the one asked about: not one more write
         const target = controls.get(d.id);
         const key = (readings.get(d.id) || {}).key;
+        const rule = d.origin === "regla";
+        // A question the rule marked and that is no longer the rule's answer (revoked, or the door now leaves it) loses its mark.
+        if (windowOnly && !rule && applied.has(key)) {
+          applied.delete(key);
+          if (target) unmark(target);
+        }
         if (onlyEmpty && d.action !== "off") {
           // A question a rule already settled is never written again: if the person corrected it, or it no longer holds what
           // the rule put there, it is theirs now. One that still stands stays in the panel, so the next step does not drop it.
@@ -588,7 +595,6 @@
         }
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
-        const rule = d.origin === "regla";
         // A control the person edited is theirs for every later step too, even after they put it back as it was.
         if (rule && d.action !== "off" && target && realControls(target).some((el) => touched.has(el))) handled.add(key);
         const stale = rule && !(windowOnly && current(d, target, page, given));  // a rule never writes into a question that changed
@@ -624,7 +630,7 @@
     // A later write may have changed an earlier answer of this pass: what no longer shows the rule's option is not listed as done.
     for (const r of results) {
       const target = controls.get(r.id);
-      if (windowOnly && r.origin === "regla" && r.done && (r.action === "tick" || (r.action === "fill" && readable(target))) && !stillApplied(r, target)) {
+      if (windowOnly && r.origin === "regla" && r.done && (r.action === "tick" || r.action === "off" || (r.action === "fill" && readable(target))) && !stillApplied(r, target)) {
         r.done = false;
         unmark(target);
       }
