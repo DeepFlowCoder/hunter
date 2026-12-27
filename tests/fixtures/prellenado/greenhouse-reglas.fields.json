@@ -26,7 +26,8 @@
   "options": [
    "Yes",
    "No"
-  ]
+  ],
+  "required": true
  },
  {
   "id": "f3",
@@ -84,7 +85,8 @@
   "type": "checkbox",
   "name": "terms",
   "label": "I agree to the Terms of Use and the Privacy Policy*",
-  "options": []
+  "options": [],
+  "required": true
  },
  {
   "id": "f9",

@@ -122,6 +122,25 @@ def test_a_rule_and_an_ordinary_answer_to_the_same_question_live_side_by_side(tm
     assert prefill.answer_id(saved[0]) != prefill.answer_id(saved[1])
 
 
+def test_a_consent_names_an_act_and_an_object_and_a_subcategory_is_not_the_saved_status():
+    assert one("Do you have marketing experience?", "select", ["Yes", "No"], {"consents": {}})["action"] == "leave"
+    assert one("Do you have marketing experience?", standing={"consents": {"marketing": "no"}})["action"] == "leave"
+    assert one("I acknowledge*", standing={"consents": {"consent_required": "yes"}})["action"] == "leave"  # an act without an object
+    options = ["Yes", "No", "Prefer not to say"]
+    assert one("Are you a protected veteran?", "select", options, {"demographic": {"veteran": "yes"}})["action"] == "leave"
+
+
+def test_an_ordinary_answer_and_a_different_rule_for_one_question_are_announced():
+    question = "Are you legally authorized to work in Mexico?"
+    form = prefill.descriptors([{"id": "f0", "kind": "select", "type": "select", "name": "q", "label": question,
+                                 "options": ["Yes", "No"]}])
+    plain = {"question": question, "answer": "Yes", "scope": "all", "kind": "choice"}
+    rule = {**plain, "answer": "No", "origin": "regla"}
+    plan = prefill.plan(form, {**ANA, "answers": [plain, rule]}, "k", "greenhouse")
+    assert plan[0]["value"] == "Yes" and fijas.conflicts(form, plan, [rule]) == [question]
+    assert fijas.conflicts(form, plan, [{**rule, "answer": "Yes"}]) == []
+
+
 def test_the_ai_and_legal_veto_covers_a_demographic_label_too():
     standing = {"demographic": {"gender": fijas.PREFER_NOT}}
     options = ["Man", "Woman", "Prefer not to say"]

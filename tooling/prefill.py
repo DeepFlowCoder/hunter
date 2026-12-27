@@ -179,15 +179,17 @@ def load_data(path=None):
         raise ValueError("data/postular.yaml no es válido; corrígelo o bórralo y guárdalo desde la app.")
     out: dict[str, Any] = {key: str(data.get(key) or "").strip() for key, _, _ in FIELDS}
     out["answers"] = [x for x in data.get("answers") or [] if isinstance(x, dict) and x.get("question")]
-    if data.get("standing"):
-        out["standing"] = data["standing"]  # tooling/respuestas_fijas.py owns its shape and refuses a damaged one
+    if "standing" in data and data["standing"] not in (None, {}):
+        out["standing"] = data["standing"]  # tooling/respuestas_fijas.py owns its shape; an empty list is damage, not absence
     return out
 
 
 def _write_data(data, path=None):
     keep = {key: data.get(key, "") for key, _, _ in FIELDS}
     keep["answers"] = data.get("answers") or []
-    if data.get("standing"):
+    if data.get("standing") not in (None, {}):
+        from tooling import respuestas_fijas  # imported here: that module imports this one
+        respuestas_fijas.clean(data["standing"])  # a damaged block is refused, never rewritten (the file's bytes stay)
         keep["standing"] = data["standing"]
     text = ("# Mis datos: privado (data/ está en .gitignore). La app lo reescribe al guardar.\n"
             + yaml.safe_dump(keep, allow_unicode=True, sort_keys=False))
@@ -217,7 +219,7 @@ def answer_id(answer):
 
 
 def save_answer(question, answer, scope, kind, path=None, origin=None):
-    """`origin` «regla» marks an answer saved from Mis respuestas fijas: only the form window reads it (`plan(standing=True)`)."""
+    """`origin` «regla» marks an answer saved from Mis respuestas fijas: only the form window's post-pass reads it."""
     question, answer = str(question or "").strip()[:300], str(answer or "").strip()
     if not question or not answer or len(answer) > 2500:
         raise ValueError("Escribe una respuesta de hasta 2500 caracteres.")
@@ -330,8 +332,8 @@ def identities(row, source=None, deep=False):
 def vacancy(row, url):
     """{"destinations": [...]} (the application address Hunter builds for the chosen role) when `url` is that role's own
     posting or application page, else None: a recognised page of another role, or another page of this role (a contact
-    path), identifies nothing for the form window. The role's own file is read here after the plan was recorded, so a
-    failed read only withholds the identity."""
+    path), identifies nothing for the form window. The role's own file is read here, so a failed read only
+    withholds the identity (and, for the window, its standing answers)."""
     try:
         found = route(url)
         known = identities(row, deep=True)
@@ -894,17 +896,18 @@ def receipts(row):
 
 def record(row, url, system, decisions, upload, today, note_upload=None):
     """Append what was handed to the browser: field labels, never the values, plus the file hash. A field the person's
-    own standing answer filled (tooling/respuestas_fijas.py) also names its category; its label is the question or
-    consent text exactly as the page asked it."""
+    own standing answer proposes (tooling/respuestas_fijas.py) is listed apart under `rules`, never under `filled`: its
+    label is the question or consent text exactly as the page asked it, with its category. It is what the window was told
+    to do, not what the page took; the window's panel shows the result."""
     root = documents.role_root(row)
     previous = receipts(row)
     parts = urllib.parse.urlsplit(url)  # tracking or referral query strings stay out of the receipt
     url = urllib.parse.urlunsplit(parts._replace(query=parts.query if "/embed/" in parts.path else "", fragment=""))
     entry = {"date": today, "at": dt.datetime.now().isoformat(timespec="seconds"), "url": url, "system": system,
-             "filled": [d["label"] for d in decisions if d["action"] not in {"leave", "off"}],
+             "filled": [d["label"] for d in decisions if d["action"] != "leave" and d.get("origin") != "regla"],
              "left": [[d["label"], d["reason"]] for d in decisions if d["action"] == "leave"],
              "file": upload, "note_file": note_upload}
-    rules = [[d["label"], d["category"]] for d in decisions if d.get("origin") == "regla" and d["action"] != "off"]
+    rules = [[d["label"], d["category"]] for d in decisions if d.get("origin") == "regla"]
     if rules:
         entry["rules"] = rules
     bank.private_write(a._inside(root / ".prellenado.json", root),

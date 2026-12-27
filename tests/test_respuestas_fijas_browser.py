@@ -9,11 +9,13 @@ listed under «Con tu regla» in the panel. The macOS WebKit window cannot run h
 what the real door (`/llenar/ventana/llenar`) answers for the page's live descriptors; everything after it is shipped code.
 """
 import json
+import sqlite3
 
 import pytest
 
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
 from tests.support_formulario_ui import credential, win
+from tests.support_app import _key
 from tests.support_prefill import FORM_URL
 
 pytestmark = needs_chrome
@@ -37,8 +39,8 @@ def chrome(tmp_path_factory):
 
 
 def run_bridge(chrome, running, role, fixture="greenhouse-reglas", saved=None, before="", at_answer="", url=FORM_URL):
-    """Saves the rules, opens the fixture, asks the real door for the page's live descriptors and lets the bridge apply
-    its answer; `at_answer` runs inside the native call, as a page changing under the person would."""
+    """Saves the rules and opens the fixture. The bridge's own native message is read, its fields go to the real door and
+    the door's answer is what the bridge gets back; `at_answer` runs just before, as a page changing under the person would."""
     b = running.browser
     scope = {"salary_scope": role} if (saved or ALL).get("salary") else {}
     assert b.post(BASE, {"csrf": b.csrf(), **(saved or ALL), **scope})[0] == 303
@@ -48,21 +50,29 @@ def run_bridge(chrome, running, role, fixture="greenhouse-reglas", saved=None, b
     page.eval(FORM_JS, context)
     if before:
         page.eval(before)
-    raw = page.eval("MiBusquedaForm.describe()", context)
+    page.eval("""globalThis.webkit = {messageHandlers: {hunter: {postMessage: (m) => new Promise((resolve) => {
+      window.sent = m; window.reply = resolve; })}}};""", context)
+    page.eval(BRIDGE_JS, context)
+    page.wait("window.sent", context=context)
+    sent = page.eval("window.sent", context)
+    assert sent["type"] == "fill"
     assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
     status, answer = win(running.app, "/llenar/ventana/llenar",
-                         {"key": role, "load": f"l{next(LOADS)}", "url": url, "main": True, "fields": raw},
+                         {"key": role, "load": f"l{next(LOADS)}", "url": url, "main": True, "fields": sent["fields"]},
                          cred=credential(running))
     assert status == 200
-    page.eval(f"""globalThis.webkit = {{messageHandlers: {{hunter: {{postMessage: async () => {{ {at_answer}
-      return {json.dumps({"ok": True, **answer})}; }}}}}}}};""", context)
-    page.eval(BRIDGE_JS, context)
+    page.eval(f"{at_answer}; window.reply({json.dumps({'ok': True, **answer})})", context)
     page.wait("window.panels && window.panels.length", context=context)
     return page, context
 
 
 def rows(page, context):
     return page.eval("[...window.panels.at(-1).querySelectorAll('details li')].map((li) => li.textContent)", context)
+
+
+def left_rows(page, context):
+    return page.eval("[...window.panels.at(-1).querySelectorAll('li')].filter((li) => !li.closest('details'))"
+                     ".map((li) => li.querySelector('b').textContent)", context)
 
 
 def checked(page, name):
@@ -95,8 +105,7 @@ def test_a_box_saved_as_no_that_the_page_already_ticked_is_left_to_the_person(ch
                                before="document.getElementById('newsletter').checked = true")
     try:
         assert checked(page, "newsletter") is True  # never unticked by Hunter
-        left = page.eval("window.panels.at(-1).textContent", context)
-        assert "Send me the marketing newsletter" in left and "hazlo tú" in left
+        assert "Send me the marketing newsletter" in left_rows(page, context)
     finally:
         page.close()
 
@@ -111,9 +120,11 @@ def test_a_box_the_person_unticks_is_not_ticked_again_by_a_later_step_even_when_
         status, answer = win(running.app, "/llenar/ventana/llenar",
                              {"key": role, "load": "again", "url": FORM_URL, "main": True, "fields": raw}, cred=credential(running))
         page.eval("MiBusquedaForm.describe().length", context)
-        again = json.dumps(answer["fields"]) if status == 200 else "[]"
-        page.eval(f"MiBusquedaForm.apply({again}, {{}}, {{onlyEmpty: true, windowOnly: true}})", context, wait=True)
-        assert checked(page, "terms") is False
+        assert status == 200 and [d["label"] for d in answer["fields"] if d["action"] == "tick" and d.get("origin") == "regla"] \
+            == ["I agree to the Terms of Use and the Privacy Policy*", "I certify that the information in this application is true and complete",
+                "Send me the marketing newsletter"]
+        page.eval(f"MiBusquedaForm.apply({json.dumps(answer['fields'])}, {{}}, {{onlyEmpty: true, windowOnly: true}})", context, wait=True)
+        assert checked(page, "terms") is False  # the person's untick stands though the node was replaced
     finally:
         page.close()
 
@@ -138,9 +149,10 @@ def test_a_ticked_box_found_at_a_later_step_against_a_saved_no_is_reported_not_s
 
 def test_nothing_is_written_when_the_page_changes_while_the_door_answers(chrome, running, role):
     page, context = run_bridge(chrome, running, role, at_answer="""
-      document.querySelector('label[for=question_10]').textContent = 'Do you accept the arbitration clause?';
-      document.getElementById('terms').closest('label').lastChild.textContent = ' I agree to the arbitration clause';""")
+      document.querySelector('label[for=question_10]').childNodes[0].textContent = 'I have read and accept the Privacy Policy (updated). ';
+      document.getElementById('terms').closest('label').childNodes[1].textContent = ' I agree to the Terms of Use (updated)';""")
     try:
+        assert page.eval("document.querySelector('label[for=question_10]').textContent").startswith("I have read and accept the Privacy Policy (updated)")
         assert page.eval("document.getElementById('question_10').value") == ""  # the question changed: no rule writes there
         assert checked(page, "terms") is False
         assert page.eval("document.getElementById('question_15').value") == "2"  # an unchanged question still fills
@@ -166,18 +178,82 @@ def test_a_box_in_a_disabled_fieldset_is_neither_ticked_nor_counted_as_done(chro
       for (const id of ['truth', 'newsletter']) document.getElementById('fs').append(document.getElementById(id).closest('label'));""")
     try:
         assert checked(page, "truth") is False  # a click on it would do nothing; it is reported as the person's to tick
-        left = page.eval("window.panels.at(-1).textContent", context)
+        left = left_rows(page, context)
         assert "I certify that the information in this application is true and complete" in left
         assert "Send me the marketing newsletter" in left  # a «no» is not «kept off» on a control Hunter cannot trust
     finally:
         page.close()
 
 
-def test_the_lever_demographics_fill_from_the_saved_choice_through_the_same_bridge(chrome, running, role):
-    page, context = run_bridge(chrome, running, role, fixture="lever", saved={"demo_gender": "prefer_not", "demo_race": "prefer_not"})
+def test_the_lever_demographics_fill_from_the_saved_choice_through_the_same_bridge_for_a_lever_role(chrome, running, role):
+    lever = _key(running, "Operations Manager")
+    sqlite3.connect(running.db).execute("UPDATE opportunities SET status='To Apply' WHERE key=?", (lever,)).connection.commit()
+    page, context = run_bridge(chrome, running, lever, fixture="lever", saved={"demo_gender": "prefer_not", "demo_race": "prefer_not"},
+                               url=lever + "/apply")
     try:
         listed = rows(page, context)
         assert "What is your gender identity?" in listed and "Race" in listed
         assert page.eval("window.submitted") == 0
+    finally:
+        page.close()
+
+
+def test_a_salary_the_person_clears_is_not_filled_again_at_the_next_step(chrome, running, role):
+    page, context = run_bridge(chrome, running, role)
+    try:
+        assert page.eval("document.getElementById('question_15').value") == "2"
+        page.eval("document.getElementById('question_15').value = ''")
+        raw = page.eval("MiBusquedaForm.describe()", context)
+        assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
+        status, answer = win(running.app, "/llenar/ventana/llenar",
+                             {"key": role, "load": "step2", "url": FORM_URL, "main": True, "fields": raw}, cred=credential(running))
+        assert status == 200 and any(d["label"] == "What is your expected salary range?" and d["action"] == "fill" for d in answer["fields"])
+        page.eval("MiBusquedaForm.describe().length", context)
+        page.eval(f"MiBusquedaForm.apply({json.dumps(answer['fields'])}, {{}}, {{onlyEmpty: true, windowOnly: true}})", context, wait=True)
+        assert page.eval("document.getElementById('question_15').value") == ""
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("change", [
+    "document.body.insertAdjacentHTML('beforeend', '<form id=other></form>'); document.getElementById('other').append(document.getElementById('question_15'))",
+    "document.getElementById('question_15').insertAdjacentHTML('beforeend', '<option value=9>MXN 90,000 per month</option>')",
+    "document.getElementById('question_15').querySelector('option[value=\\'2\\']').disabled = true",
+], ids=["moved to another form", "option no longer unique", "option no longer selectable"])
+def test_a_choice_that_changed_under_the_door_is_left_to_the_person(chrome, running, role, change):
+    page, context = run_bridge(chrome, running, role, at_answer=change)
+    try:
+        assert page.eval("document.getElementById('question_15').value") == ""
+        assert "What is your expected salary range?" in left_rows(page, context)
+    finally:
+        page.close()
+
+
+def test_a_consent_that_stopped_being_required_is_not_written(chrome, running, role):
+    page, context = run_bridge(chrome, running, role, at_answer="""
+      const select = document.getElementById('question_10'); select.required = false; select.setAttribute('aria-required', 'false');
+      document.querySelector('label[for=question_10] .required').remove();""")
+    try:
+        assert page.eval("document.getElementById('question_10').value") == ""
+    finally:
+        page.close()
+
+
+def test_a_group_disabled_option_is_neither_described_nor_chosen_and_a_required_radio_group_says_so(chrome):
+    page = chrome.open((FIXTURES / "greenhouse-reglas.html").as_uri())
+    context = page.isolated()
+    try:
+        page.eval(FORM_JS, context)
+        page.eval("""document.body.insertAdjacentHTML('beforeend', `
+          <select id=grouped><option value=''>Select</option><optgroup label=g disabled><option value=1>Woman</option></optgroup>
+            <option value=2>Man</option></select>
+          <fieldset><legend>Do you accept the data processing terms?</legend>
+            <label><input type=radio name=dp value=y required> Yes</label><label><input type=radio name=dp value=n required> No</label></fieldset>`)""")
+        select = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["options"] == ["Man"])
+        chosen = page.eval(f"MiBusquedaForm.apply([{json.dumps({'id': select['id'], 'action': 'fill', 'value': 'Woman', 'label': select['label']})}], {{}})",
+                           context, wait=True)[0]
+        assert chosen["done"] is False and page.eval("document.getElementById('grouped').value") == ""
+        radios = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["kind"] == "radio" and f["name"] == "dp")
+        assert radios.get("required") is True
     finally:
         page.close()

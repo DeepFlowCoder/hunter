@@ -56,7 +56,8 @@
   "type": "file",
   "name": "resume",
   "label": "Resume/CV*",
-  "options": []
+  "options": [],
+  "required": true
  },
  {
   "id": "f7",
@@ -91,7 +92,8 @@
   "options": [
    "Yes",
    "No"
-  ]
+  ],
+  "required": true
  },
  {
   "id": "f11",

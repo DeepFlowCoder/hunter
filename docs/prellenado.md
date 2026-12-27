@@ -95,7 +95,7 @@ vuelve a pulsar el icono.
 | **Te deja** | Consentimientos de marketing, SMS, WhatsApp, privacidad o términos | Siempre |
 | **Te deja** | «¿Usaste IA?» | Siempre; respóndela tú, con honestidad |
 | **Te deja** | Preguntas Sí/No de elegibilidad nuevas (visa, patrocinio, autorización, años de experiencia…) | Hasta que guardes tu respuesta para esa misma pregunta |
-| **Te deja** | Otros archivos, captchas, y las listas o botones Sí/No de demografía, sueldo, consentimientos, «¿Usaste IA?» y elegibilidad sin respuesta guardada | Siempre en la extensión; la ventana llena solo lo que guardaste en Mis respuestas fijas |
+| **Te deja** | Other files, captchas, and the Yes/No lists or buttons for demographics, salary, consents, «¿Usaste IA?» and eligibility without a saved answer | Always in the extension; the window fills only what you saved in Mis respuestas fijas |
 | **Nunca toca** | Los botones Enviar, Apply, Next, Continue, Save (y sus versiones en español), «Apply with LinkedIn», linkedin.com | La extensión no corre en linkedin.com; el único código que pulsa algo es `press()` y la prueba revisa que lo rechaza |
 
 Las respuestas de motivación («¿por qué quieres trabajar aquí?») se guardan

@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 import re
 
+import pytest
+
 from tooling import app_core, prefill
 from tests.support_formulario_ui import credential, win
 from tests.support_prefill import ANA, FIXTURES, FORM_URL, ext, pair
@@ -90,12 +92,12 @@ def test_a_bad_demographic_entry_is_said_in_a_sentence_and_saves_nothing(running
 
 
 def test_a_damaged_standing_block_answers_a_page_and_keeps_the_file_and_the_form_still_fills(running, role):
-    prefill._write_data({**prefill.load_data(), "standing": {"consents": "yes"}})
+    Path(prefill.DATA_PATH).write_text("standing:\n  consents: yes\n", encoding="utf-8")
     b = running.browser
     status, _, page = b.get(BASE)
     assert status == 200 and "no son válidas" in page
     assert save(b, consent_certify_truth="yes")[0] == 303
-    assert prefill.load_data()["standing"] == {"consents": "yes"}  # never overwritten
+    assert Path(prefill.DATA_PATH).read_text(encoding="utf-8") == "standing:\n  consents: yes\n"  # never overwritten
     status, answer = window_fill(running, role)
     assert status == 200 and not any(d.get("origin") for d in answer["fields"])
     assert any("no son válidas" in w for w in answer.get("warnings", []))
@@ -113,7 +115,7 @@ def test_the_window_gets_the_saved_answers_marked_regla_and_the_receipt_keeps_th
     assert got["I agree to resolve disputes through binding arbitration"]["action"] == "leave"
     receipt, = prefill.receipts(app_core.find_row(role, running.targets))
     assert [TERMS, "consent_required"] in receipt["rules"]
-    assert TERMS in receipt["filled"] and PAY not in json.dumps(receipt)
+    assert TERMS not in receipt["filled"] and PAY not in json.dumps(receipt)  # proposed to the window, not «filled»
 
 
 def test_the_extensions_own_door_never_applies_the_saved_answers(running, role, stub_credential_store):
@@ -142,6 +144,16 @@ def test_another_recognised_ad_of_the_same_site_gets_no_standing_answer(running,
     assert PAY not in json.dumps(answer["fields"])
 
 
+def test_two_different_saved_answers_to_one_question_are_announced_in_the_panel(running, role):
+    question = "Are you legally authorized to work in Mexico?"
+    prefill.save_answer(question, "Yes", "all", "choice")
+    prefill.save_answer(question, "No", "all", "choice", origin="regla")
+    raw = [{"id": "f0", "kind": "select", "type": "select", "name": "q", "label": question, "options": ["Yes", "No"]}]
+    status, answer = window_fill(running, role, raw)
+    assert status == 200 and answer["fields"][0]["value"] == "Yes" and "origin" not in answer["fields"][0]
+    assert any("dos respuestas distintas" in w for w in answer["warnings"])
+
+
 def test_an_application_sub_page_of_the_same_posting_gets_no_standing_answer(running, role):
     b = running.browser
     assert save(b, consent_consent_required="yes", salary=PAY, salary_scope=role)[0] == 303
@@ -152,13 +164,13 @@ def test_an_application_sub_page_of_the_same_posting_gets_no_standing_answer(run
     assert status == 200 and not any(d.get("origin") for d in answer["fields"]) and PAY not in json.dumps(answer["fields"])
 
 
-def test_a_saved_no_is_never_recorded_in_the_receipt_as_done(running, role):
+def test_the_receipt_lists_a_rule_as_proposed_with_its_text_and_never_as_filled(running, role):
     b = running.browser
     assert save(b, consent_marketing="no", consent_certify_truth="yes")[0] == 303
     assert window_fill(running, role)[0] == 200
     receipt, = prefill.receipts(app_core.find_row(role, running.targets))
     news = "Send me the marketing newsletter"
-    assert news not in receipt["filled"] and [news, "marketing"] not in receipt["rules"]
+    assert news not in receipt["filled"] and [news, "marketing"] in receipt["rules"]  # a «no» is a proposal, never done
     assert ["I certify that the information in this application is true and complete", "certify_truth"] in receipt["rules"]
 
 
@@ -175,13 +187,15 @@ def test_the_screen_has_no_form_inside_another_and_the_buttons_belong_to_their_o
     assert "Guardar mis respuestas" in main and "sueldo/borrar" not in main
 
 
-def test_a_damaged_file_is_said_and_never_overwritten_by_any_writer_of_mis_datos(running, role):
-    raw = "standing: [1, 2]\nfirst_name: [unclosed\n"
+@pytest.mark.parametrize("raw", ["standing: [1, 2]\nfirst_name: [unclosed\n", "standing: []\nfirst_name: Ana\n",
+                                 "standing: yes\nfirst_name: Ana\n", "standing:\n  consents:\n    sms: [maybe]\nfirst_name: Ana\n"])
+def test_a_damaged_file_is_said_and_never_overwritten_by_any_writer_of_mis_datos(running, role, raw):
     Path(prefill.DATA_PATH).write_text(raw, encoding="utf-8")
     b = running.browser
     assert b.get(BASE)[0] == 200 and b.get("/prellenado")[0] == 200
     for path, form in ((BASE, {"consent_certify_truth": "yes"}), ("/prellenado/datos", ANA),
-                       (BASE + "/elegibilidad", {"pregunta": "Q?", "respuesta": "Yes"}), (BASE + "/sueldo/borrar", {"k": "x"})):
+                       (BASE + "/elegibilidad", {"pregunta": "Q?", "respuesta": "Yes"}), (BASE + "/sueldo/borrar", {"k": "x"}),
+                       ("/prellenado/respuesta/borrar", {"aid": "abc"})):
         assert b.post(path, {"csrf": b.csrf(), **form})[0] == 303
     assert Path(prefill.DATA_PATH).read_text(encoding="utf-8") == raw
 

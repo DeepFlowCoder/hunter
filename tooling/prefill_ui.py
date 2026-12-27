@@ -483,9 +483,11 @@ class Views:
             decisions = prefill.restrict(fields, decisions)
         elif standing and (vacancy := prefill.vacancy(row, url)):  # only the role's own application page, by the strict check
             try:
-                decisions = respuestas_fijas.apply(
-                    fields, decisions, data.get("standing"), row["key"],
-                    [x for x in data["answers"] if x.get("origin") and x.get("scope") in {"all", row["key"]}])
+                rules = [x for x in data["answers"] if x.get("origin") and x.get("scope") in {"all", row["key"]}]
+                for label in respuestas_fijas.conflicts(fields, decisions, rules):
+                    warnings.append(f"Guardaste dos respuestas distintas para «{label[:80]}»: usé la normal, no tu regla de la ventana. "
+                                    "Borra una en Mis datos.")
+                decisions = respuestas_fijas.apply(fields, decisions, data.get("standing"), row["key"], rules)
             except ValueError as exc:  # a damaged block: the form fills without it and the panel says why
                 warnings.append(str(exc))
         upload = note_upload = None

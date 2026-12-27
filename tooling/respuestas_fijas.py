@@ -59,6 +59,10 @@ LEGAL = _rx(r"arbitrat\w*", r"arbitraje", r"background", r"antecedentes", r"non 
 NEGATED = _rx(r"do not", r"don't", r"dont", r"not", r"never", r"no", r"opt out", r"unsubscribe", r"decline",
               r"no quiero", r"no deseo", r"no acepto", r"sin")
 CERTIFY = _rx(r"certif\w*", r"declar\w*", r"attest\w*", r"affirm\w*", r"warrant\w*", r"represent\w*", r"swear")
+# A consent states an act of agreeing, receiving or being kept: a question about marketing experience is not one.
+CONSENT_ACT = _rx(r"agree\w*", r"accept\w*", r"consent\w*", r"acknowledg\w*", r"authori[sz]\w*", r"allow\w*", r"permit\w*",
+                  r"opt in", r"receiv\w*", r"subscrib\w*", r"keep me", r"send me", r"contact me", r"notify me", r"would you like",
+                  r"acepto", r"autorizo", r"recibir", r"suscrib\w*", r"deseo")
 # Every word of a required consent's own statement: anything else in the label is a further obligation the person decides.
 CONSENT_WORDS = _rx(r"i", r"we", r"have", r"read", r"and", r"accept", r"agree", r"acknowledge", r"consent", r"to", r"the", r"of",
                     r"use", r"my", r"our", r"that", r"understand", r"policy", r"policies", r"notice", r"statement", r"conditions",
@@ -67,7 +71,7 @@ CONSENT_WORDS = _rx(r"i", r"we", r"have", r"read", r"and", r"accept", r"agree", 
                     r"mis", r"doy", r"consentimiento", r"tratamiento", r"datos", r"del", r"a", r"e", r"reconozco", r"entiendo")
 DEMOGRAPHIC_WORDS = _rx(r"what", r"which", r"how", r"is", r"are", r"am", r"your", r"you", r"do", r"have", r"a", r"an", r"the", r"of",
                         r"please", r"select", r"choose", r"identify", r"yourself", r"as", r"self", r"identification", r"identity",
-                        r"status", r"voluntary", r"optional", r"protected", r"and", r"or", r"i", r"one", r"best", r"describes?",
+                        r"status", r"voluntary", r"optional", r"and", r"or", r"i", r"one", r"best", r"describes?",
                         r"cual", r"es", r"tu", r"eres", r"tienes", r"una", r"un", r"de", r"la", r"el", r"por", r"favor", r"selecciona",
                         r"estado", r"identidad", r"voluntario", r"opcional", r"y", r"o")
 SALARY_WORDS = _rx(r"what", r"is", r"are", r"your", r"you", r"the", r"a", r"an", r"and", r"or", r"please", r"select", r"enter",
@@ -88,7 +92,7 @@ CONSENT_TYPES = (
     ("marketing", _rx(r"marketing", r"newsletter", r"promotional", r"promociones", r"communications?", r"comunicaciones",
                       r"subscribe\w*", r"suscrib\w*", r"opt in")),
     ("consent_required", _rx(r"privacy", r"privacidad", r"gdpr", r"terms", r"terminos", r"data processing",
-                             r"tratamiento de (?:mis )?datos", r"consent to (?:the )?(?:processing|collection)", r"acknowledg\w*")),
+                             r"tratamiento de (?:mis )?datos", r"consent to (?:the )?(?:processing|collection)")),
 )
 # One question per type: a label naming two of them, or one that asks about accommodations, is not the saved question.
 DEMOGRAPHIC_TYPES = (
@@ -205,6 +209,8 @@ def consent_kind(label, *, required=True):
         return None
     kinds = {kind for kind, rx in CONSENT_TYPES if rx.search(text)}
     kind = next(iter(kinds)) if len(kinds) == 1 else None
+    if kind and not CONSENT_ACT.search(text):
+        return None
     if kind == "consent_required" and not (required and _only(text, CONSENT_WORDS)):
         return None
     return kind
@@ -236,7 +242,7 @@ def _vetoed(label):
 
 
 def _consent(field, standing, reason):
-    marked = bool(field.get("required")) or str(field["label"]).rstrip().endswith("*")
+    marked = bool(field.get("required")) or str(field["label"]).rstrip().endswith(("*", "\u2731"))
     kind = consent_kind(field["label"], required=marked)
     if reason == "desconocida" and kind != "certify_truth":
         return None  # only the certification is recognised outside the plan's own consent words
@@ -302,4 +308,19 @@ def apply(fields, decisions, standing, role_key, answers=()):
             if not found and reason in {"elegibilidad", "opcion", "desconocida"}:
                 found = _eligibility(field, answers)
         out.append(found or decision)
+    return out
+
+
+def conflicts(fields, decisions, answers):
+    """Labels where the plan already filled an ordinary saved answer and a window rule for the same question differs: the
+    ordinary answer wins (Chrome's behaviour is unchanged) and the person is told, to keep one of them."""
+    out = []
+    for field, decision in zip(fields, decisions):
+        if decision["action"] != "fill" or decision.get("origin"):
+            continue
+        for saved in answers:
+            same = _N(saved.get("question")) == _N(field["label"])
+            if same and field["kind"] in CHOICE and _N(saved.get("answer")) != _N(decision.get("value")):
+                out.append(field["label"])
+                break
     return out

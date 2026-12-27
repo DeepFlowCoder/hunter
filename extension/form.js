@@ -23,8 +23,9 @@
   };
   let controls = new Map();
   let labels = new Map();
+  let keys = new Map();  // id -> the question's identity across steps (label, name, form), for corrections the person made
   let boxes = new Map();  // id -> {owner, label} of each lone checkbox as describe() read it
-  const handled = new Set();  // questions (by label) a standing answer already settled: a later step never undoes the person's correction, even if the page replaces the node
+  const handled = new Set();  // questions a standing answer already settled: a later step never undoes the person's correction, even if the page replaces the node
   let guards = 0;
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
@@ -148,6 +149,7 @@
     controls = new Map();
     labels = new Map();
     boxes = new Map();
+    keys = new Map();
     const out = [];
     const groups = new Map();
     for (const el of document.querySelectorAll("input, select, textarea")) {
@@ -168,9 +170,9 @@
         continue;
       }
       const entry = { id: `f${out.length}`, kind: kindOf(el, type), type, name, label: labelOf(el), options: [] };
-      if (el.required || el.getAttribute("aria-required") === "true") entry.required = true;
+      if (isRequired([el], entry.label)) entry.required = true;
       if (el instanceof HTMLSelectElement) {
-        entry.options = [...el.options].filter((o) => o.value !== "" && !o.disabled).map((o) => clean(o.text));
+        entry.options = [...el.options].filter((o) => o.value !== "" && !o.matches(":disabled")).map((o) => clean(o.text));
       }
       controls.set(entry.id, el);
       if (type === "checkbox") boxes.set(entry.id, { owner: el.closest("label") || el.parentElement, label: entry.label });
@@ -180,6 +182,7 @@
       const items = controls.get(entry.id);
       entry.label = groupLabel(items);
       entry.options = items.map(optionLabel);
+      if (isRequired(items, entry.label)) entry.required = true;
     }
     // Yes/No questions built from plain buttons (Ashby): chosen only through
     // press(), and only when the app has a saved answer for that same question.
@@ -195,10 +198,12 @@
       controls.set(entry.id, parent);
       out.push(entry);
     }
-    entries = new Map();
     for (const entry of out) {
       labels.set(entry.id, entry.label);
-      entries.set(entry.id, entry);
+      const first = [controls.get(entry.id)].flat()[0];
+      const form = first && first.form;
+      // The question as the vacancy's form asks it: its text, its field name and which form of the page it sits in.
+      keys.set(entry.id, `${entry.label}\n${entry.name}\n${[...document.forms].indexOf(form)}`);
     }
     return out;
   }
@@ -266,12 +271,20 @@
     return boxIsUsable(id, box) && !box.checked;
   }
 
-  // A rule's write is only for the question describe() read, still on the page the plan was asked for.
+  // A rule's write is only for the question describe() read: the same page, label, form and required mark, and for a choice
+  // still exactly one selectable option equal to the value planned. Anything else is left to the person.
   function current(d, target, page) {
     const label = labels.get(d.id);
     const items = Array.isArray(target) ? target : [target];
-    return page === location.href && label === d.label && items.length > 0 && items.every((el) => el && el.isConnected)
-      && (Array.isArray(target) ? groupLabel(target) : labelOf(target)) === label;
+    if (page !== location.href || label !== d.label || !items.length || !items.every((el) => el && el.isConnected)) return false;
+    if ((Array.isArray(target) ? groupLabel(target) : labelOf(target)) !== label) return false;
+    if (!keys.get(d.id).endsWith(`\n${[...document.forms].indexOf(items[0].form)}`)) return false;
+    if (d.category === "consent_required" && !isRequired(items, label)) return false;
+    if (d.action !== "fill") return true;
+    const options = target instanceof HTMLSelectElement
+      ? [...target.options].filter((o) => o.value !== "" && !o.matches(":disabled")).map((o) => clean(o.text))
+      : Array.isArray(target) ? target.filter((el) => !el.matches(":disabled")).map(optionLabel) : [d.value];
+    return options.filter((o) => o === d.value).length === 1;
   }
 
   function pressedState(button) {
@@ -380,9 +393,8 @@
       return chooseButton(target, value, label);
     }
     if (target instanceof HTMLSelectElement) {
-      const option = [...target.options].find((o) => o.value !== "" && !o.disabled && clean(o.text) === value
-        && !(strict && o.closest("optgroup[disabled]")));
-      if (!option || (strict && [...target.options].filter((o) => o.value === option.value).length !== 1)) return false;
+      const option = [...target.options].find((o) => o.value !== "" && !o.matches(":disabled") && clean(o.text) === value);
+      if (!option) return false;
       native.select.call(target, option.value);
       notify(target);
       return strict ? target.selectedOptions[0] === option : target.value === option.value;
@@ -444,7 +456,7 @@
       for (const d of decisions) {
         if (stop(d)) break; // the person took the page back, or the control is no longer the one asked about: not one more write
         const target = controls.get(d.id);
-        if (onlyEmpty && d.action !== "off" && (answered(target) || handled.has(labels.get(d.id)))) continue;
+        if (onlyEmpty && d.action !== "off" && ((d.origin === "regla" && handled.has(keys.get(d.id))) || answered(target))) continue;
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
         const stale = d.origin === "regla" && !(windowOnly && current(d, target, page));  // a rule never writes into a question that changed
@@ -452,7 +464,7 @@
           : d.action === "tick" ? windowOnly && tick(d.id, target)
           : d.action === "off" ? windowOnly && stayOff(d.id, target)
           : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
-        if (done && (d.action === "tick" || d.action === "off")) handled.add(labels.get(d.id));
+        if (done && d.origin === "regla") handled.add(keys.get(d.id));
         results.push({ ...d, done });
         if (candidate && done === true && owner) attached.set(target, owner);
       }
