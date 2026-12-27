@@ -170,7 +170,7 @@ def employer(tmp_path, receiver):
 
 
 def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, page="greenhouse.html", logical=FORM_URL,
-           confirm="si", receiver=None, grant_path=None):
+           confirm="si", receiver=None, grant_path=None, rename=False):
     """Run one scenario of the form window; -> (the harness record, the server's fill calls). `confirm` is the person's
     answer when the window asks whether to fill a page off the role's site."""
     calls = []
@@ -188,6 +188,8 @@ def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, pa
         receiver.receipt = documents.role_root(app_core.find_row(role, running.targets)) / ".envio.json"
     if grant_path:
         monkeypatch.setenv("HUNTER_FORM_GRANT_PATH", grant_path)
+    if rename:
+        monkeypatch.setenv("HUNTER_FORM_RENAME", "1")
     monkeypatch.setenv("HUNTER_FORM_BASE", employer)
     monkeypatch.setenv("HUNTER_FORM_KEY", role)
     monkeypatch.setenv("HUNTER_FORM_PAGE", page)
@@ -333,10 +335,21 @@ def test_reload_neither_refills_before_a_click_nor_retries_after_manual_submit(h
     assert entry["key"] == role and entry["by"] == "persona"
     assert "sent" not in entry and "sent_click" not in entry
     assert entry["unknown"] and not entry["confirmed"] and envio_auto.unlock_progress("greenhouse") == (0, 0)
+    assert entry["changed"] == 0  # a complete measure: no field of the person's was corrected
     status, _, page = running.browser.get(f"/envio?k={role}")
     assert status == 200 and "No pude saber si llegó" in page and "/envio/permitir" not in page
     assert "Lo que el formulario tenía al preparar tu envío" not in page and "First Name: Ana" not in page
     assert app_core.find_row(role, running.targets)["status"] == "To Apply"
+
+
+def test_a_question_the_site_renamed_reaches_hunter_through_the_window_as_an_unmeasured_click(harness, running, role, employer, receiver, tmp_path, monkeypatch):
+    """Intent: «zero fields the person changed»: a question the page renamed is no correction and no clean sample, also through the window program."""
+    monkeypatch.setattr(envio_auto, "DIR", tmp_path / "envio")
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-manual", "manual.html", receiver=receiver, rename=True)
+    assert got.get("newLoad"), got
+    entry, = envio_auto.registro()
+    assert entry["by"] == "persona" and entry["unknown"] and entry["changed"] is None
+    assert envio_auto.unlock_progress("greenhouse") == (0, 0)
 
 
 def test_the_page_cannot_reach_the_bridge_or_the_fill_scripts(harness, running, role, employer, tmp_path, monkeypatch):
@@ -518,15 +531,15 @@ def assert_unknown(text):
 
 
 def test_a_refused_send_says_why_in_the_window_and_clicks_nothing(harness, running, role, employer, receiver, tmp_path, monkeypatch):
-    def panel():
+    def panel(redirect=None):
         with monkeypatch.context() as local:
-            got, _ = window(harness, running, role, employer, tmp_path, local, "envio-rechazo", "silenciosa.html", receiver=receiver)
+            got, _ = window(harness, running, role, employer, tmp_path, local, "envio-rechazo", "silenciosa.html", receiver=receiver, grant_path=redirect)
         assert not receiver.posts and not receiver.others
         return got["panelTexto"]
 
     monkeypatch.setattr(envio_auto, "DIR", tmp_path / "envio")
-    grant(running, role)
-    assert envio_auto.VERDICTS["retirada"] in panel()
+    redirect = grant(running, role)  # the shipped switch stays off: the window follows the real grant and still presses nothing
+    assert envio_auto.VERDICTS["retirada"] in panel(redirect)
     assert envio_auto.live(role, time.time()) and not envio_auto.attempts()
     monkeypatch.setattr(envio_auto, "WITHDRAWAL_PROVEN", True)
     assert envio_auto.VERDICTS["sin_ganar"].format(mine=0, need=envio_auto.UNLOCK_SYSTEM) in panel()

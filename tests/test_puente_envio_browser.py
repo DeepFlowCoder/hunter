@@ -199,6 +199,44 @@ def test_a_later_redraw_of_the_panel_never_turns_a_known_click_back_into_an_invi
         page.close()
 
 
+SEE_PANEL = ("const realShadow = Element.prototype.attachShadow; globalThis.invitations = 0; "
+             "Element.prototype.attachShadow = function (o) { const root = realShadow.call(this, o); "
+             "new MutationObserver(() => { if (/para tu clic|pulsa Enviar|No se envió nada/.test(root.textContent)) invitations += 1; })"
+             ".observe(root, {subtree: true, childList: true, characterData: true}); return root; };")
+
+
+def test_a_fill_that_succeeds_in_a_new_document_never_draws_an_invitation_while_a_click_is_on_record(chrome):
+    """Intent: «Hunter no reintenta»: the first panel of a new load already says «No lo repitas» when a click is on record."""
+    page, context = window(chrome, inside=SEE_PANEL + "live = 'uncertain'")
+    try:
+        assert panel_has(page, context, "No lo repitas: revisa la página de la empresa.")
+        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
+        page.eval("new Promise((done) => setTimeout(done, 1500))", context, wait=True)
+        assert page.eval("invitations", context) == 0 and not any("para tu clic" in t for t in panel_texts(page))
+    finally:
+        page.close()
+
+
+def test_the_attachment_is_not_read_at_every_fill_but_only_for_the_reading_a_permit_asks(chrome):
+    """Intent: the CV's bytes are read once, for the reading a live permit asks for; a fill alone (no permit) reads nothing."""
+    inside = ("globalThis.reads = 0; const real = Blob.prototype.arrayBuffer; "
+              "Blob.prototype.arrayBuffer = function () { reads += 1; return real.call(this); };")
+    page, context = window(chrome, inside="live = false; " + inside)
+    try:
+        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
+        page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
+        page.eval("new Promise((done) => setTimeout(done, 500))", context, wait=True)
+        assert page.eval("reads", context) == 0
+    finally:
+        page.close()
+    page, context = window(chrome, inside=inside)
+    try:
+        wait_for(page, context, "enviar")
+        page.wait("reads === 1", context=context)
+    finally:
+        page.close()
+
+
 def test_a_reload_with_no_pass_to_fill_still_hears_that_a_click_is_on_record(chrome):
     """Intent: a new load with no pass (the fill answers quiet) must not meet silence about a click already on record."""
     page, context = window(chrome, inside="fillQuiet = true; live = 'uncertain'")
@@ -247,7 +285,6 @@ def ready(page, context):
     page.eval("live = false", context)
     page.wait(READY, context=context)
     page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
-    page.wait("HunterPuente.snapshot().filter((e) => e.type === 'file').every((e) => !e.value.endsWith('|?'))", context=context)  # the attachment's bytes were read
 
 
 def quiet(page, context):

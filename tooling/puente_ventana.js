@@ -41,8 +41,8 @@
 
   // The person's own click on the page's one send button, read by form.js: a script's click is not a trusted one. The click is
   // noted at once as an uncertain send (no later page credits it, it only keeps the role from being sent again), and the
-  // window says so. Nothing of the form's content is kept for it: the window sees a submission being prepared, never the
-  // request that leaves, so it cannot say what the company received.
+  // window says so. Nothing of the form's content is kept for it: a probe in the real window found that the page-side
+  // observation of a submission does not identify the final answers or the CV that leave, so no receipt is offered.
   let clickedHere = false; // this window saw the person press the send button: a lost answer never turns back into «tu clic»
   window.addEventListener("click", (event) => {
     if (!event.isTrusted || window !== window.top || !form.decidedCount()) return;
@@ -61,6 +61,13 @@
   // There is no timer: a permission given after the window opened is found when the person brings this window forward
   // again (the window program calls `resume`), and one ask is never answered twice at once.
   let wasFilled = false, asking = false;
+  // The first ask of a load starts with the fill, and the fill draws nothing before it is answered: a click already on record
+  // is heard before any panel can invite another one. `trySend` takes this same answer for its own first ask.
+  let firstAsk = null, firstTaken = false;
+  const knownClick = async () => {
+    const early = firstAsk && await firstAsk;
+    if (early?.uncertain === true && early.reason) unknownText = early.reason;
+  };
   function stopped(answer) {
     if (answer && answer.quiet) return;
     if (answer?.uncertain === true && answer.reason) {
@@ -76,7 +83,7 @@
     if (window !== window.top || asking) return;
     asking = true;
     try {
-      const first = await native.postMessage({ type: "enviar" }).catch(() => null);
+      const first = await (firstAsk && !firstTaken ? (firstTaken = true, firstAsk) : native.postMessage({ type: "enviar" }).catch(() => null));
       if (first?.uncertain === true && first.reason) { stopped(first); return; } // a click already on record: «No lo repitas», on any load
       if (clickedHere && first?.need !== "reading" && !first?.quiet) { stopped(first); return; } // the click was seen and the answer was lost or failed in transport: still «No lo repitas»
       if (first?.quiet || !wasFilled) return;
@@ -117,8 +124,11 @@
     const page = location.href;
     const answer = await native.postMessage({ type: "fill", fields: form.describe() });
     if (!answer || answer.quiet) return { ok: false, quiet: true };
+    await knownClick();
     if (!answer.ok) {
-      form.panel({ error: answer.error || "Hunter no respondió." });
+      // A click on record is what the panel keeps saying: a failed pass (a later step of a stepped form included) never replaces it with its error.
+      if (unknownText) show({});
+      else form.panel({ error: answer.error || "Hunter no respondió." });
       return { ok: false };
     }
     const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
@@ -140,11 +150,12 @@
   function start() {
     if (started || !ready()) return false;
     started = true;
+    firstAsk = native.postMessage({ type: "enviar" }).catch(() => null);
     // The state ask never depends on the fill: when the fill is quiet, refused or fails, a click already on record is still answered.
     fill().then((result) => {
       if (!result.ok) trySend().catch(() => null);
       if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) form.watchSteps(() => fill(true).catch(() => null));
-      if (result.ok) { wasFilled = true; form.hashFiles().catch(() => null); trySend().catch(() => null); }
+      if (result.ok) { wasFilled = true; trySend().catch(() => null); }
     }, () => { trySend().catch(() => null); });
     return true;
   }

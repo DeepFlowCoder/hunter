@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 import time
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -354,6 +355,21 @@ def test_a_measure_with_an_answer_nobody_wrote_is_stored_as_unmeasured_not_as_co
     opened(running, role)
     door(running, "medida", key=role, changed=1, complete=False, load="load-1", click="c1")
     assert ea.registro()[0]["changed"] is None
+
+
+def test_after_yes_today_nothing_of_the_manual_click_is_kept_or_linked(running, role):
+    """Intent: «Mostrar solo lo que salió, cuando pueda comprobarse»: after «Sí, hoy» the vacancy keeps no content and no link for a click."""
+    opened(running, role)
+    b = running.browser
+    door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=reading()["sent"])
+    b.post("/etapa", {"csrf": b.csrf(), "k": role, "actual": app_core.find_row(role, running.targets)["status"], "etapa": "Applied"})
+    assert app_core.find_row(role, running.targets)["status"] == "Applied"
+    sheet = b.get(f"/vacante?k={urllib.parse.quote(role, safe='')}")[2]
+    assert "Postulada" in sheet and "/envio?k=" not in sheet
+    assert b.get(f"/envio?k={role}")[0] == 404
+    entry, = ea.registro()
+    assert "sent" not in entry and ea.applied(role)
+    assert "Ana" not in json.dumps(entry)
 
 
 def test_the_persons_own_click_is_never_credited_by_a_later_page_that_may_be_an_old_thank_you(running, role):

@@ -978,9 +978,11 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             }
         case "envio-manual":
             let ready = await esperar(15) {
-                await jsF("HunterPuente.snapshot().some(e => e.type === 'file' && /[0-9a-f]{64}$/.test(e.value))", mundo: VentanaFormulario.mundo) == "1"
+                await jsF("MiBusquedaForm.inspect().state === 'ready'", mundo: VentanaFormulario.mundo) == "1"
             }
-            guard ready else { registro["error"] = "CV not ready"; imprimirYSalir() }
+            guard ready else { registro["error"] = "Form not ready"; imprimirYSalir() }
+            // The site renames a question after the fill: the measure that reaches Hunter must say it is incomplete.
+            if entorno["HUNTER_FORM_RENAME"] == "1" { _ = await jsF("document.querySelector('input[name=first_name]').name = 'nombre'") }
             let center = await jsF("(() => {const r = document.querySelector('[type=submit]').getBoundingClientRect(); return [r.x+r.width/2, r.y+r.height/2].join(',')})()")
             let xy = center.split(separator: ",").compactMap { Double($0) }
             guard xy.count == 2 else { registro["error"] = "Submit not found"; imprimirYSalir() }
