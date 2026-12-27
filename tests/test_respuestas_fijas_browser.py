@@ -230,9 +230,15 @@ def test_a_choice_that_changed_under_the_door_is_left_to_the_person(chrome, runn
 
 
 def test_a_consent_that_stopped_being_required_is_not_written(chrome, running, role):
-    page, context = run_bridge(chrome, running, role, at_answer="""
-      const select = document.getElementById('question_10'); select.required = false; select.setAttribute('aria-required', 'false');
-      document.querySelector('label[for=question_10] .required').remove();""")
+    mark_by_attribute = """document.querySelector('label[for=question_10] .required').remove();
+      document.getElementById('question_10').required = true;"""  # required only by the control's own attribute
+    page, context = run_bridge(chrome, running, role, before=mark_by_attribute)
+    try:
+        assert page.eval("document.getElementById('question_10').value") == "1"  # the attribute is enough to fill it
+    finally:
+        page.close()
+    page, context = run_bridge(chrome, running, role, before=mark_by_attribute,
+                               at_answer="document.getElementById('question_10').required = false")
     try:
         assert page.eval("document.getElementById('question_10').value") == ""
     finally:
