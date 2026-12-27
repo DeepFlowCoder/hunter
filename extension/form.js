@@ -368,6 +368,7 @@
     if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.isConnected || !file) return false;
     const handed = handOff ? await handOff(input, file, which) : false;
     if (handed === true) return true;
+    if (handed === "held") return false;  // the person acted on the field and no file arrived: nothing is written over it, and it stays for them
     if (handed === "manual") return "manual";  // the person chose another file in that field: it stays, and is reported apart
     const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
     const transfer = new DataTransfer();

@@ -430,6 +430,45 @@ def test_text_dropped_on_another_answer_stops_the_agent_but_not_the_pdf_hand_off
         page.close()
 
 
+@pytest.mark.parametrize("answer", [True, False], ids=["window-says-handed", "window-says-not-handed"])
+def test_a_file_the_page_refuses_to_take_on_the_cv_field_stays_pending_not_chosen_and_not_rewritten(chrome, tmp_path, answer):
+    # Intent (a field the person acted on is never rewritten, and an empty one is never called chosen): the same drop of the
+    # same PDF is a choice only when the field ends up holding it.
+    dropped = tmp_path / "Mio.pdf"
+    dropped.write_bytes(b"%PDF-1.4 the person's own file\n")
+    page = chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
+    try:
+        page.eval(OPEN_PANEL)
+        page.eval(STUB)
+        page.eval("""
+          const send = window.webkit.messageHandlers.hunter.postMessage;
+          window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
+            ? (window.sent.push(m), new Promise((resolve) => { window.releaseFile = (handed) => resolve({handed}); }))
+            : send(m);
+          window.pickers = 0;
+          HTMLInputElement.prototype.showPicker = function () { window.pickers += 1; };
+          document.querySelector('input[type=file]').addEventListener('drop', (e) => e.preventDefault());""")
+        page.eval(FORM_JS)
+        page.eval(BRIDGE_JS)
+        page.wait("window.sent.some((m) => m.type === 'attach')")
+        box = page.eval("(() => { const r = document.querySelector('input[type=file]').getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+        drag = {"items": [], "files": [str(dropped)], "dragOperationsMask": 1}
+        for kind in ("dragEnter", "dragOver", "drop"):
+            page.chrome.send("Input.dispatchDragEvent", {"type": kind, "x": box["x"], "y": box["y"], "data": drag}, page.session)
+        token = page.eval("window.sent.find((m) => m.type === 'attach').token")
+        assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is False
+        assert page.eval("window.pickers") == 0
+        page.eval(f"window.releaseFile({json.dumps(answer)})")
+        page.wait(f"({PANEL_TEXT}).includes('Tomaste el control')")
+        panel = page.eval(PANEL_TEXT)
+        assert "Elegiste tú el archivo" not in panel
+        assert "No pude llenarlo" in panel  # still pending for the person
+        assert page.eval("document.querySelector('input[type=file]').files.length") == 0
+        assert not page.eval("window.sent.some((m) => m.type === 'agent' && !m.stop)")
+    finally:
+        page.close()
+
+
 def test_a_question_the_page_replaced_drops_the_whole_turn_not_only_that_question(chrome):
     page = bridge_page(chrome)
     try:

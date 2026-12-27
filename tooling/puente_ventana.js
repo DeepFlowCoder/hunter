@@ -18,7 +18,7 @@
     handing.delete(mark);
     if (!(input instanceof HTMLInputElement) || !input.isConnected) return false;
     // The person chose a file before the window's call arrived: the picker must not open over their choice.
-    if (receiving.has(input) && receiving.get(input).manual) return false;
+    if (receiving.has(input) && receiving.get(input).cancelled) return false;
     try {
       input.showPicker();
       return true;
@@ -34,7 +34,7 @@
   function ownDelivery(event) {
     const state = receiving.get(event.target);
     const input = event.target;
-    return event.type === "input" && !!state && !state.manual && input.files.length === 1 && input.files[0].name.normalize() === state.name;
+    return event.type === "input" && !!state && !state.cancelled && input.files.length === 1 && input.files[0].name.normalize() === state.name;
   }
 
   // -> true when the field took the PDF the window handed it, "manual" when the person put a file there instead, false
@@ -42,7 +42,7 @@
   async function handOff(input, file, which) {
     const mark = String(++marks);
     let took = false;
-    const state = { name: file.name.normalize(), manual: false };
+    const state = { name: file.name.normalize(), manual: false, cancelled: false };
     // Read at WebKit's own change event, before the page's handlers, which may upload the file and empty the field.
     const saw = (event) => {
       if (event.target === input) took = input.files.length === 1 && input.files[0].name.normalize() === state.name;
@@ -52,12 +52,13 @@
     receiving.set(input, state);
     try {
       const answer = await native.postMessage({ type: "attach", which, token: mark });
-      if (state.manual) return "manual";
-      if (!answer || answer.handed !== true) return false;
-      for (let i = 0; i < 20 && !took && !state.manual; i += 1) await new Promise((done) => setTimeout(done, 100));
-      return state.manual ? "manual" : took;
+      if (!state.cancelled && (!answer || answer.handed !== true)) return false;
+      for (let i = 0; i < 20 && !took && !state.cancelled; i += 1) await new Promise((done) => setTimeout(done, 100));
+      // A drop the page refuses leaves the field empty: it is neither Hunter's file nor a chosen one, so it stays pending.
+      for (let i = 0; i < 5 && state.cancelled && !state.manual; i += 1) await new Promise((done) => setTimeout(done, 100));
+      return state.manual ? "manual" : state.cancelled ? "held" : took;
     } catch {
-      return state.manual ? "manual" : false;
+      return state.manual ? "manual" : state.cancelled ? "held" : false;
     } finally {
       handing.delete(mark);
       receiving.delete(input);
@@ -80,12 +81,12 @@
   // is dropped, so a late answer never writes under their hands.
   for (const type of ["pointerdown", "keydown", "input", "drop"]) {
     document.addEventListener(type, (event) => {
-      // Taking the page back stops the agent anywhere; a file chosen or dropped counts as the person's only for the field it landed in
-      // and only when it carries a file, so text dropped on another answer never cancels a hand-off.
+      // Taking the page back stops the agent anywhere. A gesture on the field waiting for Hunter's PDF cancels that hand-off (no picker,
+      // no fallback copy), but the file counts as the person's only once the field itself reports holding one.
       const state = receiving.get(event.target);
       if (event.isTrusted && state && !ownDelivery(event)) {
-        const files = type === "drop" ? event.dataTransfer && event.dataTransfer.files : type === "input" ? event.target.files : null;
-        if (files && files.length > 0) state.manual = true;
+        if (type === "drop" || type === "input") state.cancelled = true;
+        if (type === "input" && event.target.files.length > 0) state.manual = true;
       }
       if (event.isTrusted && !ownDelivery(event) && !event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) {
         epoch += 1;
