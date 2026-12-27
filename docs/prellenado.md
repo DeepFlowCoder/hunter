@@ -343,6 +343,32 @@ Enviar, and no model reads the page.
   That folder is not Hunter's data folder, so **Tus datos never exports it**. There is no «forget
   sign-ins» button yet. Chrome's sign-ins are separate; **Abrir en Chrome** is for a page that needs them.
 
+### The form agent (`agente_formulario.py`, `agente_formulario_ui.py`; use `formulario`)
+
+After the window's rule fill of a load, and only when the person switched the use on at `/formulario/activar`, one model
+turn may answer the leaves the rules kept (an unknown question, an eligibility or choice question, a file). The window
+asks `POST /llenar/ventana/agente` once per role and page load, for the main frame and the same address, after that
+load's fill; the answer is plain `fill`/`file` decisions the page applies with `onlyEmpty` (what the person typed stays)
+and the same guards as any fill. The panel then says what the agent filled and why (`Agente · de <source>`).
+
+- **Fixed tools** (`agente_formulario.TOOLS`): `leer_formulario` (an outline of labels and options, never a value),
+  `llenar(ref, fuente)` with `dato:<key>`, `elegir(ref, opcion, fuente)` with `respuesta:<id>` or `dato:<key>`,
+  `subir(cv|nota)`, `pedir_ayuda(motivo)` from a closed list, `terminar`. There is no tool to open a page, type text,
+  advance a step or submit, and the model's own text is discarded.
+- **Guards, in code**: Hunter assigns each control and each source a topic (`TOPICS`, exactly one); a source works only
+  for a control of its own topic; the server writes the value; a choice must name an option on the page that agrees with
+  the saved answer. The rules' never-fill categories (demographic, salary, consent, «¿usaste IA?»), legal terms and
+  controls with many options never reach the model. Ceilings: 40 tool calls, 20 actions, 40 controls, 30 sources.
+- **What leaves, what it costs**: see `docs/llm-safety.md` «The form agent». No `avanzar` tool exists because the step
+  advance table of the plan was not built (the window only checks on request); readiness stays «Comprobar ahora».
+- **Mac only, unverified here**: the Swift side (`pedir(... espera:)` and the `agent` message) was written on a Linux
+  computer and compiles only in CI and on the maker's Mac.
+
+Tests: `tests/test_agente_formulario.py` (outline, guards, replayed replies, budget before key),
+`tests/test_formulario_agente_ventana.py` (door, one turn per load, activation screen) and
+`tests/test_agente_formulario_browser.py` (a hostile page in Chrome). The replies in `tests/fixtures/formulario/replies/`
+are written by hand in Anthropic's wire format; nobody recorded them from a live model.
+
 Tests: `tests/test_comprobar.py` (the check on request, in Chrome), `tests/test_formulario_ui.py` (door, pass, receipt, Workday), `tests/test_formulario_ventana.py` (the real window,
 `tests/ventana_harness` scenarios `formulario-*` on `tests/fixtures/prellenado` pages: fills with a pass and not without, one
 fill per load, no submit and no click outside `press()`, page world without the bridge, refused links, the off-site

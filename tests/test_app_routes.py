@@ -18,6 +18,8 @@ pytestmark = pytest.mark.usefixtures("isolated_from_repo_folders")
 # POST answers with a valid CSRF token and an empty form: status and Location.
 POST_EXPECTED = {
     '/agente/activar': (404, None),
+    '/formulario/activar': (303, '/formulario/activar'),
+    '/formulario/activar?k': (303, '/formulario/activar'),
     '/agente/activar?k': (303, '/?carril=curso&k=https%3A%2F%2Fjob-boards.greenhouse.io%2Fexampleco%2Fjobs%2F4001001'),
     '/tarjeta/pedir': (404, None),
     '/tarjeta/pedir?k': (303, '/?carril=curso&k=https%3A%2F%2Fjob-boards.greenhouse.io%2Fexampleco%2Fjobs%2F4001001#agente'),

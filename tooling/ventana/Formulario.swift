@@ -14,10 +14,10 @@ final class ServidorDeVentana {
     init(base: URL, clave: String) { self.base = base; self.clave = clave }
 
     /// `fin` runs on the main queue with the HTTP status (0 when nothing answered) and the JSON object of the answer.
-    func pedir(_ ruta: String, _ cuerpo: [String: Any], _ fin: @escaping (Int, [String: Any]) -> Void) {
+    func pedir(_ ruta: String, _ cuerpo: [String: Any], espera: TimeInterval = 60, _ fin: @escaping (Int, [String: Any]) -> Void) {
         guard let url = URL(string: ruta, relativeTo: base)?.absoluteURL,
               let datos = try? JSONSerialization.data(withJSONObject: cuerpo) else { fin(0, [:]); return }
-        var pedido = URLRequest(url: url, timeoutInterval: 60)
+        var pedido = URLRequest(url: url, timeoutInterval: espera)
         pedido.httpMethod = "POST"
         pedido.setValue("application/json", forHTTPHeaderField: "Content-Type")
         pedido.setValue(clave, forHTTPHeaderField: "X-Ventana-Clave")
@@ -202,9 +202,21 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
 
     /// Only the bridge of this world asks, and only about the frame it runs in. The reply is what Hunter answered.
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
-        guard m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], cuerpo["type"] as? String == "fill",
-              let campos = cuerpo["fields"] as? [Any], let marco = m.frameInfo.request.url ?? web.url, permitir(marco)
+        guard m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], let tipo = cuerpo["type"] as? String,
+              tipo == "fill" || tipo == "agent", let marco = m.frameInfo.request.url ?? web.url, permitir(marco)
         else { replyHandler(nil, "Petición no válida."); return }
+        // The form agent's turn (`agente` on the server) carries no fields: the server kept what this load's fill described.
+        if tipo == "agent" {
+            let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)),
+                                         "main": m.frameInfo.isMainFrame]
+            servidor.pedir("/llenar/ventana/agente", pedido, espera: 170) { estado, json in
+                if estado == 200 { replyHandler(json.merging(["ok": true]) { a, _ in a }, nil); return }
+                if estado == 403 { replyHandler(["ok": false, "quiet": true], nil); return }
+                replyHandler(["ok": false, "error": (json["error"] as? String) ?? "Hunter no respondió."], nil)
+            }
+            return
+        }
+        guard let campos = cuerpo["fields"] as? [Any] else { replyHandler(nil, "Petición no válida."); return }
         let direccion = direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)
         let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccion), "main": m.frameInfo.isMainFrame, "fields": campos]
         let responder: (Int, [String: Any]) -> Void = { estado, json in

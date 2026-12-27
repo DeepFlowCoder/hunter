@@ -1,0 +1,128 @@
+"""The form window's agent turn (`/llenar/ventana/agente`) and the activation screen (`/formulario/activar`).
+
+Intent (the form agent): after the window's rule fill of a load, the agent gets exactly one turn for that load, only when
+the person switched it on; its answer is plain `fill`/`file` decisions the page applies with its own guards; nothing it
+does leaves the app lock held and nothing it receives holds a value of Mis datos. The app runs for real over HTTP with a
+made-up person; the model is a scripted stand-in and the key a stub, so nothing reaches the network.
+"""
+import json
+
+import pytest
+
+from tooling import agente_formulario as agent, providers, second_reader as sr
+from tests.support_agente_formulario import FIELDS, script
+from tests.support_formulario_ui import credential, win
+from tests.support_prefill import ANA, FORM_URL
+from tests.test_formulario_ui import RAW
+
+# The ids and names are renumbered so they cannot meet the Greenhouse fixture's own controls.
+QUESTIONS = [{**f, "id": "f10" + f["id"][1:], "name": "agent_" + f["name"]} for f in FIELDS if f["id"] in ("f2", "f3", "f4", "f5")]
+
+
+def ask(running, key, load="load-1", url=FORM_URL, main=True, cred=None):
+    return win(running.app, "/llenar/ventana/agente", {"key": key, "load": load, "url": url, "main": main},
+               cred=cred or credential(running))
+
+
+def filled(running, key, load="load-1", fields=None):
+    body = {"key": key, "load": load, "url": FORM_URL, "main": True, "fields": fields or RAW + QUESTIONS}
+    return win(running.app, "/llenar/ventana/llenar", body, cred=credential(running))
+
+
+@pytest.fixture
+def agent_on(running, monkeypatch):
+    sr.set_selection(agent.USE, "anthropic", "claude-haiku-5-5")
+    agent.activate("anthropic", "claude-haiku-5-5", "2026-12-27")
+    monkeypatch.setattr(providers, "api_key", lambda provider, keychain=None: "sk-test-stub")
+    monkeypatch.setattr(agent, "has_key", lambda provider: True)
+    return running
+
+
+def test_without_the_switch_the_fill_does_not_offer_the_agent(running, role):
+    running.app.passes.grant(role)
+    status, out = filled(running, role)
+    assert status == 200 and not out.get("agente")
+    assert ask(running, role)[0] == 403
+
+
+def test_the_agent_gets_one_turn_per_load_after_its_fill_and_its_decisions_are_plain_fills(agent_on, role, monkeypatch):
+    running = agent_on
+    sent = []
+    call = script([("leer_formulario", {})],
+                  [("llenar", {"ref": "f102", "fuente": "dato:phone"}), ("llenar", {"ref": "f104", "fuente": "dato:city"}),
+                   ("terminar", {})], sent=sent)
+    monkeypatch.setattr(providers, "call_tools", call)
+    running.app.passes.grant(role)
+    status, out = filled(running, role)
+    assert status == 200 and out["agente"] is True
+    status, answer = ask(running, role)
+    assert status == 200 and answer["model"]
+    by_id = {f["id"]: f for f in answer["fields"]}
+    assert by_id["f102"]["value"] == ANA["phone"] and by_id["f104"]["value"] == ANA["city"]
+    assert all(f["origin"] == "agente" and f["action"] == "fill" for f in answer["fields"])
+    leaving = json.dumps(sent, ensure_ascii=False)
+    for value in (ANA["email"], ANA["phone"], ANA["city"]):
+        assert value not in leaving
+    assert ask(running, role)[0] == 403  # the one turn of this load is spent
+
+
+@pytest.mark.parametrize("change, status", [
+    ({"load": "load-2"}, 403), ({"main": False}, 403), ({"url": "https://other.example/apply"}, 403), ({"key": "nope"}, 404),
+])
+def test_a_turn_for_another_load_frame_page_or_role_is_refused_and_spends_nothing(agent_on, role, monkeypatch, change, status):
+    running = agent_on
+    monkeypatch.setattr(providers, "call_tools", script([("terminar", {})]))
+    running.app.passes.grant(role)
+    assert filled(running, role)[0] == 200
+    body = {"key": role, "load": "load-1", "url": FORM_URL, "main": True, **change}
+    assert win(running.app, "/llenar/ventana/agente", body, cred=credential(running))[0] == status
+
+
+def test_the_door_answers_only_the_window_with_its_credential(agent_on, role):
+    assert ask(agent_on, role, cred="guess")[0] == 401
+    assert win(agent_on.app, "/llenar/ventana/agente", {"key": role}, cred=None)[0] == 401
+
+
+def test_switched_off_after_the_fill_the_turn_is_refused_and_the_model_never_called(agent_on, role, monkeypatch):
+    running = agent_on
+    monkeypatch.setattr(providers, "call_tools", lambda *a, **k: pytest.fail("a model call without the switch"))
+    running.app.passes.grant(role)
+    assert filled(running, role)[1]["agente"] is True
+    agent.deactivate()
+    assert ask(running, role)[1].get("agente_error", "").startswith("Todavía no activas")
+
+
+def test_without_activation_the_fill_does_not_offer_the_agent_again(agent_on, role):
+    running = agent_on
+    agent.deactivate()
+    running.app.passes.grant(role)
+    out = filled(running, role)[1]
+    assert not out.get("agente")
+
+
+def test_the_activation_screen_names_the_company_the_model_what_it_reads_and_the_cost(running, monkeypatch):
+    monkeypatch.setattr(agent, "has_key", lambda provider: True)
+    page = running.browser.get("/formulario/activar")[2]
+    assert "Anthropic" in page and "Haiku 5.5" in page and "Lee" in page and "Nunca sale" in page
+    assert "Cada formulario cuesta menos de 1 centavo" in page and "Activar el agente del formulario" in page
+    assert agent.any_activated() is False
+
+
+def test_activating_needs_the_confirmation_and_the_model_shown(running, monkeypatch):
+    monkeypatch.setattr(agent, "has_key", lambda provider: True)
+    b = running.browser
+    csrf = b.csrf("/formulario/activar")
+    body = {"csrf": csrf, "proveedor": "anthropic", "modelo": "claude-haiku-5-5"}
+    assert b.post("/formulario/activar", body)[0] == 303 and not agent.activated("anthropic", "claude-haiku-5-5")
+    assert b.post("/formulario/activar", {**body, "confirmo": "si", "modelo": "claude-sonnet-5-5"})[0] == 303
+    assert not agent.any_activated()
+    assert b.post("/formulario/activar", {**body, "confirmo": "si"})[0] == 303 and agent.activated("anthropic", "claude-haiku-5-5")
+    assert b.post("/perfil/modelo", {"csrf": csrf, "uso": "formulario", "apagar_formulario": "1"})[0] == 303
+    assert not agent.any_activated()
+
+
+def test_the_claude_plan_is_refused_with_its_reason_and_nothing_to_turn_on(running, monkeypatch):
+    monkeypatch.setattr(agent, "has_key", lambda provider: True)
+    monkeypatch.setattr(sr, "selection", lambda use: {"provider": "claude_plan", "model": "haiku"})
+    page = running.browser.get("/formulario/activar")[2]
+    assert agent.plan_reason() in page and "Activar el agente del formulario" not in page

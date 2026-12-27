@@ -38,6 +38,8 @@ GET_EXPECTED = {
     '/bienvenida': (200, 'Agregar un perfil'),
     '/bienvenida?k': (200, 'Agregar un perfil'),
     '/agente/activar': (404, 'No lo encuentro'),
+    '/formulario/activar': (200, 'Agente del formulario'),
+    '/formulario/activar?k': (200, 'Agente del formulario'),
     '/agente/activar?k': (200, 'Agente en la tarjeta'),
     '/borrador': (404, 'No lo encuentro'),
     '/busqueda/estado': (200, None),

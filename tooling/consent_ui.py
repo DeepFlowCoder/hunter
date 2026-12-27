@@ -4,14 +4,15 @@ whether it is on; and the one control of the daily cap, in dollars, which every 
 Nothing here turns a use on. «Encender» is a link to the screen where that use is switched on, with its own
 confirmation; «Apagar» is one click and posts to the routes that already existed.
 """
-from tooling import agente_tarjeta, mail_llm, negociacion_ai, providers, second_reader, ui_text, voz
+from tooling import agente_formulario, agente_tarjeta, mail_llm, negociacion_ai, providers, second_reader, ui_text, voz
 from tooling.ui_base import _e, _hidden
 
 CAP_STEPS = (0.5, 1.0, 2.0, 5.0)  # the dollars the daily cap offers as one tap; «Otro» takes any other amount
 # Where each use that has a switch is turned on: the screen with its own confirmation. The counteroffer drafting has a
 # switch too, but it is turned on only from a role's Oferta page (no page without a role key), so it is not listed and
 # its row says where instead (ON_ROLE_PAGE). Uses not listed here are asked for one send at a time, at the button that sends.
-ON_SCREEN = {"calificacion": "/ajustes/claude?evaluacion=1", "perfil": "/perfil/encuesta", "asistente": "/decidir", "correo": "/fuentes?fuente=gmail"}
+ON_SCREEN = {"calificacion": "/ajustes/claude?evaluacion=1", "perfil": "/perfil/encuesta", "asistente": "/decidir", "correo": "/fuentes?fuente=gmail",
+             "formulario": "/formulario/activar"}
 ON_ROLE_PAGE = {"negociacion": "Se enciende desde la página Oferta de una vacante."}
 
 
@@ -27,6 +28,8 @@ def is_on(use):
         return negociacion_ai.any_activated()
     if use == "correo":
         return mail_llm.any_activated()
+    if use == "formulario":
+        return agente_formulario.any_activated()
     return None
 
 

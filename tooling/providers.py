@@ -162,6 +162,17 @@ USES = {
         # A typical request is three calls (15,000 tokens in, 2,000 out, reasoning included); see agente_key.py.
         "tokens": (15000, 2000),
     },
+    "formulario": {
+        "name": "Agente del formulario", "does": "Llena las preguntas de una solicitud que las reglas fijas no reconocen, con lo que ya guardaste.",
+        "unit": "por formulario",
+        "data": "las preguntas y opciones de los controles que las reglas dejaron sin llenar, el tema que Hunter les asignó y los nombres "
+                "de tus datos y de tus respuestas guardadas (de una respuesta de opciones, también su texto breve), sin tus datos "
+                "de contacto (van como [phone], [email]…); nunca el valor de tus datos, preguntas demográficas, de sueldo, "
+                "de consentimiento ni «¿usaste IA?», tu CV, correos ni contactos. No navega, no escribe texto propio ni envía nada",
+        # A typical run is four calls over a 40-control outline (about 9,000 tokens in, 800 out); tests/test_agente_formulario.py
+        # measures it from the real prompt, tools and outline.
+        "tokens": (9000, 800),
+    },
     "negociacion": {
         "name": "Redactar la contraoferta", "does": "Pone en palabras el mensaje; las cifras las pone Hunter.",
         "unit": "por borrador",

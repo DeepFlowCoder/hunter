@@ -11,12 +11,12 @@ no folder has moved to fit the groups.
 Each module is `tooling/<name>.py`. The groups are a reading guide, not folders: a
 module belongs to the group that matches what it does.
 
-### Screens and text (56)
+### Screens and text (57)
 
 Views, HTML builders and shared rendering: every screen the person sees, plus the
 labels, CSS, navigation tables and presentation-only wording behind them.
 
-`agente_tarjeta_ui`, `ajustes_css`, `bank_ui`, `cards_html`, `caso_css`, `caso_ui`,
+`agente_formulario_ui`, `agente_tarjeta_ui`, `ajustes_css`, `bank_ui`, `cards_html`, `caso_css`, `caso_ui`,
 `consent_ui`, `copiloto_ui`, `correo_proceso_ui`, `cv_ui`, `datos_ui`, `decidir_ui`,
 `decision_cards_html`, `deck_ui`, `documents_ui`, `drafting_ui`, `en_curso_css`,
 `ensayo_ui`, `fill_window`, `fit_review_ui`, `fit_ui`, `flow_html`, `formulario_ui`,
@@ -76,14 +76,15 @@ case, and the form-prefill rules.
 `documents`, `drafting`, `ensayo`, `interview_coach`, `prep`, `prep_llm`,
 `prep_sources`, `prefill`, `recordings`, `role_render`.
 
-### Copilot, memory and profile (14)
+### Copilot, memory and profile (15)
 
-The agent in each card (its engine, with the cleaning and the key engine's tool loop)
-and the cards' situation, the Claude plan's launcher, Hunter's
+The agent in each card (its engine, with the cleaning and the key engine's tool loop),
+the form agent that names which saved datum or answer goes in a question the window's rules
+left, and the cards' situation, the Claude plan's launcher, Hunter's
 memory of the person, the survey and public profile, the closed vocabulary, and
 reviewed LLM sends.
 
-`agente`, `agente_key`, `agente_tarjeta`, `claude_code`, `copiloto`, `facts`,
+`agente`, `agente_formulario`, `agente_key`, `agente_tarjeta`, `claude_code`, `copiloto`, `facts`,
 `llm_jobs`, `llm_send`, `memoria`, `perfil_publico`, `survey`, `survey_ai`,
 `vocabulario`, `voz`.
 

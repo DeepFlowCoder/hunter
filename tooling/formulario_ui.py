@@ -7,17 +7,26 @@ same stage rules and `prefill.plan` as the extension's /llenar/valores, with `pr
 the known systems. Such a page takes the pass only on the site of the role's own posting (`prefill.sites`); any other
 host answers 409 naming it, and the window fills there only after the person says yes to that host in a native dialog
 the page cannot press (`confirm`). Nothing here submits a form or reads one.
+
+`agente` is the form agent's turn (`agente_formulario`): once per load, only after that load's own fill and only while its
+pass lasts, for the main frame. The model runs outside the app lock; what comes back are decisions the page applies onto
+controls still empty, with its own guards.
 """
+import base64
+import hashlib
 import json
+import threading
+import time
 import urllib.parse
 from pathlib import Path
 
-from tooling import prefill, uploads
+from tooling import agente_formulario as agent, prefill, uploads
 
 from tooling import rutas
 
 MAX_JSON = 300_000           # bytes per window request, as the extension's
 HEADER = "X-Ventana-Clave"
+AGENT_TTL = 1800             # seconds a fill's record waits for its one agent turn, as long as the pass
 BRIDGE = Path(__file__).resolve().parent / "puente_ventana.js"
 
 
@@ -29,6 +38,7 @@ class Views:
 
     def __init__(self, app, prefill_views):
         self.app, self.prefill = app, prefill_views
+        self.waiting, self.lock = {}, threading.Lock()  # (role, load) -> (what the fill kept, until): one agent turn each
 
     def _json(self, h, status, **data):
         h._send(status, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8")
@@ -52,10 +62,13 @@ class Views:
             return self._json(h, 413, error="El formulario es demasiado grande.")
         except ValueError:
             return self._json(h, 400, error="Petición no válida.")
-        handler = {"/llenar/ventana/abrir": self.abrir, "/llenar/ventana/llenar": self.llenar}.get(path)
+        handler = {"/llenar/ventana/abrir": self.abrir, "/llenar/ventana/llenar": self.llenar,
+                   "/llenar/ventana/agente": self.agente}.get(path)
         if handler is None:
             return self._json(h, 404, error="No existe esa dirección.")
         try:
+            if handler == self.agente:  # the model's turn takes the app lock only where it reads or writes
+                return self._json(h, 200, **handler(body))
             with self.app.lock:
                 return self._json(h, 200, **handler(body))
         except prefill.OffSite as exc:
@@ -121,4 +134,51 @@ class Views:
                   or (not unlisted and passes.second(row["key"], load)))
         if not passed:
             raise PermissionError("No hay un pase de Hunter para llenar esta página: pulsa «Llenar en Hunter» en la vacante.")
-        return self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None)
+        kept = {}
+        result = self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None, keep=kept)
+        if body.get("main") is True and kept and (row["key"], load) not in self.waiting:
+            if agent.controls(kept["fields"], kept["decisions"]) and agent.ready():
+                with self.lock:
+                    self.waiting = {k: v for k, v in self.waiting.items() if v[1] > time.time()}
+                    self.waiting[(row["key"], load)] = (kept, time.time() + AGENT_TTL)
+                result["agente"] = True
+        return result
+
+    def _files(self, kept):
+        """The prepared files the plan left unused, by the agent's name for them."""
+        return [name for name, have in (("cv", kept["pdf"]), ("nota", kept["note"])) if have]
+
+    def agente(self, body):
+        """The form agent's one turn for a load, after its fill: -> the decisions to apply, the files they need and the
+        fixed help sentences. A refusal to run (not activated, no budget, no key) answers with `agente_error`."""
+        key, load = str(body.get("key") or ""), str(body.get("load") or "")
+        with self.app.lock:
+            row = self._preparing(key)
+            with self.lock:
+                held = self.waiting.pop((row["key"], load), None)
+            if body.get("main") is not True or held is None or held[1] <= time.time() or not self.app.passes.again(row["key"], load):
+                raise PermissionError("El agente solo trabaja una vez, después de llenar esta página.")
+            kept = held[0]
+            if str(body.get("url") or "").split("#")[0] != kept["url"].split("#")[0]:
+                raise PermissionError("La página cambió: el agente no trabaja sobre otra.")
+            ctx = agent.Context(row, kept["fields"], kept["decisions"], kept["data"], self._files(kept), self.prefill.today())
+        try:
+            run = agent.run(ctx, lock=self.app.lock)
+        except agent.Unavailable as exc:
+            return {"agente_error": str(exc)}
+        out = {"fields": run["actions"], "helps": [agent.HELP[m] for m in run["helps"]], "model": run["short"]}
+        with self.app.lock:
+            for action in run["actions"]:
+                if action["action"] == "file" and action["which"] == "resume" and "file" not in out:
+                    raw = kept["pdf"].read_bytes()
+                    out["file"] = {"name": prefill.upload_name(kept["data"]), "sha256": hashlib.sha256(raw).hexdigest(),
+                                   "source": "Agente del formulario", "data": base64.b64encode(raw).decode("ascii")}
+                if action["action"] == "file" and action["which"] == "note" and "note_file" not in out:
+                    name, raw = kept["note"]
+                    out["note_file"] = {"name": name, "sha256": hashlib.sha256(raw).hexdigest(), "source": "Nota aprobada",
+                                        "data": base64.b64encode(raw).decode("ascii")}
+            if run["actions"]:
+                prefill.record(row, kept["url"], kept["system"] + " (agente)", run["actions"],
+                               {k: v for k, v in out.get("file", {}).items() if k != "data"} or None, self.prefill.today(),
+                               {k: v for k, v in out.get("note_file", {}).items() if k != "data"} or None)
+        return out
