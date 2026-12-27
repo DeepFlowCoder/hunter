@@ -724,6 +724,19 @@ def test_a_saved_yes_with_no_option_to_carry_it_spends_no_turn(form_world):
     assert not work(["Yes, with a work permit", "No"])
 
 
+def test_a_saved_yes_with_a_condition_fits_no_bare_option_and_the_provider_is_never_asked(form_world):
+    # Intent: the other direction of the same rule: «Yes, with a work permit» saved must not become a plain «Yes».
+    question = "Authorized to work in Mexico?"
+    data = {**DATA, "answers": [{"question": question, "answer": "Yes, with a work permit", "scope": "all", "kind": "choice"}]}
+    form = [field("f1", "radio", question, ["Yes", "No"], name="q1")]
+    ctx = context(fields=form, data=data)
+    assert not agent.has_work(form, ctx.decisions, data, ROLE["key"])
+    api = script([("terminar", {})])
+    with pytest.raises(agent.Unavailable, match="nada que el agente"):
+        agent.run(ctx, keychain=Reads(), api=api, names=None)
+    assert api.sent == []
+
+
 @pytest.mark.parametrize("label, source_id, topic", [("Phone area code", "dato:phone", "telefono"),
                                                     ("Earliest possible start date", "dato:notice_period", "preaviso")])
 def test_a_datum_answers_only_the_whole_thing_it_is(form_world, label, source_id, topic):
@@ -740,3 +753,41 @@ def test_a_form_whose_only_question_the_only_source_cannot_answer_spends_no_turn
     assert not agent.has_work(only, ctx.decisions, DATA, ROLE["key"])
     plain = [field("f1", "text", "Mobile number (include country code)", name="q1")]
     assert agent.has_work(plain, context(fields=plain).decisions, DATA, ROLE["key"])
+
+
+@pytest.mark.parametrize("one, two, same", [
+    ("Do you need visa sponsorship if required?", "Do you need visa sponsorship if optional?", False),
+    ("Do you need visa sponsorship (required)", "Do you need visa sponsorship", True),
+    ("Do you need visa sponsorship *", "Do you need visa sponsorship", True),
+    ("Authorized to work in Мексика?", "Authorized to work in Канада?", False),
+])
+def test_two_questions_are_the_same_only_when_every_word_that_changes_the_meaning_is_kept(form_world, one, two, same):
+    # Intent: explicit equivalence only; a condition, or a place the reader cannot read, is never dropped.
+    assert agent.same_declaration(one, two) is same
+
+
+def test_a_saved_option_with_another_condition_is_not_the_same_option():
+    assert not agent.option_fits("Yes, if required", "Yes, if optional")
+    assert agent.option_fits("Yes", "Yes (required)")
+
+
+@pytest.mark.parametrize("label, topic_name, own", [
+    ("GitHub name", "github", False),
+    ("Where are you formerly based?", "ciudad", False),
+    ("Where are you currently based?", "ciudad", True),
+    ("Full legal name", "nombre_completo", True),
+])
+def test_a_label_asks_for_the_persons_own_datum_by_the_words_of_its_own_topic(label, topic_name, own):
+    topic = agent.topic(label)
+    assert (topic == topic_name and agent.is_the_persons_own(label, topic_name)) is own
+
+
+def test_the_cut_of_the_sources_waits_for_the_form_of_the_application(form_world):
+    # Intent: before the page reports its form, thirty sources of the same topic never hide the one that fits the only question.
+    question = lambda i: f"Authorized to work in Country{i}?"  # noqa: E731
+    answers = [{"question": question(i), "answer": "Yes", "scope": "all", "kind": "choice"} for i in range(agent.MAX_SOURCES + 1)]
+    data = {**DATA, "answers": answers}
+    form = [field("f1", "radio", question(agent.MAX_SOURCES), ["Yes", "No"], name="q1")]
+    decisions = context(fields=form).decisions  # the rules, with no saved answer, leave the question
+    assert not agent.has_work(form, decisions, data, ROLE["key"])
+    assert agent.has_work(form, decisions, data, ROLE["key"], capped=False)

@@ -778,13 +778,24 @@
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
-  // A select whose options the agent may name: assigning a value picks the first option holding it, so two options with one
-  // value (one of them maybe in a disabled group) or two with one text cannot be told apart by their words.
+  // A select whose options the agent may name. describe() lists every enabled option, one in a disabled group included,
+  // while a strict write refuses that one: a select with such an option is not offered at all, so the question the model
+  // sees holds only what the write can press. Assigning a value also picks the first option holding it, so two options
+  // sharing a value, or a text, cannot be told apart by their words.
   function namesOneOption(node) {
     if (!(node instanceof HTMLSelectElement)) return true;
-    const usable = [...node.options].filter((o) => o.value !== "" && !o.disabled && !o.closest("optgroup[disabled]"));
-    return usable.every((o) => [...node.options].filter((p) => p.value === o.value).length === 1
-      && usable.filter((p) => clean(p.text) === clean(o.text)).length === 1);
+    const values = new Set();
+    const texts = new Set();
+    for (const o of node.options) {
+      if (o.value === "") continue;
+      if (values.has(o.value)) return false;
+      values.add(o.value);
+      if (o.disabled) continue;
+      const text = clean(o.text);
+      if (o.closest("optgroup[disabled]") || texts.has(text)) return false;
+      texts.add(text);
+    }
+    return true;
   }
 
   // The ids of the controls inside the form identified as the vacancy's application (see inspect), as the last describe()
@@ -821,7 +832,7 @@
     return JSON.stringify([ownLabelText(nodes), nodes.map((n) => [n.type || "", n.getAttribute("name") || "", n.disabled === true,
       n.getAttribute("role") || "", n.getAttribute("aria-controls") || "", n.getAttribute("aria-owns") || "",
       n instanceof HTMLSelectElement ? [...n.options].map((o) => [clean(o.text), o.value, o.disabled, Boolean(o.closest("optgroup[disabled]"))])
-        : [optionLabel(n), n.value],
+        : [optionLabel(n), n.type === "radio" || n.type === "checkbox" ? n.value : ""],  // a typed value is the write itself, not a change of question
       "form" in n && n.form ? [n.form.getAttribute("action") || "", (n.form.getAttribute("method") || "").toLowerCase()] : null])]);
   }
 

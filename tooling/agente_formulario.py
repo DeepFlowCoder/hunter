@@ -65,7 +65,7 @@ TOPICS = (
     ("linkedin", r"linkedin"),
     ("github", r"github"),
     ("portafolio", r"portfolio|portafolio|personal (?:site|website)|sitio web|pagina web"),
-    ("ciudad", r"city|ciudad|ubicacion|where are you (?:\w+ )?(?:based|located)|donde (?:vives|resides)|lugar de residencia"),
+    ("ciudad", r"city|ciudad|ubicacion|where are you (?:currently )?(?:based|located)|donde (?:vives|resides)|lugar de residencia"),
     ("patrocinio", r"sponsor\w*|patrocin\w*|visas?"),
     ("autorizacion", r"authori[sz]\w*|autoriza\w*|eligible to work|right to work|derecho a trabajar|permiso de trabajo"),
     ("reubicacion", r"relocat\w*|reubica\w*"),
@@ -292,7 +292,7 @@ def has_work(fields, decisions, data, key, restricted=False, capped=True):
     offers = [(f, offered(f, by_id[f["id"]])) for f in fields if f["id"] in by_id]
     offers = [(f, t) for f, t in offers if t][:MAX_CONTROLS if capped else None]  # the catalogue holds no more than this many controls
     topics = {t for _, t in offers} - {None}
-    found = sources(data, key, restricted=restricted, topics=topics) if topics else []
+    found = sources(data, key, restricted=restricted, topics=topics, capped=capped) if topics else []
     return any(s.topic == t and usable(f, f["label"], s) for f, t in offers if t for s in found)
 
 
@@ -314,7 +314,7 @@ class Source:
         self.shown = "tu respuesta guardada" if ident.startswith("respuesta:") else label
 
 
-def sources(data, key, *, restricted=False, topics=None):
+def sources(data, key, *, restricted=False, topics=None, capped=True):
     """The person's data the agent may name: Mis datos fields with a value and saved answers of this role or all, each under
     its own topic and only for a topic some offered control has (`topics`). A saved question that is sensitive, legal or of
     no single topic is not offered. On a page nobody listed (`restricted`) only what `prefill.ANY_KEYS` gives and no saved
@@ -335,7 +335,7 @@ def sources(data, key, *, restricted=False, topics=None):
         if tag:
             out.append(Source("respuesta:" + prefill.answer_id(item), tag, item["question"], item.get("kind", "text"),
                               item["answer"], item["answer"]))
-    return [s for s in out if topics is None or s.topic in topics][:MAX_SOURCES]
+    return [s for s in out if topics is None or s.topic in topics][:MAX_SOURCES if capped else None]
 
 
 def _short(text, limit):
@@ -374,7 +374,7 @@ def outline(items, available):
 
 
 def _polarity(text):
-    word = (prefill._clean(text).split() or [""])[0]
+    word = (_plain(text).split() or [""])[0]
     return "yes" if word in YES else "no" if word in NO else ""
 
 
@@ -382,14 +382,16 @@ def option_fits(answer, option):
     """An option stands for a saved answer only when they are the same words, or both are a bare yes or no of the same
     polarity: a condition after the yes or no (a place, a date) is a different declaration, so «Yes, with a permit» fits
     no bare «Yes» and the person answers it."""
-    one, two = prefill._clean(answer), prefill._clean(option)
+    one, two = _plain(answer), _plain(option)
     return bool(one) and (one == two or (one in YES | NO and two in YES | NO and _polarity(answer) == _polarity(option)))
 
 
 IDENTITY_TOPICS = {"preferido", "nombre_completo", "nombre_pila", "apellido", "correo", "telefono", "linkedin", "github",
                    "portafolio", "ciudad"}
 OWN_WORDS = frozenset("own personal primary main best contact mobile cell number address principal current present home "
-                      "name legal mi tu numero direccion actual".split())
+                      "mi tu numero direccion actual".split())
+NAME_WORDS = frozenset(("name", "legal"))  # a word of the own-words only for the topics that are names: «GitHub name» is not the address
+NAME_TOPICS = {"preferido", "nombre_completo", "nombre_pila", "apellido"}
 # The few ways of asking for the datum itself: a bare label, «your …», or one of these request openings. Any other opening
 # («do you have», «please, do you have») may ask for a yes or a no, so it is not a request for the whole datum.
 REQUEST = re.compile(r"^(?:please )?(?:(?:what is|whats|enter|provide|type|cual es|ingresa|escribe) )?(?:the |your |tu |tus |mi |el |la )*")
@@ -403,7 +405,8 @@ def is_the_persons_own(label, topic_name):
     pattern = dict(TOPICS)[topic_name]
     words = REQUEST.sub("", prefill._clean(label), count=1)
     rest = re.sub(r"\b(?:" + pattern + r")\b", " ", COUNTRY_CODE.sub(" ", words))
-    return all(word in OWN_WORDS or word == "de" for word in rest.split())
+    allowed = OWN_WORDS | NAME_WORDS if topic_name in NAME_TOPICS else OWN_WORDS
+    return all(word in allowed or word == "de" for word in rest.split())
 
 
 def answers_datum(label, source):
@@ -424,11 +427,22 @@ PARAPHRASES = (
 )
 
 
+MARK = re.compile(r"\s*(?:[(\[]\s*(?:required|optional|obligatorio|opcional|requerido)\s*[)\]]|\*+)\s*$", re.I)
+
+
+def _plain(text):
+    """The words of a question or option as asked, or "" when they cannot be read with certainty: a script `bank.norm`
+    would drop (a place written in Cyrillic reads as nothing), so two different places never compare equal. Only a
+    marked «(required)», «[optional]» or «*» at the end is dropped as the page's own mark: `prefill._clean` would also
+    delete «required» from inside the question or after «if», which changes what is asked."""
+    folded = geography.fold(str(text))
+    if any(ord(c) > 127 and c.isalpha() for c in folded):
+        return ""
+    return bank.norm(MARK.sub("", folded))
+
+
 def _canonical(text):
-    # Only a trailing «required»/«optional» mark is dropped: prefill._clean would also delete it from inside the question
-    # («Are you required to relocate?»), which changes what is asked.
-    words = geography.fold(bank.norm(text))
-    words = re.sub(r"\s+(?:required|optional|obligatorio|opcional|requerido)$", "", words)
+    words = _plain(text)
     for pattern, token in PARAPHRASES:
         words = re.sub(r"\b" + pattern + r"\b", token, words)
     return " ".join(words.split())

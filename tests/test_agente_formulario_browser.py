@@ -124,6 +124,23 @@ def press_key(page):
         page.chrome.send("Input.dispatchKeyEvent", {"type": kind, "key": "Shift", "code": "ShiftLeft"}, page.session)
 
 
+def test_the_second_write_of_a_turn_is_not_mistaken_for_the_page_changing_after_the_first(chrome):
+    # Intent: the agent's own first write (a typed value) is not a replacement of the question; both proposals land.
+    page = bridge_page(chrome)
+    try:
+        city = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'q_city').id")
+        fields = [{"id": phone_id(page), "label": "", "action": "fill", "value": ANA["phone"]},
+                  {"id": city, "label": "", "action": "fill", "value": ANA["city"]}]
+        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: {json.dumps(fields)}}}; window.release()")
+        page.wait("document.getElementsByName('q_city')[0].value !== ''")
+        values = page.eval("[document.getElementsByName('q_phone')[0].value, document.getElementsByName('q_city')[0].value]")
+        assert values == [ANA["phone"], ANA["city"]]
+        page.wait(f"!({PANEL_TEXT}).includes('está revisando') && ({PANEL_TEXT}).length > 0")
+        assert "no pudo escribir" not in page.eval(PANEL_TEXT) and "cambió" not in page.eval(PANEL_TEXT)
+    finally:
+        page.close()
+
+
 def test_the_bridge_asks_the_agent_only_about_the_application_form_and_applies_what_comes_back(chrome):
     page = bridge_page(chrome)
     try:
@@ -310,10 +327,13 @@ def test_a_select_with_two_options_of_one_value_is_not_in_the_scope_the_model_se
     try:
         page.eval("document.getElementsByName('q_city')[0].closest('form').insertAdjacentHTML('beforeend', "
                   "'<label>Country <select name=q_clean><option value=\"\">Choose</option><option value=mx>Mexico</option></select></label>"
-                  "<label>State <select name=q_twin><option value=\"\">Choose</option><option value=a>Jalisco</option><option value=a>Jalisco Norte</option></select></label>')")
+                  "<label>State <select name=q_twin><option value=\"\">Choose</option><option value=a>Jalisco</option><option value=a>Jalisco Norte</option></select></label>"
+                  "<label>Region <select name=q_group><option value=\"\">Choose</option><optgroup label=Old disabled><option value=n>Norte</option></optgroup>"
+                  "<option value=s>Sur</option></select></label>')")
         page.eval("MiBusquedaForm.describe()")
         names = scope_names(page)
-        assert "q_clean" in names and "q_twin" not in names
+        # A select that lists an option the strict write refuses (a disabled group) would cost a turn for a value it cannot press.
+        assert "q_clean" in names and "q_twin" not in names and "q_group" not in names
     finally:
         page.close()
 
@@ -576,15 +596,19 @@ def test_the_cv_and_the_letter_the_rules_attached_stay_two_files_in_two_fields_w
         page.eval(FORM_JS, context)
         decisions = prefill.plan(prefill.descriptors(page.eval("MiBusquedaForm.describe()", context)), DATA, "k", "teamtailor",
                                  note="Nota.", pdf=True, note_pdf=True)
-        files = {"resume": {"name": "CV.pdf", "data": "JVBERi0xLjQK"}, "note": {"name": "Carta.pdf", "data": "JVBERi0xLjQK"}}
+        files = {"resume": {"name": "CV.pdf", "data": "JVBERi0xLjQKQ1YtNDQ3MQ=="}, "note": {"name": "Carta.pdf", "data": "JVBERi0xLjQKTEVUVEVSLTkxMzc="}}
         vacancy = json.dumps({"destinations": ["file:///jobs/1234567/applications"]})
         page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, {json.dumps(files)}, {{track: true, vacancy: {vacancy}}})", context, wait=True)
-        attached = "[...document.querySelectorAll('input[type=file]')].map((i) => [...i.files].map((f) => f.name))"
-        assert sorted(sum(page.eval(attached), [])) == ["CV.pdf", "Carta.pdf"]
-        before = page.eval(attached)
+        # Each file input with the name and the words of what it holds: a swapped pair would still be two files.
+        attached = ("Promise.all([...document.querySelectorAll('input[type=file]')].map(async (i) => "
+                    "[i.name, await Promise.all([...i.files].map(async (f) => [f.name, await f.text()]))]))")
+        expected = [["candidate[resume]", [["CV.pdf", "%PDF-1.4\nCV-4471"]]], ["candidate[cover_letter]", [["Carta.pdf", "%PDF-1.4\nLETTER-9137"]]]]
+        assert page.eval(attached, context, wait=True) == expected
+        page.eval("window.__events = []; for (const t of ['click', 'submit']) document.addEventListener(t, (e) => { if (!e.target.closest('#mi-busqueda-panel')) window.__events.push(t); }, true)", context)
         page.eval(PANEL % "[]", context)
         assert shown_sentence(page).startswith("Última comprobación:")
-        assert page.eval(attached) == before
+        assert page.eval(attached, context, wait=True) == expected
+        assert page.eval("window.__events", context) == []  # the person's press on Comprobar ahora is the only click; nothing in the form is pressed or sent
     finally:
         page.close()
 

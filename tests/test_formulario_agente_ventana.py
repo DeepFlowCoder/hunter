@@ -260,6 +260,34 @@ def test_a_proposal_the_window_never_applies_leaves_the_question_pending_in_the_
     answer = ask(running, role)[1]
     assert [f["id"] for f in answer["fields"]] == ["f102"]  # proposed, and the window is the only one that writes it
     assert phone in left() and phone not in prefill.receipts(row)[-1]["filled"]
+    # What the person reads: Por enviar says the questions the batch left are still theirs, never «nada pendiente».
+    page = running.browser.get("/por-enviar")[2]
+    assert "te faltan" in page and "nada pendiente" not in page
+
+
+def test_a_second_fill_of_the_load_while_its_turn_is_being_accepted_leaves_the_one_turn_alone(agent_on, role, monkeypatch):
+    # Intent: one turn per load, with one owner: a later step of the load (Workday) that arrives between the start of the
+    # turn and its acceptance neither replaces the entry (two billable turns) nor offers the agent again.
+    running = agent_on
+    sent, second = [], []
+    monkeypatch.setattr(prefill, "match", lambda url, rows, sources: next(r for r in rows if r["key"] == role))
+    monkeypatch.setattr(providers, "call_tools", script([("llenar", {"ref": "f102", "fuente": "dato:phone"}), ("terminar", {})], sent=sent))
+
+    def step():
+        return win(running.app, "/llenar/ventana/llenar", {"key": role, "load": "load-1", "url": WORKDAY, "main": True, "fields": RAW + QUESTIONS},
+                   cred=credential(running))
+    real = agent.run
+
+    def run_with_a_fill_in_the_middle(ctx, **kw):
+        spend = kw["accepted"]
+        kw["accepted"] = lambda: (second.append(step()), spend())[1]
+        return real(ctx, **kw)
+    monkeypatch.setattr(agent, "run", run_with_a_fill_in_the_middle)
+    running.app.passes.grant(role)
+    assert step()[1]["agente"] is True
+    assert ask(running, role, url=WORKDAY)[0] == 200 and len(sent) == 1
+    assert len(second) == 1 and second[0][0] == 200 and not second[0][1].get("agente")
+    assert ask(running, role, url=WORKDAY)[0] == 403  # the turn the first request spent is the only one of the load
 
 
 def test_forty_other_questions_ahead_of_the_application_form_do_not_hide_its_work(agent_on, role, monkeypatch):
