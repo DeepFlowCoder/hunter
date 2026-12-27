@@ -180,6 +180,33 @@ def test_only_the_persons_own_click_on_the_send_button_is_counted_with_the_field
         page.close()
 
 
+def test_the_persons_own_click_leaves_a_receipt_of_what_the_form_held_only_when_every_answer_is_verifiable(chrome):
+    """Intent: «After every send, by the person or by Hunter, the tool keeps the exact receipt», for forms Hunter can verify."""
+    page, context = window(chrome)
+    try:
+        page.eval("live = false", context)
+        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
+        page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
+        send_by_hand(page)
+        page.wait("posted.filter(m => m.type === 'medida').length === 2", context=context)
+        receipt = [m for m in page.eval("posted", context) if m["type"] == "medida" and "sent" in m]
+        assert [(e["name"], e["value"]) for e in receipt[0]["sent"] if e["name"] in ("name", "email")] == [("name", "Ana"), ("email", "ana@example.com")]
+    finally:
+        page.close()
+    page, context = window(chrome, before="const h = document.createElement('input'); h.type = 'hidden'; h.name = 'answer'; h.value = 'yes'; "
+                           "document.querySelector('input[name=email]').form.append(h)")
+    try:
+        page.eval("live = false", context)
+        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('input[name=name]').value === 'Ana'", context=context)
+        page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
+        send_by_hand(page)
+        wait_for(page, context, "medida")
+        page.eval("new Promise((done) => setTimeout(done, 500))", context, wait=True)
+        assert not [m for m in page.eval("posted", context) if m["type"] == "medida" and "sent" in m]  # an answer never sent: no receipt
+    finally:
+        page.close()
+
+
 def test_a_page_shown_after_a_click_reports_only_when_it_says_the_application_arrived(chrome):
     page, context = window(chrome)
     try:

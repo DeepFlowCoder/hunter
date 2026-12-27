@@ -204,6 +204,19 @@ def record_application(key, system, by, changed, now, load="", unsure=False):
         _write("registro.json", items)
 
 
+def attach_receipt(key, load, sent):
+    """What the form verifiably held at the person's own click (answers and the attachment's digest), kept on that click's
+    record apart from how it ended. It never changes the record's state and never replaces a receipt already there."""
+    with LOCK:
+        items = registro()
+        entry = next((x for x in items if x["key"] == key), None)
+        if not entry or entry["by"] != "persona" or entry["load"] != str(load) or entry.get("sent"):
+            return False
+        entry["sent"] = sent
+        _write("registro.json", items)
+        return True
+
+
 def confirm_application(key, load, now):
     """A page of another load, within an hour of the click, says the application arrived: it counts. True if it did."""
     with LOCK:

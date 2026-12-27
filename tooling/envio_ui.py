@@ -398,7 +398,15 @@ class Views:
             return {"ok": True, "recorded": False}
         if system not in envio_auto.SYSTEMS or not prefill.vacancy(row, url) or row.get("status") not in prefill.PREPARING:
             return {"ok": True, "recorded": False}
+        sent = None
+        if body.get("sent") is not None:
+            try:
+                sent = self._sent(body["sent"])
+            except ValueError:
+                sent = None  # a receipt that would cut a value is no receipt; the click itself is still on record
         envio_auto.record_application(row["key"], system, "persona", changed, self.clock(), body.get("load") or "", unsure=True)
+        if sent:
+            envio_auto.attach_receipt(row["key"], body.get("load") or "", sent)
         return {"ok": True, "recorded": True}
 
     def resultado(self, body):

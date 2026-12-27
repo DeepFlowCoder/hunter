@@ -39,6 +39,13 @@
     try { button = form.finalButton(); } catch { return; }
     if (!button || !(button === event.target || button.contains(event.target))) return;
     native.postMessage({ type: "medida", changed: (({ changed, unexplained }) => changed + unexplained)(form.verify()) }).catch(() => null);
+    // What was verifiably in the form at the click, kept apart from how it ended: only a form whose every answer Hunter can
+    // vouch for leaves a receipt, and the click was already noted above, so a slow or failed read costs the receipt, never the note.
+    form.hashFiles().catch(() => null).then(() => {
+      const { changed, unexplained } = form.verify();
+      const sent = globalThis.HunterPuente.snapshot();
+      if (changed + unexplained === 0 && sent.length) native.postMessage({ type: "medida", changed: 0, sent }).catch(() => null);
+    });
   }, true);
 
   // Ask whether this role's permission lets Hunter send. No permission is silence, and then the page is not read at all.

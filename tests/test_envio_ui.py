@@ -294,6 +294,22 @@ def test_a_page_that_stays_reports_its_own_outcome_with_the_attempt_id(running, 
     assert ea.attempt_of(role)["outcome"] == "rechazada"
 
 
+def test_the_receipt_of_the_persons_own_click_is_kept_apart_from_how_it_ended_and_is_never_replaced(running, role):
+    """Intent: «After every send, by the person or by Hunter, the tool keeps the exact receipt»."""
+    opened(running, role)
+    assert door(running, "medida", key=role, changed=0, load="load-1")[1]["recorded"] is True
+    assert "sent" not in ea.registro()[0]
+    too_long = reading()["sent"] + [{"label": "Q", "name": "q", "type": "text", "value": "x" * 3001}]
+    assert door(running, "medida", key=role, changed=0, load="load-1", sent=too_long)[1]["recorded"] is True
+    assert "sent" not in ea.registro()[0]  # a receipt that would cut a value is no receipt; the click stays on record
+    first = reading()["sent"]
+    door(running, "medida", key=role, changed=0, load="load-1", sent=first)
+    door(running, "medida", key=role, changed=0, load="load-1", sent=[{"label": "X", "name": "x", "type": "text", "value": "other"}])
+    entry = ea.registro()[0]
+    assert entry["sent"] == first and entry["confirmed"] is False and entry["unknown"] is True  # receipt only; the result is still unknown
+    assert ea.unlock_progress("greenhouse") == (0, 0)
+
+
 def test_the_persons_own_click_is_never_credited_by_a_later_page_that_may_be_an_old_thank_you(running, role):
     opened(running, role)
     assert door(running, "medida", key=role, changed=2)[1] == {"ok": True, "recorded": True}
