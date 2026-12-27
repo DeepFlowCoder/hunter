@@ -20,7 +20,7 @@ from tooling import claude_code, gmail_alerts, recordings as rec
 # US$ per million tokens (input, output).
 # Anthropic: verified 2026-12-21 against https://platform.claude.com/docs/en/about-claude/pricing
 #   (base input for prompts up to 100K tokens on Haiku 5.5, standard output; CACHE_PRICES below from the same page).
-# DeepSeek: verified 2026-12-01 against https://api-docs.deepseek.com/quick_start/pricing
+# DeepSeek: verified 2026-12-27 against https://api-docs.deepseek.com/quick_start/pricing
 #   (peak cache-miss input and peak output: the conservative rate, so the daily
 #   budget never underestimates; off-peak and cache hits bill less).
 # Review this table whenever changing a model; unknown prices block new budgeted calls.

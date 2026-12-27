@@ -8,6 +8,46 @@
   if (!form || !native || globalThis.HunterPuente) return;
   globalThis.HunterPuente = true;
 
+  // The field each pending hand-off is for, by a mark only this world knows. The window calls HunterEntrega with it as a
+  // user gesture, so WebKit asks for the field's files and the window answers with its copy of Hunter's PDF: the field then
+  // holds a file with a path, whose name WebKit shows beside it (for a file a script makes, older WebKit shows its own).
+  const handing = new Map();
+  let marks = 0;
+  globalThis.HunterEntrega = (mark) => {
+    const input = handing.get(mark);
+    handing.delete(mark);
+    if (!(input instanceof HTMLInputElement) || !input.isConnected) return false;
+    try {
+      input.showPicker();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // -> whether the field took the PDF the window handed it; form.js makes the file itself when it did not.
+  async function handOff(input, file, which) {
+    const mark = String(++marks);
+    let took = false;
+    // Read at WebKit's own change event, before the page's handlers, which may upload the file and empty the field.
+    const saw = (event) => {
+      if (event.target === input) took = input.files.length === 1 && input.files[0].name.normalize() === file.name.normalize();
+    };
+    window.addEventListener("change", saw, true);
+    handing.set(mark, input);
+    try {
+      const answer = await native.postMessage({ type: "attach", which, token: mark });
+      if (!answer || answer.handed !== true) return false;
+      for (let i = 0; i < 20 && !took; i += 1) await new Promise((done) => setTimeout(done, 100));
+      return took;
+    } catch {
+      return false;
+    } finally {
+      handing.delete(mark);
+      window.removeEventListener("change", saw, true);
+    }
+  }
+
   // A page that changes under the agent (another fill describes the controls again) ends its turn: its references would
   // point at other controls.
   let epoch = 0;
@@ -45,7 +85,7 @@
       return { ok: false };
     }
     const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
-      { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page });
+      { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, handOff });
     const filled = results.filter((r) => r.action !== "leave" && r.done);
     const left = results.filter((r) => r.action === "leave" || !r.done)
       .map((r) => (r.action === "leave" ? r : { ...r, note: "No pude llenarlo: hazlo tú." }));

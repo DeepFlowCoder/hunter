@@ -564,6 +564,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     func applicationWillTerminate(_ n: Notification) {
         for (_, d) in descargas { try? FileManager.default.removeItem(at: d.temporal) }  // no partial file stays beside the destination
         descargas.removeAll()
+        for f in formularios { f.borrarCopias() }  // a quit closes no window, so no copy of a CV is left for windowWillClose
     }
 
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows v: Bool) -> Bool {

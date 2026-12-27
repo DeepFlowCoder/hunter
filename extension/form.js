@@ -362,8 +362,11 @@
     return target.value !== "";
   }
 
-  function attach(input, file) {
+  // handOff: the form window's own way in (puente_ventana.js), which says whether the field took the PDF; WebKit then told
+  // the page itself, as for a file the person picks. Without it, or when it fails, the file is made here.
+  async function attach(input, file, which, handOff) {
     if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.isConnected || !file) return false;
+    if (handOff && await handOff(input, file, which)) return true;
     const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
     const transfer = new DataTransfer();
     transfer.items.add(new File([bytes], file.name, { type: "application/pdf", lastModified: Date.now() }));
@@ -392,7 +395,7 @@
   // file was pending ends the reading.
   // onlyEmpty (a step that appeared later): controls already answered are skipped
   // and not reported, so the person's own edits and the CV already attached stay.
-  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, stop = () => false, strict = false } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, stop = () => false, strict = false, handOff } = {}) {
     const results = [];
     const attached = new Map();
     guard(true);
@@ -404,7 +407,7 @@
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id), () => stop(d), strict)
-          : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
+          : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
         results.push({ ...d, done });
         if (candidate && done && owner) attached.set(target, owner);
       }
