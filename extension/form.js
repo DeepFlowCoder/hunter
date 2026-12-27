@@ -489,11 +489,39 @@
     return node && node !== document.body ? node : null;
   }
 
+  // The node each marked control's outline went on (the shown node may change later), and that node's own inline outline
+  // before Hunter's, which a cleared mark puts back.
+  const OUTLINE = ["outline", "outline-offset"];
+  const markedOn = new WeakMap();
+  const pageOutline = new WeakMap();
+  const markKey = (target) => (Array.isArray(target) ? target[0] : target);
+
   function mark(id, ok) {
-    const node = shown(controls.get(id));
+    const target = controls.get(id);
+    const node = shown(target);
     if (!node) return;
+    if (!pageOutline.has(node)) pageOutline.set(node, OUTLINE.map((p) => [p, node.style.getPropertyValue(p), node.style.getPropertyPriority(p)]));
+    const key = markKey(target);
+    if (key) markedOn.set(key, node);
     node.style.setProperty("outline", `3px solid ${ok ? "#1a7f37" : "#c47f00"}`, "important");
     node.style.setProperty("outline-offset", "2px", "important");
+  }
+
+  function unmark(target) {
+    const key = markKey(target);
+    const node = key && markedOn.get(key);
+    if (!node) return;
+    markedOn.delete(key);
+    for (const [property, value, priority] of pageOutline.get(node) || []) {
+      if (value) node.style.setProperty(property, value, priority); else node.style.removeProperty(property);
+    }
+    pageOutline.delete(node);
+  }
+
+  // A field whose file the person chose is theirs: it loses the pending outline Hunter gave it. Only a row that keeps its own
+  // control (target) is cleared, since an id may name another control once describe() has run again.
+  function unmarkChosen(summary) {
+    for (const item of summary.chosen || []) if (item.target) unmark(item.target);
   }
 
   function el(tag, text, css) {
@@ -541,8 +569,10 @@
     }));
   }
   // Changes the open panel in place (its rows, its mark and its count) so focus, scroll and the last reading stay; a reading
-  // made before the change is marked as no longer current, never replaced by a new one.
+  // made before the change is marked as no longer current, never replaced by a new one. The page's outlines follow the summary
+  // even when the person closed the panel.
   function update(summary) {
+    unmarkChosen(summary);
     if (!panelOpen() || !chosenBox || !leftList || !countLine) return false;
     countLine.textContent = `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`;
     fillChosen(summary);
@@ -570,6 +600,7 @@
     if (summary.error) {
       box.append(el("p", summary.error, "color:#a33a2a"));
     } else {
+      unmarkChosen(summary);
       // A page that only says thanks has no fill behind it: the lists are then empty and the line about them is left out.
       summary = { ...summary, filled: summary.filled || [], left: summary.left || [], warnings: summary.warnings || [] };
       if (summary.company) box.append(el("div", `${summary.company} · ${summary.title}`, "color:#6d6c66;margin-bottom:6px"));

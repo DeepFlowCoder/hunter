@@ -960,7 +960,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         exit(9)  // the way out did not end the app
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
          "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono",
-         "formulario-cv", "formulario-cv-salir",
+         "formulario-cv", "formulario-cv-salir", "formulario-cv-ocupado",
          "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo", "envio-manual":
         // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
         // so the window's address rule lets loopback through and reports the employer address the server knows the role by.
@@ -1170,6 +1170,13 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             }
             registro["copiasDespues"] = copiasEn(raiz)
             registro["carpetaDespues"] = raiz.map { FileManager.default.fileExists(atPath: $0.path) } ?? true
+        case "formulario-cv-ocupado":
+            // The panel is drawn once the CV field's hand-off has ended, so the folder of copies is read after it.
+            registro["lleno"] = await esperar(15) { await panel() }
+            registro["subidas"] = await jsF("JSON.stringify(window.uploads)")
+            registro["enElCampo"] = await jsF("(f => f.length + '|' + (f[0] ? f[0].name + '|' + f[0].size : ''))(document.getElementById('resume').files)")
+            registro["carpeta"] = f.carpetaDeCopias != nil
+            registro["copias"] = copiasEn(f.carpetaDeCopias)
         case "formulario-tarde":
             registro["lleno"] = await esperar(20) { await panel() }
             await mirar("alCargar")
