@@ -195,6 +195,9 @@ def consent_kind(label, *, required=True):
     # «from us and SMS alerts» asks for a second thing: a conjunction in the tail, or a type the sender part lacks, leaves it.
     if tail and (re.search(r"\b(?:and|or|plus|with|also|as|well|including|include|y|o|e|con)\b|[&+,/]", tail.group(1)) or any(rx.search(tail.group(1)) and k not in kinds for k, rx in CONSENT_TYPES)):
         return None
+    # A channel only the part after «from» names («from us by phone») is a permission of its own, not a sender.
+    if tail and any(rx.search(tail.group(1)) and not rx.search(sender) for rx in CHANNELS):
+        return None
     # Mis datos saves one permission per channel: a sentence naming two channels anywhere, the part after «from» included, asks for two permissions.
     if sum(bool(rx.search(text)) for rx in CHANNELS) > 1:
         return None

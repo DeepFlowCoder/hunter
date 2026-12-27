@@ -261,9 +261,8 @@
     for (const [id, target] of controls) {
       for (const el of realControls(target)) {
         if (el === hit || el.contains(hit)) {
-          // Opening a menu or focusing a text box by click changes nothing: its own input or change event says if the value did.
-          if (event.type === "click" && (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement
-              || (el instanceof HTMLInputElement && !["radio", "checkbox"].includes(el.type)))) continue;
+          // A native control says by its own input or change event that its value changed (pressing the selected radio again or opening a menu does not); only a button pair, which sends neither, counts by its click.
+          if (event.type === "click" && (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) continue;
           touched.add(el);
           const key = readings.get(id).key;
           handled.add(key);
@@ -362,26 +361,25 @@
   // the rule «Comprobar» uses, with no button sending elsewhere, and the control enabled and never edited by the person. One
   // definition of «the same question» serves both the write and the mark; anything else is left to the person.
   // The question, its form and its destination as describe() read them, with every member in the vacancy's application form.
-  function sameQuestion(d, target, given) {
+  function sameQuestion(d, target, page, given) {
     const was = readings.get(d.id);
     const items = realControls(target);
-    if (!was || !items.length || !items.every((el) => el && el.isConnected)) return false;
+    if (!was || page !== location.href || !items.length || !items.every((el) => el && el.isConnected)) return false;
     const now = read(target, given);
     if (now.label !== d.label || now.key !== was.key || !sameList(now.items, was.items) || !sameList(now.peers, was.peers)) return false;
     if (JSON.stringify(now.usable) !== JSON.stringify(was.usable) || JSON.stringify(now.options) !== JSON.stringify(was.options)) return false;
     if (!appForm || now.form !== appForm || now.action !== appAction || !now.sends || !items.every((el) => el.form === appForm)) return false;
+    if (d.category === "consent_required" && !now.required) return false;
     // The vacancy as this reading's answer named it, never one remembered from an earlier pass.
     return Boolean(given) && isApplicationRoute(appAction, appForm, given);
   }
 
   function current(d, target, page, given) {
-    if (page !== location.href || !target || !sameQuestion(d, target, given)) return false;
+    if (!target || !sameQuestion(d, target, page, given)) return false;
     const items = realControls(target);
-    const now = read(target, given);
     // Chrome also counts the options of a disabled menu as :disabled; the spec, and so WebKit, may not.
     if (target instanceof HTMLSelectElement && target.matches(":disabled")) return false;
     if (items.some((el) => touched.has(el)) || (d.action === "fill" && answered(target))) return false;
-    if (d.category === "consent_required" && !now.required) return false;
     if (d.action !== "fill") return true;
     const chosen = Array.isArray(target) ? target.find((el) => optionLabel(el) === d.value) : null;
     return (!chosen || !chosen.matches(":disabled"))
@@ -573,9 +571,8 @@
   // The reading it was decided on must still hold, by the same check as before a write: the same question, members, form
   // and destination (a control moved to another form keeps its value but no longer answers this one), and a chosen option the
   // page still offers (an option in a disabled group counts as disabled).
-  let passVacancy;
-  const stillApplied = (d, target) => Boolean(target && realControls(target).every((el) => el.isConnected && !el.matches(":disabled")))
-    && sameQuestion(d, target, passVacancy)
+  const stillApplied = (d, target, page, given) => Boolean(target && realControls(target).every((el) => el.isConnected && !el.matches(":disabled")))
+    && sameQuestion(d, target, page, given)
     && !(target instanceof HTMLSelectElement && target.selectedOptions[0] && target.selectedOptions[0].matches(":disabled"))
     && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && (readable(target) ? shownAnswer(target) === d.value : answered(target)));
 
@@ -595,7 +592,6 @@
         const target = controls.get(d.id);
         const key = (readings.get(d.id) || {}).key;
         const rule = d.origin === "regla";
-        passVacancy = given;
         // A question the rule marked and that is no longer the rule's answer (revoked, or the door now leaves it) loses its mark.
         if (windowOnly && !rule && applied.has(key)) {
           applied.delete(key);
@@ -605,7 +601,7 @@
           // A question a rule already settled is never written again: if the person corrected it, or it no longer holds what
           // the rule put there, it is theirs now. One that still stands stays in the panel, so the next step does not drop it.
           if (d.origin === "regla" && (handled.has(key) || applied.has(key))) {
-            if (!handled.has(key) && applied.get(key) === `${d.action}\n${d.value}` && stillApplied(d, target)) results.push({ ...d, done: true });
+            if (!handled.has(key) && applied.get(key) === `${d.action}\n${d.value}` && stillApplied(d, target, page, given)) results.push({ ...d, done: true });
             else if (target) unmark(target);
             continue;
           }
@@ -627,7 +623,10 @@
           writingNow = [];
         }
         // Only an answer that still shows the rule's value is marked as the rule's.
-        if (done && rule && d.action !== "off" && readable(target) && !stillApplied(d, target)) done = false;
+        if (done && rule && d.action !== "off" && readable(target) && !stillApplied(d, target, page, given)) {
+          done = false;
+          unmark(target);
+        }
         if (done && rule) applied.set(key, `${d.action}\n${d.value}`);
         results.push({ ...d, done });
         if (candidate && done === true && owner) attached.set(target, owner);
@@ -648,7 +647,7 @@
     // A later write may have changed an earlier answer of this pass: what no longer shows the rule's option is not listed as done.
     for (const r of results) {
       const target = controls.get(r.id);
-      if (windowOnly && r.origin === "regla" && r.done && (r.action === "tick" || r.action === "off" || (r.action === "fill" && readable(target))) && !stillApplied(r, target)) {
+      if (windowOnly && r.origin === "regla" && r.done && (r.action === "tick" || r.action === "off" || (r.action === "fill" && readable(target))) && !stillApplied(r, target, page, given)) {
         r.done = false;
         unmark(target);
       }

@@ -413,12 +413,13 @@ def test_a_correction_survives_the_next_workday_step_the_person_opens_with_their
         assert checked(page, "terms") is True  # the saved yes was written at the first step
         page.eval("document.getElementById('terms').click()")  # the person unticks it, as with any consent they changed their mind on
         assert checked(page, "terms") is False
+        drawn = page.eval("window.panels.length", context)  # the correction already redraws the panel: only a later one is the next step's
         page.eval("""(() => { const old = document.getElementById('terms'); old.replaceWith(old.cloneNode(true)); })()""")  # the page redraws the box
         page.eval("document.body.insertAdjacentHTML('afterbegin', '<form id=empty></form>')")  # and puts a form ahead of the application's
         page.eval("document.getElementById('save-continue').click()")  # the person's own press: the page shows its next question
         answer = answer_next(page, context, running, role, 1)
         assert any(d["action"] == "tick" and d["label"].startswith("I agree to the Terms") for d in answer["fields"])  # the door asks again
-        page.wait("window.panels.length >= 2", context=context)
+        page.wait(f"window.panels.length > {drawn} && [...window.panels.at(-1).querySelectorAll('li b')].some((b) => b.textContent === 'Referral name')", context=context)
         assert checked(page, "terms") is False  # the correction stands after the second pass
         assert checked(page, "truth") is True and checked(page, "newsletter") is False and page.eval("window.sent.length", context) == 2
         # the rule that still stands stays in the panel of the new step; the one the person corrected is theirs now
@@ -914,5 +915,42 @@ def test_a_second_label_on_a_radio_option_that_adds_a_consent_is_not_the_plain_y
     try:
         assert page.eval("document.querySelector('input[name=dp][value=y]').checked") is False
         assert page.eval("document.getElementById('dpno').checked") is False
+    finally:
+        page.close()
+
+
+def test_a_consent_the_page_stops_marking_required_while_the_pass_runs_is_not_called_the_rule(chrome, running, role):
+    """Intent (decided design: the saved «yes» goes only to a consent the page requires): the asterisk leaves the terms box
+    right after the tick, so the pass neither lists it as done nor leaves the rule's outline."""
+    page, context = run_bridge(chrome, running, role)
+    try:
+        page.eval("""document.getElementById('terms').checked = false; document.getElementById('terms').addEventListener('change', () => {
+          document.getElementById('terms').closest('label').querySelectorAll('.required').forEach((n) => n.remove()); });""")
+        raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
+        assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
+        status, answer = win(running.app, "/llenar/ventana/llenar",
+                             {"key": role, "load": "required-gone", "url": FORM_URL, "main": True, "fields": raw}, cred=credential(running))
+        assert status == 200
+        terms = [d for d in answer["fields"] if d["action"] == "tick" and d["label"].startswith("I agree to the Terms")]
+        assert terms
+        results = page.eval(f"MiBusquedaForm.apply({json.dumps(terms)}, {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        assert [r["done"] for r in results] == [False]
+        assert "dashed" not in page.eval("document.getElementById('terms').closest('label').style.outline + document.getElementById('terms').style.outline")
+    finally:
+        page.close()
+
+
+def test_pressing_the_radio_the_rule_already_chose_again_keeps_the_rule(chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): a click on the selected radio changes no value, so the group keeps its outline
+    and its row; choosing the other option does take them off."""
+    page, context = run_bridge(chrome, running, role, before=DP_GROUP, saved={"consent_consent_required": "yes"})
+    try:
+        assert page.eval("document.querySelector('input[name=dp][value=y]').checked") is True
+        outline = "document.querySelector('input[name=dp]').closest('fieldset').style.outline"
+        assert "dashed" in page.eval(outline)
+        page.eval("document.querySelector('input[name=dp][value=y]').click()")
+        assert "dashed" in page.eval(outline)
+        page.eval("document.getElementById('dpno').click()")
+        assert "dashed" not in page.eval(outline)
     finally:
         page.close()
