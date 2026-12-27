@@ -828,6 +828,9 @@ AFTER_TERMS = {
     "disabled": "document.getElementById('question_15').disabled = true",
     "disabled-group": """(() => { const s = document.getElementById('question_15'); const g = document.createElement('optgroup');
       const at = s.selectedIndex; g.label = 'closed'; while (s.firstChild) g.append(s.firstChild); s.append(g); s.selectedIndex = at; g.disabled = true; })()""",
+    "moved-form-same-address": """(() => { const f = document.createElement('form'); f.id = 'twin'; f.method = 'post';
+      f.setAttribute('action', document.getElementById('application-form').getAttribute('action'));
+      document.body.append(f); f.append(document.getElementById('question_15')); })()""",
     "moved-form": """(() => { document.body.insertAdjacentHTML('beforeend', '<form id=elsewhere action="/elsewhere" method=post></form>');
       document.getElementById('elsewhere').append(document.getElementById('question_15')); })()""",
 }
@@ -877,12 +880,39 @@ def test_a_salary_the_person_changes_in_the_same_step_stops_being_called_the_rul
     page, context = run_bridge(chrome, running, role)
     try:
         assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
+        chosen = page.eval("document.getElementById('question_15').options[1].text")
+        assert chosen != page.eval("document.getElementById('question_15').selectedOptions[0].text")
         page.eval("""(() => { const menu = document.getElementById('question_15'); menu.selectedIndex = 1;
           menu.dispatchEvent(new Event('change', {bubbles: true})); })()""")
-        chosen = page.eval("document.getElementById('question_15').selectedOptions[0].text")
         assert "dashed" not in page.eval("document.getElementById('question_15').style.outline")
         assert not any("expected salary range" in row for row in rows(page, context))
         assert any("expected salary range" in row for row in left_rows(page, context))
         assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == chosen  # the person's choice stays
+    finally:
+        page.close()
+
+
+def test_opening_the_salary_menu_without_changing_it_keeps_the_rule(chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): a click that only opens the menu is not a correction, so the outline and
+    the «Con tu regla» row stay while the chosen option is the rule's."""
+    page, context = run_bridge(chrome, running, role)
+    try:
+        page.eval("document.getElementById('question_15').dispatchEvent(new MouseEvent('click', {bubbles: true}))")
+        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
+        assert any("expected salary range" in row for row in rows(page, context))
+        assert not any("expected salary range" in row for row in left_rows(page, context))
+    finally:
+        page.close()
+
+
+def test_a_second_label_on_a_radio_option_that_adds_a_consent_is_not_the_plain_yes(chrome, running, role):
+    """Intent (decided design: a rule answers only the statement the page shows): the «Yes» option carries a second label
+    that asks for a background check, so the saved answer to the data-processing question does not choose it."""
+    page, context = run_bridge(chrome, running, role, before=DP_GROUP + """;
+      document.getElementById('dpno').closest('label').insertAdjacentHTML('beforebegin', '<label for=dpyes>I also consent to a background check</label>');
+      document.querySelector('input[name=dp][value=y]').id = 'dpyes'""")
+    try:
+        assert page.eval("document.querySelector('input[name=dp][value=y]').checked") is False
+        assert page.eval("document.getElementById('dpno').checked") is False
     finally:
         page.close()

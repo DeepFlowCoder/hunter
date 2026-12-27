@@ -118,32 +118,11 @@
     return named || nearby(common(items), items);
   }
 
-  // The label a question's own <label>, aria-label or legend gives, or "" when it has none: only such a label is surely the
-  // question's own, never text around it, a placeholder or a title, and the form agent is shown no other.
-  function ownLabelText(items) {
-    const el = items[0];
-    if (items.length === 1 && el.labels && el.labels.length && ownText(el.labels[0])) return ownText(el.labels[0]);
-    if (items.length === 1 && clean(el.getAttribute("aria-label"))) return clean(el.getAttribute("aria-label"));
-    const fieldset = el.closest("fieldset");
-    const legend = fieldset && items.every((n) => fieldset.contains(n)) && fieldset.querySelector("legend");
-    if (legend && ownText(legend)) return ownText(legend);
-    const group = el.closest("[role=radiogroup], [role=group]");
-    return (group && items.every((n) => group.contains(n)) && clean(group.getAttribute("aria-label"))) || "";
-  }
-
-  // Whether the agent may be shown this question: the text it would see is its own label, and every option is its own text.
-  function agentSafe(entry, items, typed) {
-    if (!entry.label || ownLabelText(items) !== entry.label) return false;
-    // A label that repeats something typed on the page (a notice that echoes a city) is the person's text, not the question.
-    if (typed.some((text) => entry.label.toLowerCase().includes(text) || entry.options.some((o) => o.toLowerCase().includes(text)))) return false;
-    if (entry.kind === "radio" || entry.kind === "checkbox") {
-      return items.every((n) => n.labels && n.labels.length && ownText(n.labels[0]) && ownText(n.labels[0]) === clean(n.labels[0].textContent));
-    }
-    return true;
-  }
-
+  // Set once the window describes a page: a radio's option is then all of its labels, as a checkbox's statement is.
+  let wholeOptions = false;
   function optionLabel(el) {
-    return (el.labels && el.labels.length && ownText(el.labels[0])) || clean(el.value);
+    const text = el.labels && el.labels.length && (wholeOptions ? clean([...el.labels].map(ownText).join(" ")) : ownText(el.labels[0]));
+    return text || clean(el.value);
   }
 
   function kindOf(el, type) {
@@ -164,7 +143,10 @@
     labels = new Map();
     readings = new Map();
     appForm = null;
-    if (windowOnly) watchEdits();
+    if (windowOnly) {
+      wholeOptions = true;
+      watchEdits();
+    }
     const out = [];
     const groups = new Map();
     for (const el of document.querySelectorAll("input, select, textarea")) {
@@ -279,25 +261,29 @@
     for (const [id, target] of controls) {
       for (const el of realControls(target)) {
         if (el === hit || el.contains(hit)) {
+          // Opening a menu or focusing a text box by click changes nothing: its own input or change event says if the value did.
+          if (event.type === "click" && (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement
+              || (el instanceof HTMLInputElement && !["radio", "checkbox"].includes(el.type)))) continue;
           touched.add(el);
           const key = readings.get(id).key;
           handled.add(key);
           // A step with no later review (a single-page form) must not keep calling the person's own change the rule's.
-          if (applied.delete(key)) correct(id, target);
+          if (applied.delete(key)) correct(key, target);
         }
       }
     }
   }
 
-  // The panel as last drawn, so a correction can move its row from «Con tu regla» to what is left for the person.
+  // What the window's panel shows, kept (rows and names only, never values or files) so a correction can move a row from
+  // «Con tu regla» to what is left; rows are matched by the question's identity, since ids change with each reading.
   let drawn = null;
-  function correct(id, target) {
+  function correct(key, target) {
     unmark(target);
     if (!drawn || !document.getElementById("mi-busqueda-panel")) return;
-    const row = drawn.filled.find((item) => item.id === id);
+    const row = drawn.filled.find((item) => item.key === key);
     if (!row) return;
     drawn.filled = drawn.filled.filter((item) => item !== row);
-    drawn.left = [...drawn.left, { ...row, action: "leave", note: "Lo cambiaste tú: ya no es tu regla." }];
+    drawn.left = [...drawn.left, { ...row, note: "Lo cambiaste tú: ya no es tu regla." }];
     panel(drawn);
   }
 
@@ -375,16 +361,23 @@
   // destination, group, options the plan judged and the usable ones), the form must be the vacancy's own application form by
   // the rule «Comprobar» uses, with no button sending elsewhere, and the control enabled and never edited by the person. One
   // definition of «the same question» serves both the write and the mark; anything else is left to the person.
-  function current(d, target, page, given) {
+  // The question, its form and its destination as describe() read them, with every member in the vacancy's application form.
+  function sameQuestion(d, target, given) {
     const was = readings.get(d.id);
     const items = realControls(target);
-    if (!was || page !== location.href || !items.length || !items.every((el) => el && el.isConnected)) return false;
+    if (!was || !items.length || !items.every((el) => el && el.isConnected)) return false;
     const now = read(target, given);
     if (now.label !== d.label || now.key !== was.key || !sameList(now.items, was.items) || !sameList(now.peers, was.peers)) return false;
     if (JSON.stringify(now.usable) !== JSON.stringify(was.usable) || JSON.stringify(now.options) !== JSON.stringify(was.options)) return false;
     if (!appForm || now.form !== appForm || now.action !== appAction || !now.sends || !items.every((el) => el.form === appForm)) return false;
     // The vacancy as this reading's answer named it, never one remembered from an earlier pass.
-    if (!given || !isApplicationRoute(appAction, appForm, given)) return false;
+    return Boolean(given) && isApplicationRoute(appAction, appForm, given);
+  }
+
+  function current(d, target, page, given) {
+    if (page !== location.href || !target || !sameQuestion(d, target, given)) return false;
+    const items = realControls(target);
+    const now = read(target, given);
     // Chrome also counts the options of a disabled menu as :disabled; the spec, and so WebKit, may not.
     if (target instanceof HTMLSelectElement && target.matches(":disabled")) return false;
     if (items.some((el) => touched.has(el)) || (d.action === "fill" && answered(target))) return false;
@@ -577,11 +570,12 @@
   const readable = (target) => target instanceof HTMLSelectElement || Array.isArray(target) || stateful(target)
     || (target instanceof HTMLInputElement && kindOf(target, "text") === "text");
   // A control the browser would not send (disabled itself, by its fieldset or by a group) is no longer an answer.
-  // The reading it was decided on must still hold: the same question text, field name and form destination (a control moved to
-  // another form keeps its value but no longer answers this one), and a chosen option the page still offers (an option in a
-  // disabled group counts as disabled).
+  // The reading it was decided on must still hold, by the same check as before a write: the same question, members, form
+  // and destination (a control moved to another form keeps its value but no longer answers this one), and a chosen option the
+  // page still offers (an option in a disabled group counts as disabled).
+  let passVacancy;
   const stillApplied = (d, target) => Boolean(target && realControls(target).every((el) => el.isConnected && !el.matches(":disabled")))
-    && (!readings.has(d.id) || read(target).key === readings.get(d.id).key)
+    && sameQuestion(d, target, passVacancy)
     && !(target instanceof HTMLSelectElement && target.selectedOptions[0] && target.selectedOptions[0].matches(":disabled"))
     && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && (readable(target) ? shownAnswer(target) === d.value : answered(target)));
 
@@ -601,6 +595,7 @@
         const target = controls.get(d.id);
         const key = (readings.get(d.id) || {}).key;
         const rule = d.origin === "regla";
+        passVacancy = given;
         // A question the rule marked and that is no longer the rule's answer (revoked, or the door now leaves it) loses its mark.
         if (windowOnly && !rule && applied.has(key)) {
           applied.delete(key);
@@ -782,7 +777,10 @@
   }
 
   function panel(summary) {
-    drawn = summary.error ? null : summary;
+    const rowOf = (item) => ({ id: item.id, key: item.key || (readings.get(item.id) || {}).key, label: item.label, origin: item.origin, note: item.note });
+    drawn = summary.error || typeof summary.check !== "function" ? null : { ...summary, filled: summary.filled.map(rowOf), left: summary.left.map(rowOf),
+      upload: summary.upload && { name: summary.upload.name, source: summary.upload.source },
+      noteUpload: summary.noteUpload && { name: summary.noteUpload.name } };
     document.getElementById("mi-busqueda-panel")?.remove();
     chosenBox = leftList = countLine = readingOut = null;
     const host = el("div");
@@ -794,7 +792,7 @@
       + "font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.2)");
     const close = el("button", "×", "float:right;border:0;background:none;font-size:18px;cursor:pointer;color:#6d6c66");
     close.setAttribute("aria-label", "Cerrar");
-    close.addEventListener("click", () => host.remove());
+    close.addEventListener("click", () => { drawn = null; host.remove(); });
     box.append(close, el("div", "Hunter · Prellenado", "font-weight:700;font-size:14px"));
     if (summary.error) {
       box.append(el("p", summary.error, "color:#a33a2a"));
