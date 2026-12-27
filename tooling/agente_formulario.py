@@ -443,10 +443,12 @@ def _plain(text):
     would drop (a place written in Cyrillic reads as nothing), so two different places never compare equal. Only a
     marked «(required)», «[optional]» or «*» at the end is dropped as the page's own mark: `prefill._clean` would also
     delete «required» from inside the question or after «if», which changes what is asked."""
-    # `bank.norm` drops the punctuation inside a quantity: «1–5», «1.5» and «1/2» would all read «1 5» or «15». Each separator
-    # between digits keeps its own word, so quantities written differently never compare equal.
-    folded = re.sub(r"(?<=\d)\s*([-\u2013\u2014./:,])\s*(?=\d)", lambda m: f" {DIGIT_SEPARATORS[m.group(1)]} ",
-                    geography.fold(str(text)))
+    # `bank.norm` drops the punctuation of a quantity: «1–5», «1.5», «1/2» and «.5» would read «1 5», «15» or «5». A separator
+    # touching a digit keeps its own word, between digits or before one, so quantities written differently never compare equal.
+    sep = r"([-\u2013\u2014./:,])"
+    folded = geography.fold(str(text))
+    folded = re.sub(r"(?<=\d)\s*" + sep + r"\s*(?=\d)", lambda m: f" {DIGIT_SEPARATORS[m.group(1)]} ", folded)
+    folded = re.sub(r"(?<!\d)" + sep + r"(?=\d)", lambda m: f" {DIGIT_SEPARATORS[m.group(1)]} ", folded)
     if any(ord(c) > 127 and c not in TYPOGRAPHY for c in folded):  # a script, or a sign such as «≤» that `bank.norm` would drop
         return ""
     if any(c in MEANING_SIGNS for c in folded):

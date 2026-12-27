@@ -214,7 +214,9 @@ def test_a_choice_the_first_write_hides_is_not_picked_by_the_agent(chrome, how):
         checked = page.eval("document.getElementsByName('q_auth')[0].checked")
         panel = page.eval(PANEL_TEXT)
         assert page.eval("document.getElementsByName('q_phone')[0].value") == ANA["phone"]
-        assert checked is (how == "nothing") and ("llenó 2 más" in panel) is (how == "nothing")
+        assert checked is (how == "nothing")
+        assert page.eval("[...document.getElementsByName('q_auth')].some((r) => r.checked)") is (how == "nothing")
+        assert ("llenó 2 más" in panel) is (how == "nothing") and ("llenó 1 más" in panel) is (how != "nothing")
     finally:
         page.close()
 
@@ -231,7 +233,7 @@ def test_a_text_field_the_first_write_makes_fully_transparent_is_not_written_by_
         page.eval(f"window.agentReply = {{ok: true, helps: [], fields: {json.dumps(fields)}}}; window.release()")
         page.wait(f"!({PANEL_TEXT}).includes('está revisando') && ({PANEL_TEXT}).length > 0")
         assert page.eval("document.getElementsByName('q_phone')[0].value") == ANA["phone"]
-        assert (page.eval("document.getElementsByName('q_city')[0].value") == ANA["city"]) is city_written
+        assert page.eval("document.getElementsByName('q_city')[0].value") == (ANA["city"] if city_written else "")
         assert ("llenó 2 más" in page.eval(PANEL_TEXT)) is city_written and ("llenó 1 más" in page.eval(PANEL_TEXT)) is (not city_written)
     finally:
         page.close()

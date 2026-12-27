@@ -808,6 +808,9 @@ def test_a_saved_range_is_not_closed_up_into_a_number(form_world):
     assert agent.matching_options(["1–5 días", "15 días"], saved) == ["15 días"]
     assert agent.matching_options(["1.5 días", "6–10 días"], agent.Source("dato:notice_period", "preaviso", "Preaviso", value="1–5 días")) == []
     assert agent.matching_options(["1.2 h", "2 h"], agent.Source("dato:notice_period", "preaviso", "Preaviso", value="1/2 h")) == []
+    # a saved half hour written «.5 h» is not the option «5 h»
+    assert agent.matching_options(["5 h", "10 h"], agent.Source("dato:notice_period", "preaviso", "Preaviso", value=".5 h")) == []
+    assert agent.matching_options(["5 h", ".5 h"], agent.Source("dato:notice_period", "preaviso", "Preaviso", value=".5 h")) == [".5 h"]
 
 
 def test_the_marks_of_a_spanish_question_do_not_hide_what_it_asks(form_world):
