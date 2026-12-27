@@ -610,6 +610,22 @@ def test_a_hidden_field_that_belongs_to_the_form_through_its_form_attribute_leav
         page.close()
 
 
+@pytest.mark.parametrize("answer, whose", [("{ok: true, outcome: 'desconocida', by: 'hunter'}", "de este envío"), ("{ok: true, outcome: 'desconocida'}", "de tu clic")])
+def test_the_unknown_result_after_a_later_page_names_whose_press_it_cannot_tie_the_page_to(chrome, answer, whose):
+    """Intent: «Mostrar Resultado desconocido si falta la prueba»: after Hunter's own press the sentence never says the click was the person's."""
+    page, context = window(chrome, answer, before="document.body.innerHTML = 'Thank you for applying'")
+    try:
+        page.eval("window.dispatchEvent(new Event('load'))", context)
+        for _ in range(60):
+            if any("Resultado desconocido" in t for t in panel_texts(page)):
+                break
+            page.eval("new Promise((done) => setTimeout(done, 100))", context, wait=True)
+        shown = [t for t in panel_texts(page) if "Resultado desconocido" in t]
+        assert shown and all(f"no puedo asegurar que sea {whose}." in t for t in shown), shown
+    finally:
+        page.close()
+
+
 def test_a_new_page_that_only_says_thanks_shows_the_unknown_result_without_any_fill_behind_it(chrome):
     """Intent: «Mostrar Resultado desconocido si falta la prueba»: the notice is drawn in the page that was loaded after the click."""
     page, context = window(chrome, "{ok: true, outcome: 'desconocida'}", before="document.body.innerHTML = 'Thank you for applying'")

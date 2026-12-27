@@ -280,7 +280,7 @@ def test_the_outcome_comes_from_the_page_that_stayed_or_from_a_later_load_of_the
     other_site = door(running, "resultado", key=role, load="load-2", confirmed=True, url="https://evil.example/thanks")
     assert other_site[0] == 403 and ea.attempt_of(role)["outcome"] is None
     assert door(running, "resultado", key=role, load="load-2", confirmed=True,
-                url="https://job-boards.greenhouse.io/exampleco/jobs/4001001/confirmation")[1]["outcome"] == "desconocida"
+                url="https://job-boards.greenhouse.io/exampleco/jobs/4001001/confirmation")[1] == {"ok": True, "outcome": "desconocida", "by": "hunter"}
     assert door(running, "resultado", key=role, load="load-3", confirmed=True)[0] == 403  # a second report changes nothing
     row = app_core.find_row(role, running.targets)
     mine = json.loads((documents.role_root(row) / ".envio.json").read_text())

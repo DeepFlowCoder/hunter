@@ -123,7 +123,7 @@
       if (!form.received()) return;
       // The answer says whether Hunter can tie this page to a click: it never can for a click of the person's, so it shows the result as unknown.
       native.postMessage({ type: "resultado", confirmed: true }).then((answer) => {
-        if (answer && answer.outcome === "desconocida") globalThis.HunterPuente.result("Resultado desconocido: esta página dice que llegó, pero no puedo asegurar que sea de tu clic. No lo repitas: revisa la página de la empresa.");
+        if (answer && answer.outcome === "desconocida") globalThis.HunterPuente.result(`Resultado desconocido: esta página dice que llegó, pero no puedo asegurar que sea de ${answer.by === "hunter" ? "este envío" : "tu clic"}. No lo repitas: revisa la página de la empresa.`);
       }).catch(() => null);
     }, 1500));
   }

@@ -418,6 +418,7 @@ class Views:
         row = self._role(body)
         now = self.clock()
         entry = envio_auto.attempt_of(row["key"])
+        by = None
         load, confirmed = str(body.get("load") or ""), body.get("confirmed")
         if body.get("attempt") is not None:
             closed = next((a for a in envio_auto.attempts() if a["id"] == body.get("attempt") and a["key"] == row["key"]), None)
@@ -435,6 +436,7 @@ class Views:
         elif isinstance(confirmed, bool) and confirmed and entry and entry["outcome"] is None and entry["armed"] \
                 and load != entry["load"] and now - entry["at"] <= 3600 and self._attributable(row, body):
             outcome = "desconocida"  # a thank-you of a later load may be an old one: a page can only be a sample, never a proof of its own press
+            by = "hunter"  # tells the window whose press the page follows, so its sentence never blames the person's click
         elif isinstance(confirmed, bool) and confirmed and self._attributable(row, body) and envio_auto.mark_unknown(row["key"], load, now):
             # A thank-you of a later load may be an old one and nothing ties it to the click: the sample is neither credited
             # nor counted as delivered, but the click stays on record so nothing sends this vacancy again.
@@ -444,7 +446,7 @@ class Views:
         done = envio_auto.finish(entry["id"], outcome, now)
         if done:
             self._receipt(row)
-        return {"ok": True, "outcome": outcome}
+        return {"ok": True, "outcome": outcome, **({"by": by} if by else {})}
 
     @staticmethod
     def _attributable(row, body):
