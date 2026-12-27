@@ -20,7 +20,7 @@ def test_a_menu_pending_in_amber_shows_the_rules_green_when_a_later_step_offers_
         results = page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         done = [r for r in results if r["label"] == "What is your expected salary range?" and r.get("done")]
         assert done and page.eval("document.getElementById('question_15').selectedOptions[0].text") == PAY
-        page.eval(f"MiBusquedaForm.mark({json.dumps(done[0]['id'])}, true, 'regla')", context)
+        page.eval(f"MiBusquedaForm.mark({json.dumps(done[0]['id'])}, true, {json.dumps(done[0]['origin'])}, true)", context)
         assert page.eval(SHOWN) == "dashed rgb(26, 127, 55) 3px"
     finally:
         page.close()
@@ -77,5 +77,26 @@ def test_unticking_a_box_hunter_could_not_resolve_does_not_call_it_a_rule_the_pe
         page.eval("document.getElementById('newsletter').click()")
         assert checked(page, "newsletter") is False
         assert page.eval(row, context) == before and "ya no es tu regla" not in before
+    finally:
+        page.close()
+
+
+def test_a_salary_the_person_chose_before_hunter_could_offer_it_is_not_called_a_rule_they_changed(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): the saved salary is not offered in the first step, so Hunter writes nothing and
+    the person picks another option with a real key press; when the page offers the saved one, the row says the person changed
+    it but never that a rule of theirs stopped being theirs, since no rule ever answered there."""
+    page, context = run_bridge(window_chrome, running, role, before=f"{HIDE_OPTION}.hidden = true")
+    try:
+        page.eval("document.getElementById('question_15').focus()")
+        press_arrow_down(page)
+        chosen = page.eval("document.getElementById('question_15').selectedIndex")
+        assert chosen != 0
+        page.eval(f"{HIDE_OPTION}.hidden = false")
+        fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "page-offers-it")
+        results = page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        salary = [r for r in results if r["label"] == "What is your expected salary range?"]
+        assert len(salary) == 1 and not salary[0]["done"]
+        assert salary[0]["note"] == "Lo cambiaste tú: revísala."
+        assert page.eval("document.getElementById('question_15').selectedIndex") == chosen
     finally:
         page.close()

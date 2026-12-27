@@ -26,8 +26,8 @@
   const touched = new WeakSet();  // controls the person edited, for any answer, at any time: a rule never writes there
   let writingNow = [];  // the real controls of the question this script is writing: only their events are its own
   const [handled, byPerson] = [new Set(), new Set()];  // questions corrected after a rule (by identity, so a replaced node cannot lose it); byPerson: by a real user action
-  const whose = (key) => (byPerson.has(key) ? "Lo cambiaste tú: ya no es tu regla." : "La página cambió esta respuesta: revísala tú.");
-  const ruled = new Set();  // question identity -> a rule's answer stood there once, so a later change of it is told in its row
+  const ruled = new Set();  // question identity -> a rule's answer stood there once: only then is a later change «no longer your rule»
+  const whose = (key) => (byPerson.has(key) ? (ruled.has(key) ? "Lo cambiaste tú: ya no es tu regla." : "Lo cambiaste tú: revísala.") : "La página cambió esta respuesta: revísala tú.");
   const applied = new Map();  // question identity -> the rule answer this script put there, kept in the panel while it stands
   let [guards, watching] = [0, false];
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
@@ -265,8 +265,7 @@
           handled.add(key);
           byPerson[event.isTrusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
           // Only a row that held a rule's answer is re-noted: an unanswered question or a refused proposal keeps its explanation.
-          const held = applied.delete(key) && (ruled.add(key), true);
-          if (held || (ruled.has(key) && drawn?.left.some((item) => item.key === key))) correct(key, target);
+          if (applied.delete(key) || (ruled.has(key) && drawn?.left.some((item) => item.key === key))) correct(key, target);
         }
       }
     }
@@ -560,9 +559,9 @@
     && !(target instanceof HTMLSelectElement && target.selectedOptions[0] && target.selectedOptions[0].matches(":disabled"))
     && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && readable(target) && shownAnswer(target) === d.value);
 
-  // A rule's mark is an attribute drawn by one style rule of this script, never an inline style: taking it off removes the
+  // The window's marks are an attribute drawn by one style rule of this script, never an inline style: taking it off removes the
   // attribute and touches nothing the page drew. A rebuilt copy may carry the attribute, so it shows the mark until the next pass; an inline !important outline of the page wins over it.
-  const [MARK, markedAt, inlineMark] = ["data-mi-busqueda-regla", new WeakMap(), new WeakSet()];
+  const [MARK, markedAt] = ["data-mi-busqueda-regla", new WeakMap()];
   function unmark(target) {
     for (const node of new Set([markedAt.get(target), shown(target, true), Array.isArray(target) ? common(target) : target])) node?.removeAttribute(MARK);
   }
@@ -636,7 +635,7 @@
       if (!(windowOnly && r.origin === "regla" && r.done)) continue;
       const key = (readings.get(r.id) || {}).key;
       // A person's edit while Hunter waited on another field stays theirs even if they chose the saved value again.
-      if (!handled.has(key) && stillApplied(r, target, page, given)) applied.set(key, `${r.action}\n${r.value}`);
+      if (!handled.has(key) && stillApplied(r, target, page, given)) { applied.set(key, `${r.action}\n${r.value}`); ruled.add(key); }
       else { r.done = false; unmark(target); }
     }
     return results;
@@ -685,21 +684,19 @@
   }
 
   // A field Hunter filled from one of the person's own standing answers is outlined in dashed green, to review apart.
-  function mark(id, ok, origin) {
-    const node = shown(controls.get(id), origin === "regla");
+  // The form window draws all its marks (green, amber) with the attribute, so none can hide another or erase a page's outline.
+  function mark(id, ok, origin, inWindow = false) {
+    const node = shown(controls.get(id), origin === "regla" || inWindow);
     if (!node) return;
-    if (origin === "regla") {
+    if (origin === "regla" || inWindow) {
       if (!document.getElementById("mi-busqueda-marca")) {
-        const style = el("style", `[${MARK}] { outline-offset: 2px !important; } [${MARK}=verde] { outline: 3px dashed #1a7f37 !important; } [${MARK}=ambar] { outline: 3px solid #c47f00 !important; }`);
+        const style = el("style", `[${MARK}] { outline-offset: 2px !important; } [${MARK}=verde] { outline: 3px dashed #1a7f37 !important; } [${MARK}=ambar] { outline: 3px solid #c47f00 !important; } [${MARK}=lista] { outline: 3px solid #1a7f37 !important; }`);
         style.id = "mi-busqueda-marca";
         document.head.append(style);
       }
-      if (inlineMark.delete(node)) for (const css of ["outline", "outline-offset"]) node.style.removeProperty(css);  // earlier inline amber would hide the mark
-      node.setAttribute(MARK, ok ? "verde" : "ambar"); markedAt.set(controls.get(id), node);
+      node.setAttribute(MARK, !ok ? "ambar" : origin === "regla" ? "verde" : "lista"); markedAt.set(controls.get(id), node);
       return;
     }
-    node.removeAttribute(MARK);
-    inlineMark.add(node);
     node.style.setProperty("outline", `3px solid ${ok ? "#1a7f37" : "#c47f00"}`, "important");
     node.style.setProperty("outline-offset", "2px", "important");
   }

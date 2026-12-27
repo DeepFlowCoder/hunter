@@ -42,6 +42,8 @@ def test_the_bridge_applies_the_real_doors_answer_and_presses_and_sends_nothing(
         assert "First Name*" not in listed and "I consent to a background check" not in listed
         assert page.eval("document.getElementById('terms').getAttribute('data-mi-busqueda-regla')") == "verde"
         assert page.eval("document.getElementById('first_name').getAttribute('data-mi-busqueda-regla')") != "verde"
+        assert page.eval("(() => { const s = getComputedStyle(document.getElementById('terms')); return [s.outlineStyle, s.outlineColor].join(' '); })()") \
+            == "dashed rgb(26, 127, 55)"  # what the person sees around the ticked box, not only the attribute
     finally:
         page.close()
 
@@ -147,7 +149,7 @@ def test_the_lever_demographics_fill_from_the_saved_choice_through_the_same_brid
         assert "What is your gender identity?" in listed and "Race" in listed
         chosen = page.eval("[...document.querySelectorAll('select')].map((el) => el.selectedOptions[0].text)")
         assert chosen == ["Prefer not to say", "Decline to self-identify"]  # each question's own decline option
-        assert page.eval("[...document.querySelectorAll('select')].every((el) => el.getAttribute('data-mi-busqueda-regla') === 'verde')")
+        assert page.eval("[...document.querySelectorAll('select')].every((el) => el.getAttribute('data-mi-busqueda-regla') === 'verde' && getComputedStyle(el).outlineStyle === 'dashed')")
         assert page.eval("window.submitted") == 0
     finally:
         page.close()

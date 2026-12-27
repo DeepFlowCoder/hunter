@@ -167,7 +167,7 @@
     const filled = results.filter((r) => r.action !== "leave" && r.done);
     const left = results.filter((r) => r.action === "leave" || !r.done)
       .map((r) => (r.action === "leave" ? r : { ...r, note: r.note || "No pude llenarlo: hazlo tú." }));
-    results.forEach((r) => form.mark(r.id, r.action !== "leave" && r.done, r.origin));
+    results.forEach((r) => form.mark(r.id, r.action !== "leave" && r.done, r.origin, true));
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
     const summary = { company: answer.company, title: answer.title, vacancy: answer.vacancy, filled, left, chosen,
                       upload: sent("resume") ? answer.file : null, noteUpload: sent("note") ? answer.note_file : null,

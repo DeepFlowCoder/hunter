@@ -423,6 +423,7 @@ def test_a_saved_eligibility_answer_is_chosen_and_marked_in_the_page_and_stops_a
     try:
         assert page.eval("document.getElementById('question_3').selectedOptions[0].text") == "No"
         assert page.eval("document.getElementById('question_3').getAttribute('data-mi-busqueda-regla')") == "verde"
+        assert page.eval("(() => { const s = getComputedStyle(document.getElementById('question_3')); return [s.outlineStyle, s.outlineColor].join(' '); })()") == "dashed rgb(26, 127, 55)"
         assert any(SPONSORSHIP.rstrip("*").split(" to work")[0] in row for row in rows(page, context))
     finally:
         page.close()
@@ -438,7 +439,8 @@ def test_a_saved_eligibility_answer_is_chosen_and_marked_in_the_page_and_stops_a
     page, context = run_bridge(window_chrome, running, role, fixture="greenhouse", saved={"consent_marketing": "no"})
     try:
         assert page.eval("document.getElementById('question_3').value") == ""
-        assert page.eval("document.getElementById('question_3').getAttribute('data-mi-busqueda-regla')") != "verde"  # pending again, not the rule's
+        assert page.eval("document.getElementById('question_3').getAttribute('data-mi-busqueda-regla')") == "ambar"  # pending again, not the rule's
+        assert page.eval("(() => { const s = getComputedStyle(document.getElementById('question_3')); return [s.outlineStyle, s.outlineColor].join(' '); })()") == "solid rgb(196, 127, 0)"
         assert not any("visa sponsorship" in row for row in rows(page, context))
         assert any("visa sponsorship" in row for row in left_rows(page, context))  # back in the person's pending list
     finally:
@@ -935,13 +937,13 @@ def test_a_warning_the_page_adds_to_a_rebuilt_copy_of_a_marked_menu_stays_when_t
           for (const o of fresh.options) o.selected = false; fresh.selectedIndex = 1; fresh.style.cssText = ''; old.replaceWith(fresh);
           fresh.style.setProperty('outline', '{look}', 'important'); }})()""")
         fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "same-look")
-        page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        results = page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") is None
         assert page.eval("document.getElementById('question_15').style.outline") == look
-        pending = [r for r in page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
-                   if r["label"] == "What is your expected salary range?"]
-        for r in pending:  # the bridge's own repaint of what is left for the person
-            page.eval(f"MiBusquedaForm.mark({json.dumps(r['id'])}, false, 'regla')", context)
+        pending = [r for r in results if r["label"] == "What is your expected salary range?"]
+        assert len(pending) == 1 and not pending[0]["done"] and pending[0]["origin"] == "regla"  # the row the page's change refused, with the origin the door gave it
+        page.eval(f"MiBusquedaForm.mark({json.dumps(pending[0]['id'])}, false, {json.dumps(pending[0]['origin'])}, true)", context)  # the bridge's own repaint
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "ambar"
         assert page.eval("document.getElementById('question_15').style.outline") == look
         assert page.eval("getComputedStyle(document.getElementById('question_15')).outlineStyle") == "dashed"  # the page's own outline still wins on the screen
     finally:

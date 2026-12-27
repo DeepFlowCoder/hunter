@@ -81,12 +81,24 @@ def test_a_consent_is_recognised_only_by_its_whole_statement_and_never_when_it_a
     for label in ("Have you subscribed to our marketing emails?",  # a question about the past asks for no permission
                   "I consent to the use of my personal information for other jobs by subscribing to marketing emails",
                   "Receive marketing emails (we may use your personal information for other jobs)",  # an aside adds a second authorisation
-                  "Receive marketing emails: we may keep your data for other jobs",
-                  "Receive marketing emails - we may keep your data for other jobs",
-                  "Contact me about marketing roles"):  # marketing names the job area, not the messages  # a second statement after a separator
+                  "Receive marketing emails: we may keep your data for other jobs",  # a colon starts a second statement
+                  "Receive marketing emails - we may keep your data for other jobs",  # so does a dash
+                  "Contact me about marketing roles",  # marketing names the job area, not the messages received
+                  "Contact me about roles in marketing"):
         assert one(label, standing={"consents": {"marketing": "yes"}})["action"] == "leave", label
+    assert one("Receive marketing emails from Marketing Jobs", standing={"consents": {"marketing": "yes"}})["action"] == "tick"  # a sender's name is not the object
     assert one("I certify that the information in this application is true and complete.", standing=yes)["action"] == "tick"
     assert one("Certifico que la información de esta solicitud es verdadera y completa", standing=yes)["action"] == "tick"
+
+
+def test_a_second_statement_after_a_colon_or_a_dash_is_not_covered_by_the_saved_subscription():
+    """Intent (plan: one saved answer per type): words that are each allowed in a subscription still form a second statement
+    once a colon or a dash starts it; only the separator tells these apart from «Receive marketing emails»."""
+    marketing = {"consents": {"marketing": "yes"}}
+    for label in ("Receive marketing emails: you may also receive other offers", "Receive marketing emails: stay in touch about new jobs",
+                  "Receive marketing emails - you may also receive other offers", "Receive marketing emails \u2013 stay in touch about new jobs"):
+        assert one(label, standing=marketing)["action"] == "leave", label
+    assert one("Receive marketing emails", standing=marketing)["action"] == "tick"
 
 
 def test_a_required_consent_is_the_whole_statement_and_the_control_says_it_is_required():

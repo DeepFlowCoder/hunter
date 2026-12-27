@@ -99,6 +99,8 @@ TRUTH = re.compile(
     r"(?: and (?:true|accurate|correct|complete|truthful))*(?: to the best of my knowledge)?$"
     r"|^certifico que (?:toda )?la informacion(?: proporcionada| de esta solicitud)? es (?:verdadera|veraz|cierta|correcta)"
     r"(?: y (?:completa|veraz|correcta))?$")
+MARKETING_MESSAGES = re.compile(r"\bmarketing (?:e ?mails?|mail|messages?|communications?|updates?|offers?|materials?|news|content)\b|\bnewsletters?\b|"
+                                r"\bpromotional\b|\bpromociones\b|\b(?:correos?|mensajes|comunicaciones|novedades|ofertas|boletin\w*) (?:de )?marketing\b")
 CHANNELS = (_rx(r"sms", r"text messages?", r"whatsapp", r"mensajes de texto", r"texting"), _rx(r"e ?mails?", r"mail", r"correos?"),
             _rx(r"calls?", r"phone", r"llamadas?"), _rx(r"push"))
 CONSENT_TYPES = (
@@ -245,8 +247,8 @@ def consent_kind(label, *, required=True):
         return None  # doing something with the application or the person's data is not receiving: «keep my application to receive marketing emails»
     if kind != "consent_required" and kind and (re.search(r"[()\[\]]", text) or re.search(r"\b(?:use|share|sell|disclose|process)\s+(?:\w+\s+){0,2}(?:information|data|details|profile|cv|resume)\b", sender)):
         return None  # an aside or a use of the person's data is a second permission
-    if kind == "marketing" and re.search(r"\bmarketing\s+(?:roles?|jobs?|positions?|openings?|careers?|opportunities|teams?|departments?)\b", text):
-        return None  # marketing names the job area there, not the messages
+    if kind == "marketing" and not MARKETING_MESSAGES.search(sender):
+        return None  # the word must name what is received («marketing emails»), not an area («roles in marketing»); a sender's name was cut off above
     if kind and not CONSENT_ACT.search(text):
         return None
     # What follows «and» is only another thing to receive; a second clause («and use my application for other jobs») is another permission.
