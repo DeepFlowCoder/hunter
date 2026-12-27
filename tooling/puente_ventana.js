@@ -26,7 +26,13 @@
   };
 
   // Fields WebKit is filling with a file the bridge handed over: its trusted input event is the bridge's own, not the person's.
-  const receiving = new Set();
+  const receiving = new Map();
+
+  // Only the delivery the bridge asked for: another file dropped on that field meanwhile is the person's own choice.
+  function ownDelivery(event) {
+    const input = event.target;
+    return event.type === "input" && receiving.has(input) && input.files.length === 1 && input.files[0].name.normalize() === receiving.get(input);
+  }
 
   // -> whether the field took the PDF the window handed it; form.js makes the file itself when it did not.
   async function handOff(input, file, which) {
@@ -38,7 +44,7 @@
     };
     window.addEventListener("change", saw, true);
     handing.set(mark, input);
-    receiving.add(input);
+    receiving.set(input, file.name.normalize());
     try {
       const answer = await native.postMessage({ type: "attach", which, token: mark });
       if (!answer || answer.handed !== true) return false;
@@ -68,7 +74,7 @@
   // is dropped, so a late answer never writes under their hands.
   for (const type of ["pointerdown", "keydown", "input"]) {
     document.addEventListener(type, (event) => {
-      if (event.isTrusted && !(event.type === "input" && receiving.has(event.target)) && !event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) {
+      if (event.isTrusted && !ownDelivery(event) && !event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) {
         epoch += 1;
         stopWaiting();
       }
