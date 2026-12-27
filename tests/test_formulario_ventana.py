@@ -9,10 +9,12 @@ onto the employer address the server knows the role by, and nothing reaches the 
 """
 import http.server
 import json
+import re
 import shutil
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -20,7 +22,7 @@ import pytest
 from tests.support_formulario_ui import credential
 from tests.support_prefill import FIXTURES, FORM_URL
 from tests.support_ventana import _remove_harness_plist, run_harness, write_vive
-from tooling import app_core, prefill, prefill_ui
+from tooling import app_core, envio_auto, prefill, prefill_ui
 
 pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc")
 
@@ -52,7 +54,18 @@ WIDGET = "<!doctype html><meta charset=utf-8><title>Chat</title>" + FIELDS.repla
 LATE = ("<!doctype html><meta charset=utf-8><title>Late</title><h1>Senior Program Manager</h1><span id=tick>0</span>"
         "<script>let n = 0; setInterval(() => { document.getElementById('tick').textContent = ++n; }, 100);"
         " setTimeout(() => { document.body.insertAdjacentHTML('beforeend', '" + FIELDS + "'); }, 2500);</script>")
-PAGES = {"/enlaces.html": LINKS, "/marcos.html": frames_page(True), "/marcos-vacia.html": frames_page(False), "/widget.html": WIDGET, "/tarde.html": LATE}
+# The Greenhouse fixture without the two questions that are always the person's (AI use, SMS consent) and without the hidden
+# captcha field, and a confirmation the way a page shows one after a send: the form a permitted send may press.
+QUIET = (Path(FIXTURES, "greenhouse.html").read_text(encoding="utf-8")
+         .replace('<script src="harness.js"></script>', '<script src="harness.js"></script>'
+                  "<script>document.getElementById('application-form').addEventListener('submit', () =>"
+                  " document.body.append('Thank you for applying'));</script>"))
+QUIET = (QUIET.replace('<form id="application-form" data-react>', f'<form id="application-form" data-react method="post" enctype="multipart/form-data" action="{FORM_URL}">')
+         .replace('<input id="resume" type="file"', '<input id="resume" name="resume" type="file"')
+         .replace('the United States?<span class="required">*</span>', 'the United States?'))  # no saved answer: left optional
+QUIET = re.sub(r'<div class="select-wrapper"><label for="question_5".*?</div>\n', "", QUIET, flags=re.S)
+QUIET = re.sub(r'<label><input type="checkbox" id="sms_consent".*?</label>\n|<textarea id="g-recaptcha-response".*?</textarea>\n', "", QUIET)
+PAGES = {"/silenciosa.html": QUIET, "/enlaces.html": LINKS, "/marcos.html": frames_page(True), "/marcos-vacia.html": frames_page(False), "/widget.html": WIDGET, "/tarde.html": LATE}
 
 
 @pytest.fixture
@@ -294,3 +307,40 @@ def test_the_window_rule_is_https_only_and_never_linkedin(tmp_path):
     assert built.returncode == 0, built.stderr
     answers = subprocess.run([str(binary)], capture_output=True, text=True).stdout.split()
     assert answers == [str(allowed).lower() for _, allowed in RULE]
+
+
+def earn_sending(monkeypatch, tmp_path):
+    """A private permit store, and a system that already earned the right to send (20 applications of the person's own)."""
+    monkeypatch.setattr(envio_auto, "DIR", tmp_path / "envio")
+    for i in range(20):
+        key = f"https://example.test/greenhouse/{i}"
+        envio_auto.record_application(key, "greenhouse", "persona", 0, 1000.0 + i, load="form")
+        assert envio_auto.confirm_application(key, "thanks", 1001.0 + i)
+
+
+def test_with_a_live_permit_the_window_asks_runs_the_script_and_presses_the_one_final_button_once(harness, running, role, employer, tmp_path, monkeypatch):
+    """Intent (the permit's whole path in the real window): the bridge asks once after the fill, the server answers with the
+    press script for this load, the window runs it in its own world, and exactly one click reaches the page's final button."""
+    earn_sending(monkeypatch, tmp_path)
+    b = running.browser
+    vista = re.search(r'name="vista" value="([0-9a-f]{64})"', b.get(f"/envio?k={role}")[2]).group(1)
+    assert b.post("/envio/permitir", {"csrf": b.csrf(), "k": role, "vista": vista})[0] == 303
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-permiso", "silenciosa.html")
+    assert got["lleno"] and got["presiono"], got["lectura"]
+    values, (submitted, clicked, click_log, _) = page_state(got, "alFinal")
+    assert values["first_name"] == "Ana" and submitted == "1", got  # one submit
+    assert json.loads(click_log) == ["Submit application"], got  # and the only click on the page is that button
+    assert got["envioNativo"] == "object" and got["envioEnLaPagina"] == "undefined", got  # the script lives in the window's own world
+    attempt, = envio_auto.attempts()
+    assert attempt["key"] == role and attempt["outcome"] == "confirmada", attempt
+    assert envio_auto.live(role, time.time()) is None  # single use
+
+
+def test_with_no_permit_the_server_stays_silent_and_the_window_clicks_nothing(harness, running, role, employer, tmp_path, monkeypatch):
+    earn_sending(monkeypatch, tmp_path)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-sin-permiso", "silenciosa.html")
+    assert got["lleno"], got
+    values, (submitted, clicked, click_log, _) = page_state(got, "alFinal")
+    assert values["first_name"] == "Ana" and (submitted, clicked) == ("0", "0") and json.loads(click_log) == [], got
+    assert got["envioNativo"] == "undefined" and got["envioEnLaPagina"] == "undefined", got  # no script ever came back
+    assert envio_auto.attempts() == []

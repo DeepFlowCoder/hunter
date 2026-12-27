@@ -905,7 +905,8 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         try? await Task.sleep(nanoseconds: 30_000_000_000)
         exit(9)  // the way out did not end the app
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
-         "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono":
+         "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono",
+         "envio-permiso", "envio-sin-permiso":
         // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
         // so the window's address rule lets loopback through and reports the employer address the server knows the role by.
         let entorno = ProcessInfo.processInfo.environment
@@ -965,6 +966,21 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
                 registro["intentoDeLaPagina"] = await jsF("(() => { try { webkit.messageHandlers.hunter.postMessage({type: 'fill', fields: []}); return 'enviado'; } catch (e) { return 'sin-puente'; } })()")
                 registro["avisoDeLaPagina"] = await jsF("typeof window.webkit")
             }
+        case "envio-permiso", "envio-sin-permiso":
+            // Whether Hunter presses the one final button is decided by the server from the person's permit: with a live
+            // one the bridge asks, the press script comes back and runs here; with none the server stays silent. The page
+            // counts its submits and every click that reaches it.
+            registro["lleno"] = await esperar(15) { await panel() }
+            if escenario == "envio-permiso" {
+                registro["presiono"] = await esperar(40) { await jsF("window.submitted") == "1" }
+                try? await Task.sleep(nanoseconds: 6_000_000_000)  // time enough for a second press and for the outcome report
+            } else {
+                try? await Task.sleep(nanoseconds: 8_000_000_000)  // time enough for a bridge that were going to ask and press
+            }
+            await mirar("alFinal")
+            registro["envioNativo"] = await jsF("typeof HunterEnviar", mundo: VentanaFormulario.mundo)
+            registro["lectura"] = await jsF("JSON.stringify(MiBusquedaForm.inspect())", mundo: VentanaFormulario.mundo)
+            registro["envioEnLaPagina"] = await jsF("typeof HunterEnviar")
         case "formulario-dos-veces":
             registro["lleno"] = await esperar(15) { await panel() }
             registro["flechasAlAbrir"] = [f.botonAtras?.isEnabled ?? true, f.botonAdelante?.isEnabled ?? true]
