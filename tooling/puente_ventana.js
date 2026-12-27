@@ -12,10 +12,11 @@
   globalThis.HunterPuente = true;
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-  // The person touched the page: any trusted key, pointer or edit. Hunter's own writes are never trusted events.
+  // The person touched the page: any trusted key, pointer or edit. Hunter's own writes are never trusted events, except the
+  // CV the window's picker hands to the field, whose input and change events are trusted (`ownDelivery`).
   let touched = false;
   for (const type of ["keydown", "pointerdown", "input", "change"]) {
-    window.addEventListener(type, (event) => { if (event.isTrusted) touched = true; }, true);
+    window.addEventListener(type, (event) => { if (event.isTrusted && !ownDelivery(event)) touched = true; }, true);
   }
   let lastPanel = null;
   // Once a click is on record the panel keeps saying so: a later redraw (another fill pass of a stepped form) never turns it back into an invitation.
@@ -172,7 +173,7 @@
   function ownDelivery(event) {
     const state = receiving.get(event.target);
     const input = event.target;
-    return event.type === "input" && !!state && state.started && !state.cancelled && input.files.length === 1 && input.files[0].name.normalize() === state.name;
+    return (event.type === "input" || event.type === "change") && !!state && state.started && !state.cancelled && input.files.length === 1 && input.files[0].name.normalize() === state.name;
   }
 
   // -> true when the field took the PDF the window handed it, "manual" when the person put a file there instead, false

@@ -145,6 +145,26 @@ def test_a_key_the_person_presses_marks_the_page_touched(chrome):
         page.close()
 
 
+def test_the_cv_the_windows_picker_hands_to_the_field_is_not_the_persons_touch(chrome, tmp_path):
+    """Intent: the send permit is refused when the person touched the page, and the picker's own trusted input and change events for Hunter's CV are not a touch."""
+    pdf = tmp_path / "CV.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n")
+    hold = ("const send = globalThis.webkit.messageHandlers.hunter.postMessage; globalThis.sentAttach = [];"
+            "globalThis.webkit.messageHandlers.hunter.postMessage = (m) => m.type === 'attach' "
+            "? (sentAttach.push(m), new Promise((resolve) => { globalThis.releaseFile = () => resolve({handed: true}); })) : send(m);")
+    page, context = window(chrome, inside=hold)
+    try:
+        page.wait("sentAttach.length > 0", context=context)
+        root = page.chrome.send("DOM.getDocument", {}, page.session)["root"]["nodeId"]
+        node = page.chrome.send("DOM.querySelector", {"nodeId": root, "selector": "input[type=file]"}, page.session)["nodeId"]
+        page.eval("HTMLInputElement.prototype.showPicker = function () {}; HunterEntrega(sentAttach[0].token)", context)
+        page.chrome.send("DOM.setFileInputFiles", {"files": [str(pdf)], "nodeId": node}, page.session)  # trusted input and change
+        page.eval("releaseFile()", context)
+        assert wait_for(page, context, "enviar")["reading"]["touched"] is False
+    finally:
+        page.close()
+
+
 @pytest.mark.parametrize("reply", ["null", "{ok: false, reason: 'Hunter no respondió.'}"])
 def test_a_lost_reply_to_the_send_reading_does_not_invite_another_click(chrome, reply):
     page, context = window(chrome, reply)
