@@ -96,7 +96,9 @@ def test_giving_the_permission_opens_that_roles_page_in_the_window_without_anoth
     assert "data-llenar-clave" in page and "messageHandlers.llenar" in page and "postMessage" in page
     assert "messageHandlers.llenar" not in b.get(f"/envio?k={role}")[2]  # only right after giving it, never on a plain visit
     # Intent (the form agent only consults for a visit Hunter registered): the opening registers one, as the button does.
-    assert "/formulario/visita" in page and "visita: j.visita" in page
+    assert page.count("/formulario/visita") == 1  # one copy of the registration, the button's
+    assert '[data-llenar-clave][data-listo]")?.click()' in page  # only the opening presses it; without that line the window stays on this screen
+    assert "?.click()" not in b.get(f"/envio?k={role}")[2]
 
 
 def test_a_permission_is_bound_to_the_case_the_person_was_shown(running, role):

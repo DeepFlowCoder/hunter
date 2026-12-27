@@ -385,8 +385,9 @@
   // the page itself, as for a file the person picks. Without it, or when it fails, the file is made here.
   async function attach(input, file, which, handOff) {  // handOff(input, file, which, noted): `noted` takes the File the window's delivery put in the field
     if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.isConnected || !file) return false;
-    const handed = handOff ? await handOff(input, file, which, (delivered) => { written = { file: delivered }; }) : false;
-    if (handed === true) return true;
+    let delivered = null;  // the first File the window's own picker put in; kept only once the window confirms the delivery
+    const handed = handOff ? await handOff(input, file, which, (first) => { delivered = delivered || first; }) : false;
+    if (handed === true) { written = { file: delivered }; return true; }
     if (handed === "held") return false;  // the person acted on the field and no file arrived: nothing is written over it, and it stays for them
     if (handed === "manual") return "manual";  // the person chose another file in that field: it stays, and is reported apart
     const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));

@@ -204,14 +204,9 @@ class Views:
                    "<p class=hint>Es un techo, no una meta: cuando Hunter pueda enviar, solo lo hará con el permiso que tú diste.</p>")
         if h.q.get("abrir") == "1" and state == "activo":
             # The permission opens this one role's page in Hunter's window with no second click (the window alone has this handler).
-            # It registers the visit the way the «Llenar en Hunter» button does: without one the form agent has no visit to consult for.
+            # It presses the «Llenar en Hunter» button itself, so the visit is registered and a failure is said by the one copy of that code.
             out.append(fill_here_html(row["key"], h.nonce)
-                       + f'<script nonce="{_e(h.nonce)}">(() => {{ const p = window.webkit && window.webkit.messageHandlers && '
-                       f'window.webkit.messageHandlers.llenar; const csrf = document.querySelector("input[name=csrf]"); '
-                       f'if (!p || !csrf) return; const clave = {json.dumps(row["key"])}; '
-                       'fetch("/formulario/visita", {method: "POST", credentials: "same-origin", '
-                       'headers: {"Content-Type": "application/x-www-form-urlencoded"}, body: new URLSearchParams({csrf: csrf.value, clave})}) '
-                       '.then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.visita) p.postMessage({clave, visita: j.visita}); }).catch(() => null); })();</script>')
+                       + f'<script nonce="{_e(h.nonce)}">document.querySelector("[data-llenar-clave][data-listo]")?.click();</script>')
         h.page("/por-enviar", "Permiso para enviar", "".join(out))
 
     def pdf(self, h):
