@@ -89,6 +89,7 @@ window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
       vacancy: {destinations: [action]}, fields: [{id: "f0", label: "", action: "file", which: "resume"}, ...(window.leaveCity ? [{id: MiBusquedaForm.describe().find((f) => f.name === "q_city").id, label: "Where are you currently based?", action: "leave", note: "tuya"}] : [])],
       file: {name: "CV.pdf", data: "%s"}});
   }
+  if (message.type === "attach") return Promise.resolve({handed: false});  // the window hands no file: form.js makes it
   if (message.stop) return Promise.resolve({stopped: true});  // the server's stop is answered at once, apart from the pending turn
   return new Promise((resolve) => { window.release = () => resolve(window.agentReply); });
 }}}};
@@ -299,6 +300,36 @@ def test_a_key_the_person_pressed_while_the_model_worked_keeps_the_agent_from_wr
         page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}]}}; window.release()")
         page.wait(f"({PANEL_TEXT}).includes('Tomaste el control')")  # the late answer arrived and the panel says it was not applied
         assert page.eval("document.getElementsByName('q_phone')[0].value") == ""
+    finally:
+        page.close()
+
+
+def test_the_pdf_the_window_hands_to_the_file_field_is_not_the_person_taking_the_page_back(chrome, tmp_path):
+    # Intent (the form agent keeps the person's immediate control and the PDF's visible name): WebKit's own delivery of the
+    # document fires a trusted input event on the field; it must not end the turn before the agent asks the model.
+    pdf = tmp_path / "CV.pdf"
+    pdf.write_bytes(b"%PDF-1.4 synthetic cv for tests\n")
+    page = chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
+    try:
+        page.eval(OPEN_PANEL)
+        page.eval(STUB)
+        page.eval("""
+          const send = window.webkit.messageHandlers.hunter.postMessage;
+          window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
+            ? (window.sent.push(m), new Promise((resolve) => { window.releaseFile = () => resolve({handed: true}); }))
+            : send(m);""")
+        page.eval(FORM_JS)
+        page.eval(BRIDGE_JS)
+        page.wait("window.sent.some((m) => m.type === 'attach')")
+        root = page.chrome.send("DOM.getDocument", {}, page.session)["root"]["nodeId"]
+        node = page.chrome.send("DOM.querySelector", {"nodeId": root, "selector": "input[type=file]"}, page.session)["nodeId"]
+        page.chrome.send("DOM.setFileInputFiles", {"files": [str(pdf)], "nodeId": node}, page.session)  # trusted input and change
+        page.eval("window.releaseFile()")
+        page.wait("window.sent.some((m) => m.type === 'agent' && !m.stop)")
+        page.eval("window.agentReply = {ok: true, helps: [], fields: []}; window.release()")
+        page.wait(f"({PANEL_TEXT}).includes('llenó')")
+        assert "Tomaste el control" not in page.eval(PANEL_TEXT)
+        assert not page.eval("window.sent.some((m) => m.stop === true)")
     finally:
         page.close()
 
@@ -583,6 +614,7 @@ window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
     const file = window.fills === 2 ? {file: {name: "CV.pdf", data: "%s"}, fields: labelled("Resume/CV").map((id) => ({id, label: "", action: "file", which: "resume"}))} : {fields: []};
     return Promise.resolve({ok: true, company: "Example Co", title: "Role", agente: true, warnings: [], vacancy: {destinations: [action]}, ...file});
   }
+  if (message.type === "attach") return Promise.resolve({handed: false});
   if (message.stop) return Promise.resolve({stopped: true});
   if (message.scope.length === 0) return Promise.resolve({ok: true, helps: [], fields: []});
   return new Promise((resolve) => setTimeout(() => resolve({ok: true, helps: [], fields: labelled("LinkedIn Profile")
