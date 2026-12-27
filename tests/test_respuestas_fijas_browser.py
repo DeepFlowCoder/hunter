@@ -8,8 +8,11 @@ written into a question that changed while the door answered; a field filled fro
 listed under «Con tu regla» in the panel. The macOS WebKit window cannot run here: a stub of its native handler returns
 what the real door (`/llenar/ventana/llenar`) answers for the page's live descriptors; everything after it is shipped code.
 """
+import functools
+import http.server
 import json
 import sqlite3
+import threading
 
 import pytest
 
@@ -279,36 +282,33 @@ def test_a_group_disabled_option_is_neither_described_nor_chosen_and_a_required_
         page.close()
 
 
-def test_a_second_form_on_the_page_gets_no_rule_and_neither_do_two_forms_of_the_same_size(chrome, running, role):
+def test_a_page_with_more_than_one_form_or_a_form_whose_destination_changed_gets_no_rule(chrome, running, role):
     alerts = """document.body.insertAdjacentHTML('beforeend', '<form id=alerts><label><input type=checkbox name=alerts> I agree to receive marketing emails</label></form>')"""
     page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "yes"}, before=alerts)
     try:
-        assert checked(page, "newsletter") is True  # the application form still fills
-        assert checked(page, "alerts") is False  # a lone alerts form beside it is not the application
+        assert checked(page, "newsletter") is False and checked(page, "alerts") is False  # which form is the application is not known
+        assert "Send me the marketing newsletter" in left_rows(page, context)
     finally:
         page.close()
-    split = """document.body.insertAdjacentHTML('beforeend', '<form id=second></form>');
-      const second = document.getElementById('second');
-      for (const id of ['first_name', 'email', 'question_10', 'question_11', 'question_12', 'question_13', 'question_14', 'question_15']) {
-        second.append(document.getElementById(id).closest('div')); }
-      second.insertAdjacentHTML('beforeend', '<label><input type=checkbox name=extra1> One</label><label><input type=checkbox name=extra2> Two</label><label><input type=checkbox name=extra3> Three</label>')"""
-    page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "yes", "consent_consent_required": "yes"}, before=split)
+    page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "yes"},
+                               at_answer="document.getElementById('application-form').setAttribute('action', 'https://elsewhere.example/post')")
     try:
-        sizes = page.eval("[...document.forms].map((f) => [...f.elements].filter((e) => e.offsetParent && e.tagName !== 'BUTTON').length)")
-        assert sizes[0] == sizes[1], sizes  # nothing says which of the two is the application
-        assert checked(page, "newsletter") is False and checked(page, "terms") is False
+        assert checked(page, "newsletter") is False  # the same form, sending somewhere else than when it was read
     finally:
         page.close()
 
 
-def test_an_answer_the_person_gives_while_hunter_replies_stays(chrome, running, role):
-    page, context = run_bridge(chrome, running, role, at_answer="""
-      document.getElementById('question_10').value = '0'; document.getElementById('question_15').value = '3';
-      document.getElementById('newsletter').checked = true; document.getElementById('newsletter').checked = false;""")
+def test_an_answer_the_person_gives_while_hunter_replies_stays_even_when_they_put_it_back(chrome, running, role):
+    edit = """for (const [id, value] of [['question_10', '0'], ['question_15', '3']]) {
+        const el = document.getElementById(id); el.value = value; el.dispatchEvent(new Event('change', {bubbles: true})); }
+      const box = document.getElementById('terms'); box.click(); box.click();"""  # ticked and unticked again: still the person's
+    page, context = run_bridge(chrome, running, role, at_answer=edit)
     try:
         assert page.eval("document.getElementById('question_10').value") == "0"
         assert page.eval("document.getElementById('question_15').value") == "3"
-        assert "What is your expected salary range?" in left_rows(page, context)
+        assert checked(page, "terms") is False  # put back as it was: a rule does not tick it
+        left = left_rows(page, context)
+        assert "What is your expected salary range?" in left and "I agree to the Terms of Use and the Privacy Policy*" in left
         assert page.eval("document.getElementById('question_11').value") == "1"  # an untouched question still gets its saved «yes»
         assert checked(page, "truth") is True  # a box nobody touched is still ticked
     finally:
@@ -326,9 +326,87 @@ def test_only_the_questions_own_marks_make_it_required(chrome):
           <div role=radiogroup aria-required=true aria-label="Do you accept the data terms?">
             <label><input type=radio name=grp value=y> Yes</label><label><input type=radio name=grp value=n> No</label></div>
           <div role=radiogroup aria-label="Do you accept the sms terms?">
-            <label><input type=radio name=plain value=y> Yes</label><label><input type=radio name=plain value=n> No</label></div>`)""")
-        found = {f["name"]: f.get("required", False) for f in page.eval("MiBusquedaForm.describe()", context)}
+            <label><input type=radio name=plain value=y> Yes</label><label><input type=radio name=plain value=n> No</label></div>
+          <fieldset><legend>Your consents *</legend>
+            <div><label><input type=radio name=r1 value=y> Yes</label><label><input type=radio name=r1 value=n> No</label></div>
+            <div><label><input type=radio name=r2 value=y> Yes</label><label><input type=radio name=r2 value=n> No</label></div></fieldset>`)""")
+        described = page.eval("MiBusquedaForm.describe()", context)
+        found = {f["name"]: f.get("required", False) for f in described}
+        assert all("Your consents" not in f["label"] for f in described if f["name"] in {"r1", "r2"})  # a legend over two questions names neither
+        assert found["r1"] is False and found["r2"] is False
         assert found["shared1"] is False and found["shared2"] is False  # a legend over two questions marks neither
         assert found["grp"] is True and found["plain"] is False
+    finally:
+        page.close()
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture(scope="module")
+def workday_chrome(tmp_path_factory):
+    """Chrome with a Workday tenant's name mapped to a loopback server of the fixtures: the bridge wires its step watcher by
+    the page's host name, which a file page cannot have."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(FIXTURES)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    browser = Chrome(tmp_path_factory.mktemp("workday-profile"), extra=(
+        f"--host-resolver-rules=MAP tenant.wd5.myworkdayjobs.com 127.0.0.1:{port}",))
+    yield browser, port
+    browser.close()
+    server.shutdown()
+
+
+def answer_next(page, context, running, role, seen, load):
+    """Answers the bridge's next native message through the real door, as the macOS window program would."""
+    page.wait(f"window.sent.length > {seen}", context=context)
+    sent = page.eval(f"window.sent[{seen}].fields", context)
+    assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
+    status, answer = win(running.app, "/llenar/ventana/llenar",
+                         {"key": role, "load": load, "url": FORM_URL, "main": True, "fields": sent}, cred=credential(running))
+    assert status == 200
+    page.eval(f"window.sent[{seen}].resolve({json.dumps({'ok': True, **answer})})", context)
+    return answer
+
+
+def test_a_correction_survives_the_next_workday_step_the_bridges_own_watcher_runs(workday_chrome, running, role):
+    chrome, port = workday_chrome
+    b = running.browser
+    assert b.post(BASE, {"csrf": b.csrf(), "consent_consent_required": "yes", "consent_marketing": "no"})[0] == 303
+    page = chrome.open(f"http://tenant.wd5.myworkdayjobs.com:{port}/workday-reglas.html")
+    context = page.isolated()
+    try:
+        page.eval(OPEN_PANEL, context)
+        page.eval(FORM_JS, context)
+        page.eval("""globalThis.webkit = {messageHandlers: {hunter: {postMessage: (m) => new Promise((resolve) => {
+          (window.sent = window.sent || []).push({fields: m.fields, resolve}); })}}};""", context)
+        page.eval(BRIDGE_JS, context)
+        first = answer_next(page, context, running, role, 0, "wd1")
+        assert any(d["action"] == "tick" and d["label"].startswith("I agree to the Terms") for d in first["fields"])
+        page.wait("window.panels && window.panels.length", context=context)
+        assert checked(page, "terms") is True  # the saved yes was written at the first step
+        page.eval("document.getElementById('terms').click()")  # the person unticks it, as with any consent they changed their mind on
+        assert checked(page, "terms") is False
+        page.eval("document.getElementById('follow').hidden = false")  # the page shows its next question: the watcher fills again
+        answer = answer_next(page, context, running, role, 1, "wd2")
+        assert any(d["action"] == "tick" and d["label"].startswith("I agree to the Terms") for d in answer["fields"])  # the door asks again
+        page.wait("window.panels.length >= 2", context=context)
+        assert checked(page, "terms") is False  # the correction stands after the second pass
+        assert checked(page, "newsletter") is False and page.eval("window.sent.length", context) == 2
+        assert page.eval("window.submitted") == 0 and page.eval("window.clicked") == 0  # no button pressed
+    finally:
+        page.close()
+
+
+def test_a_radio_group_whose_options_sit_in_two_forms_gets_no_rule(chrome, running, role):
+    split = """document.getElementById('application-form').insertAdjacentHTML('beforeend', `<fieldset><legend>Do you accept the data processing terms?*</legend>
+        <label><input type=radio name=dp value=y> Yes</label><label><input type=radio name=dp value=n form=other> No</label></fieldset>`);
+      document.body.insertAdjacentHTML('beforeend', '<form id=other></form>')"""
+    page, context = run_bridge(chrome, running, role, before=split)
+    try:
+        assert page.eval("[...document.getElementsByName('dp')].some((r) => r.checked)") is False
+        assert checked(page, "terms") is False  # with a control of the question in another form, no form is certain to be the application
     finally:
         page.close()

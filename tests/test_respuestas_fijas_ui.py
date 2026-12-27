@@ -4,6 +4,7 @@ Intent (the approved form-window plan, part «Respuestas de una vez»): the scre
 window's /llenar/ventana/llenar applies it, marked «regla» and written to the receipt with the consent text verbatim;
 the extension's /llenar/valores is unchanged; a salary for all roles is refused.
 """
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
@@ -19,6 +20,8 @@ REGLAS = json.loads((FIXTURES / "greenhouse-reglas.fields.json").read_text(encod
 TERMS = "I agree to the Terms of Use and the Privacy Policy*"
 SALARY = "What is your expected salary range?"
 PAY = "MXN 90,000 per month"
+GREENHOUSE = json.loads((FIXTURES / "greenhouse.fields.json").read_text(encoding="utf-8"))
+SPONSORSHIP = "Will you now or in the future require visa sponsorship to work in the United States?*"
 
 
 def save(b, **form):
@@ -226,3 +229,64 @@ def test_por_enviar_calls_a_rule_a_proposal_to_check_and_never_nothing_pending(r
     assert window_fill(running, role)[0] == 200
     page = b.get("/por-enviar")[2]
     assert "propuestas por comprobar en la ventana" in page and "nada pendiente" not in page
+
+
+class Forms(HTMLParser):
+    """The forms of a page as a browser would send them: action, the named fields with their values, and each button's text."""
+    def __init__(self, html):
+        super().__init__()
+        self.forms, self.open = [], None
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form":
+            self.open = {"action": attrs.get("action"), "fields": {}, "buttons": [], "text": ""}
+            self.forms.append(self.open)
+        elif self.open is not None and tag in {"input", "select"} and attrs.get("name"):
+            self.open["fields"][attrs["name"]] = attrs.get("value", "")
+        elif self.open is not None and tag == "button":
+            self.open["buttons"].append("")
+
+    def handle_data(self, data):
+        if self.open is not None and self.open["buttons"] is not None:
+            self.open["text"] += data
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self.open = None
+
+
+def press(page, label, **typed):
+    """What pressing the button named `label` sends: its own form's action and fields, with what the person typed."""
+    found = [f for f in Forms(page).forms if label in f["text"]]
+    assert len(found) == 1, (label, len(found))
+    return found[0]["action"], {**found[0]["fields"], **typed}
+
+
+def send(b, page, label, **typed):
+    action, fields = press(page, label, **typed)
+    assert b.post(action, fields)[0] == 303
+    return b.get(BASE)[2]
+
+
+def test_save_edit_and_delete_a_salary_and_an_eligibility_rule_with_the_real_buttons_and_see_the_window_follow(running, role):
+    b = running.browser
+    page = send(b, b.get(BASE)[2], "Guardar mis respuestas", salary=PAY, salary_scope=role)
+    assert PAY in page
+    got = {d["label"]: d for d in window_fill(running, role, load="l2")[1]["fields"]}
+    assert (got[SALARY]["action"], got[SALARY]["value"]) == ("fill", PAY)
+    page = send(b, page, "Guardar mis respuestas", salary="MXN 100,000 per month", salary_scope=role)  # the edit
+    got = {d["label"]: d for d in window_fill(running, role, load="l3")[1]["fields"]}
+    assert got[SALARY]["value"] == "MXN 100,000 per month"
+    page = send(b, page, "Borrar")  # the saved salary's own button
+    assert "MXN 100,000" not in page
+    got = {d["label"]: d for d in window_fill(running, role, load="l4")[1]["fields"]}
+    assert got[SALARY]["action"] == "leave" and "value" not in got[SALARY]  # revoked: the window leaves it to the person
+    send(b, page, "Guardar respuesta", pregunta=SPONSORSHIP.rstrip("*"), respuesta="No")
+    got = {d["label"]: d for d in window_fill(running, role, raw=GREENHOUSE, load="l5")[1]["fields"]}
+    assert (got[SPONSORSHIP]["action"], got[SPONSORSHIP]["value"], got[SPONSORSHIP]["origin"]) == ("fill", "No", "regla")
+    mis_datos = b.get("/prellenado")[2]
+    assert b.post(*press(mis_datos, "Borrar"))[0] == 303
+    got = {d["label"]: d for d in window_fill(running, role, raw=GREENHOUSE, load="l6")[1]["fields"]}
+    assert got[SPONSORSHIP]["action"] == "leave"  # revoked from Mis datos, and the window stops applying it
