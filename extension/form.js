@@ -207,7 +207,7 @@
 
   // The one place the extension clicks. ctx: {kind: "option" | "open", owner: the
   // question's own element, listbox: its menu when drawn elsewhere, label: its
-  // question}. It presses an option (an ARIA option, a radio, or a Yes/No
+  // question; "toggle" is a lone checkbox the window's standing answers say to tick}. It presses an option (an ARIA option, a radio, or a Yes/No
   // button) of a labelled question, or opens that question's own menu, and
   // nothing else: never a submit button and never anything outside the question.
   function press(target, ctx) {
@@ -221,7 +221,8 @@
     const option = target.matches("[role=option], input[type=radio]")
       || (target.matches("button") && YES_NO.test(clean(target.textContent)));
     const opener = target.matches("input[role=combobox]") || Boolean(target.querySelector("input[role=combobox]"));
-    if (ctx.kind === "option" ? !option : !(opener && !option)) return false;
+    const box = target.matches("input[type=checkbox]");
+    if (ctx.kind === "option" ? !option : ctx.kind === "toggle" ? !box : !(opener && !option)) return false;
     for (const type of ["mousedown", "mouseup", "click"]) {
       target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
     }
@@ -234,6 +235,15 @@
     // React listens to click for radios; clicking a radio input never submits.
     press(radio, { kind: "option", owner: common(radios), label });
     return radio.checked;
+  }
+
+  // Ticks one unticked checkbox, through press() and so under its checks (owner, label, never a submit or a link).
+  // It never unticks: a box already on is the person's or the page's, and a click would turn it off.
+  function tick(box, label) {
+    if (!(box instanceof HTMLInputElement) || box.type !== "checkbox" || !box.isConnected) return false;
+    if (box.checked) return true;
+    press(box, { kind: "toggle", owner: box.closest("label") || box.parentElement, label });
+    return box.checked;
   }
 
   function pressedState(button) {
@@ -409,7 +419,8 @@
         if (onlyEmpty && answered(target)) continue;
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
-        const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id), () => stop(d), strict)
+        const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
+          : d.action === "tick" ? tick(target, labels.get(d.id))
           : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
         results.push({ ...d, done });
         if (candidate && done === true && owner) attached.set(target, owner);
@@ -465,21 +476,12 @@
     return node && node !== document.body ? node : null;
   }
 
-  // The node each marked control's outline went on (the shown node may change later), and that node's own inline outline
-  // before Hunter's, which a cleared mark puts back.
-  const OUTLINE = ["outline", "outline-offset"];
-  const markedOn = new WeakMap();
-  const pageOutline = new WeakMap();
-  const markKey = (target) => (Array.isArray(target) ? target[0] : target);
-
-  function mark(id, ok) {
-    const target = controls.get(id);
-    const node = shown(target);
+  // A field Hunter filled from one of the person's own standing answers is outlined in blue, dashed, to review apart.
+  function mark(id, ok, origin) {
+    const node = shown(controls.get(id));
     if (!node) return;
-    if (!pageOutline.has(node)) pageOutline.set(node, OUTLINE.map((p) => [p, node.style.getPropertyValue(p), node.style.getPropertyPriority(p)]));
-    const key = markKey(target);
-    if (key) markedOn.set(key, node);
-    node.style.setProperty("outline", `3px solid ${ok ? "#1a7f37" : "#c47f00"}`, "important");
+    const own = ok && origin === "regla";
+    node.style.setProperty("outline", `3px ${own ? "dashed #1f5f8b" : `solid ${ok ? "#1a7f37" : "#c47f00"}`}`, "important");
     node.style.setProperty("outline-offset", "2px", "important");
   }
 
@@ -578,8 +580,13 @@
     } else {
       unmarkChosen(summary);
       box.append(el("div", `${summary.company} · ${summary.title}`, "color:#6d6c66;margin-bottom:6px"));
-      countLine = el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0");
-      box.append(countLine);
+      box.append(el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0"));
+      const rules = summary.filled.filter((item) => item.origin === "regla");
+      if (rules.length) {
+        const own = el("p", `Con tu regla (${rules.length}): `, "margin:4px 0;color:#1f5f8b;font-weight:600");
+        own.append(el("span", rules.map((item) => item.label || "(sin etiqueta)").join(" · "), "font-weight:400"));
+        box.append(own);
+      }
       if (summary.upload) box.append(el("p", `CV subido: ${summary.upload.name} (${summary.upload.source})`, "margin:4px 0"));
       chosenBox = el("div");
       box.append(chosenBox);

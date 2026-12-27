@@ -1,0 +1,139 @@
+[
+  {
+    "id": "f0",
+    "kind": "text",
+    "type": "text",
+    "name": "first_name",
+    "label": "First Name*",
+    "options": []
+  },
+  {
+    "id": "f1",
+    "kind": "text",
+    "type": "email",
+    "name": "email",
+    "label": "Email*",
+    "options": []
+  },
+  {
+    "id": "f2",
+    "kind": "select",
+    "type": "select-one",
+    "name": "question_10",
+    "label": "I have read and accept the Privacy Policy and Terms of Use.*",
+    "options": [
+      "Yes",
+      "No"
+    ]
+  },
+  {
+    "id": "f3",
+    "kind": "select",
+    "type": "select-one",
+    "name": "question_11",
+    "label": "Will you accept receiving marketing communications from Example Co?",
+    "options": [
+      "Yes",
+      "No"
+    ]
+  },
+  {
+    "id": "f4",
+    "kind": "text",
+    "type": "text",
+    "name": "question_12",
+    "label": "What are your expected salary and compensation?",
+    "options": []
+  },
+  {
+    "id": "f5",
+    "kind": "text",
+    "type": "text",
+    "name": "question_13",
+    "label": "What is your current salary?",
+    "options": []
+  },
+  {
+    "id": "f6",
+    "kind": "select",
+    "type": "select-one",
+    "name": "question_14",
+    "label": "Did you use AI tools to help write this application?",
+    "options": [
+      "Yes",
+      "No"
+    ]
+  },
+  {
+    "id": "f7",
+    "kind": "checkbox",
+    "type": "checkbox",
+    "name": "terms",
+    "label": "I agree to the Terms of Use and the Privacy Policy",
+    "options": []
+  },
+  {
+    "id": "f8",
+    "kind": "checkbox",
+    "type": "checkbox",
+    "name": "truth",
+    "label": "I certify that the information in this application is true and complete",
+    "options": []
+  },
+  {
+    "id": "f9",
+    "kind": "checkbox",
+    "type": "checkbox",
+    "name": "talent",
+    "label": "Keep me in your talent community for future opportunities",
+    "options": []
+  },
+  {
+    "id": "f10",
+    "kind": "checkbox",
+    "type": "checkbox",
+    "name": "newsletter",
+    "label": "Send me the marketing newsletter",
+    "options": []
+  },
+  {
+    "id": "f11",
+    "kind": "checkbox",
+    "type": "checkbox",
+    "name": "arbitration",
+    "label": "I agree to resolve disputes through binding arbitration",
+    "options": []
+  },
+  {
+    "id": "f12",
+    "kind": "checkbox",
+    "type": "checkbox",
+    "name": "background",
+    "label": "I consent to a background check",
+    "options": []
+  },
+  {
+    "id": "f13",
+    "kind": "checkbox",
+    "type": "checkbox",
+    "name": "noncompete",
+    "label": "I agree to the non-compete agreement",
+    "options": []
+  },
+  {
+    "id": "f14",
+    "kind": "checkbox",
+    "type": "checkbox",
+    "name": "mystery",
+    "label": "I agree to the Example Co data sharing addendum",
+    "options": []
+  },
+  {
+    "id": "f15",
+    "kind": "checkbox",
+    "type": "checkbox",
+    "name": "aiassist",
+    "label": "I agree that I did not use AI tools to write this application",
+    "options": []
+  }
+]

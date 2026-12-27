@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Job Application for Program Manager at Example Co</title></head>
+<body>
+<!-- Synthetic page modeled on job-boards.greenhouse.io application forms (React): the consent and certification questions
+     a person's standing answers cover, and the legal texts they never cover. Test data only. -->
+<div id="app">
+<h1>Program Manager</h1>
+<form id="application-form" data-react>
+<div class="text-input-wrapper"><label for="first_name" class="label">First Name<span class="required">*</span></label><input id="first_name" type="text" aria-required="true"></div>
+<div class="text-input-wrapper"><label for="email" class="label">Email<span class="required">*</span></label><input id="email" type="email" aria-required="true"></div>
+<div class="select-wrapper"><label for="question_10" class="label">I have read and accept the Privacy Policy and Terms of Use.<span class="required">*</span></label>
+  <select id="question_10"><option value="">Select...</option><option value="1">Yes</option><option value="0">No</option></select></div>
+<div class="select-wrapper"><label for="question_11" class="label">Will you accept receiving marketing communications from Example Co?</label>
+  <select id="question_11"><option value="">Select...</option><option value="1">Yes</option><option value="0">No</option></select></div>
+<div class="text-input-wrapper"><label for="question_12" class="label">What are your expected salary and compensation?</label><input id="question_12" type="text"></div>
+<div class="text-input-wrapper"><label for="question_13" class="label">What is your current salary?</label><input id="question_13" type="text"></div>
+<div class="select-wrapper"><label for="question_14" class="label">Did you use AI tools to help write this application?</label>
+  <select id="question_14"><option value="">Select...</option><option value="1">Yes</option><option value="0">No</option></select></div>
+<label><input type="checkbox" id="terms" name="terms"> I agree to the Terms of Use and the Privacy Policy</label>
+<label><input type="checkbox" id="truth" name="truth"> I certify that the information in this application is true and complete</label>
+<label><input type="checkbox" id="talent" name="talent"> Keep me in your talent community for future opportunities</label>
+<label><input type="checkbox" id="newsletter" name="newsletter"> Send me the marketing newsletter</label>
+<label><input type="checkbox" id="arbitration" name="arbitration"> I agree to resolve disputes through binding arbitration</label>
+<label><input type="checkbox" id="background" name="background"> I consent to a background check</label>
+<label><input type="checkbox" id="noncompete" name="noncompete"> I agree to the non-compete agreement</label>
+<label><input type="checkbox" id="mystery" name="mystery"> I agree to the Example Co data sharing addendum</label>
+<label><input type="checkbox" id="aiassist" name="aiassist"> I agree that I did not use AI tools to write this application</label>
+<textarea id="g-recaptcha-response" name="g-recaptcha-response" style="display:none"></textarea>
+<button type="submit" id="submit-app">Submit application</button>
+</form>
+</div>
+<script src="harness.js"></script>
+</body>
+</html>

@@ -105,7 +105,7 @@ solo para esa vacante; nunca se reutilizan entre empresas.
 
 | Dónde | Qué guarda | Quién lo ve |
 |---|---|---|
-| `data/postular.yaml` | Mis datos (también los que Hunter pone en tus CV al imprimirlos, ver `docs/opportunity-folder.md`) y tus respuestas guardadas. Archivo `0600`, ignorado por git. | Solo tu Mac |
+| `data/postular.yaml` | Mis datos (también los que Hunter pone en tus CV al imprimirlos, ver `docs/opportunity-folder.md`), tus respuestas guardadas y tus respuestas fijas (consentimientos, demográficas y sueldo por vacante, solo para la ventana). Archivo `0600`, ignorado por git. | Solo tu Mac |
 | `data/prellenado/navegador.json` | El origen de la extensión (`chrome-extension://…`) y la **huella SHA-256** de su clave; **nunca la clave** | Solo tu Mac |
 | `data/prellenado/preguntas.json` | Las preguntas que te tocan: texto y opciones del formulario, empresa y fecha | Solo tu Mac |
 | `Opportunities/<vacante>/.prellenado.json` | Un recibo por cada llenado: fecha, dirección del formulario, sistema y **etiquetas** de los campos llenados y dejados (nunca los valores). También el nombre, la huella SHA-256 y el origen del PDF subido. La primera vez de cada día deja una línea en la bitácora del README. | Solo tu Mac |
@@ -406,6 +406,41 @@ judges every frame's address. `App.mint_entry` writes `entrada-ventana` before t
 `urlDelFormulario`, `direccionAlServidor` and `permitir` seams map a loopback fixture onto the employer's address,
 `confirmarSitio` answers the off-site question, `temporal` puts the copies in the scenario's folder and `elegirArchivos`
 records any panel the person would have seen.
+
+## Mis respuestas fijas (the form window only)
+
+Some questions `prefill.plan` always leaves to you: consents, voluntary demographics and expected salary. Under
+Mis datos → **Mis respuestas fijas** (`/prellenado/respuestas`, `tooling/respuestas_fijas_ui.py`) you decide once, by type,
+what the form window puts there. Nothing is saved for a type you leave on «Sin decidir», and nothing changes for the
+extension: `/llenar/valores` never applies them (`fill_plan(standing=False)` is its default; only
+`formulario_ui.llenar` passes `standing=True`).
+
+- **What you can save.** Required consents (terms, privacy, data processing) and the truth certification: Sí or No.
+  Marketing, SMS/WhatsApp and talent-pool opt-ins: No unless you say otherwise. Each demographic question (gender,
+  Hispanic or Latino, race or ethnicity, veteran, disability, sexual orientation, pronouns): «Prefiero no decir» or your own
+  wording. Expected salary: for **one role** only; a salary for all roles is refused, and a hand-edited file cannot widen it.
+  Eligibility questions (work authorization, sponsorship) are saved as before, through `prefill.save_answer`, for all roles.
+- **How a leave becomes a fill.** `respuestas_fijas.apply` runs after `prefill.plan` and, for a field left with reason
+  `consentimiento`, `demografica` or `sueldo`, fills it only when the saved answer **equals one of the page's own options**
+  after normalising case, accents and spacing (a select, a radio group or Yes/No buttons; «Prefiero no decir» matches the
+  page's own decline option, such as «Decline To Self Identify»). A lone checkbox is ticked (`action: tick`) only for a saved
+  Sí; a saved No leaves it unticked. A salary also fills a text box that asks for the expected pay (never «current salary»).
+  Menus (react-select) list their options only when opened, so the server cannot compare them: they stay yours.
+- **What never converts.** «¿Usaste IA?» (reason `ia`, even a consent sentence that mentions AI tools); a legal text outside the
+  saved types (arbitration, background check, non-compete, confidentiality, waivers); a consent no saved type names; and any
+  page outside the known systems (`restrict` pages get no standing answer).
+- **In the window.** `form.js` ticks through `press()` (`ctx.kind` `toggle`: the same owner, connectivity, link and
+  refused-word checks, and only for `input[type=checkbox]`), never unticks a box that is already on, and outlines a field filled
+  from your rule dashed blue (the ordinary fills stay green); the panel adds «Con tu regla (n)» with their labels. These fields
+  are yours to review: Hunter still never presses Enviar.
+- **The receipt.** `.prellenado.json` keeps, as always, labels and never values, and adds `rules`: each filled question or
+  consent text exactly as the page asked it, with its type (`consent_required`, `certify_truth`, `sms`, `marketing`,
+  `talent_pool`, `demografica`, `sueldo`). The answer itself, the salary included, is not in the receipt.
+- **Where it lives.** A `standing` block of `data/postular.yaml` (so Tus datos exports it with the rest of Mis datos).
+
+Tests: `tests/test_respuestas_fijas.py` (each category on the Greenhouse and Lever fixtures and `greenhouse-reglas`: an unknown
+consent stays left, AI use never fills, salary for all roles refused), `tests/test_respuestas_fijas_ui.py` (the screen, the
+window's door, the receipt, the extension's door unchanged) and `tests/test_respuestas_fijas_browser.py` (the real `form.js`).
 
 ## Fases siguientes (no incluidas)
 

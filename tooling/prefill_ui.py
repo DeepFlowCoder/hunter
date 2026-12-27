@@ -20,7 +20,7 @@ import urllib.parse
 from tooling import ui_text
 
 from tooling import app_core as core, applications, bank_ui as ui, capture, datos, decision, discover, documents, fit_ui, grouping
-from tooling import linkedin_alerts as li, paquete, prefill, second_reader, triage, uploads
+from tooling import linkedin_alerts as li, paquete, prefill, respuestas_fijas, second_reader, triage, uploads
 
 from tooling import rutas
 
@@ -445,11 +445,10 @@ class Views:
                     raise
         return self.fill_plan(path, row, system, url, body, version)
 
-    def fill_plan(self, path, row, system, url, body, version="", keep=None):
+    def fill_plan(self, path, row, system, url, body, version="", standing=False):
         """What the extension and the form window both get for one page of one role: the values the plan allows
         and the files to upload, with the receipt written. `version` is the extension's own; the window passes None.
-        `keep`, when given, receives what the form agent needs to continue from this plan and never leaves the server:
-        the descriptors, the decisions and Mis datos."""
+        `standing` is the form window's alone: the person's saved answers by type (respuestas_fijas) fill what the plan left."""
         result = self.score(row)
         saved = applications.packet(row)
         variant = saved[1]["variant"] if saved else applications.variant(row, result)
@@ -481,6 +480,8 @@ class Views:
                                  pdf=bool(pdf), pdf_reason=pdf_reason, note_pdf=bool(note_file))
         if system == prefill.ANY_SYSTEM:
             decisions = prefill.restrict(fields, decisions)
+        elif standing:
+            decisions = respuestas_fijas.apply(fields, decisions, data.get("standing"), row["key"])
         upload = note_upload = None
         if note_file and any(d["action"] == "file" and d.get("which") == "note" for d in decisions):
             name, raw = note_file
@@ -535,7 +536,9 @@ class Views:
                    '<li>Consentimientos de marketing, SMS, WhatsApp o términos.</li>'
                    '<li>«¿Usaste IA?» y preguntas Sí/No de elegibilidad que no hayas respondido aquí.</li>'
                    '<li>Captchas y botones para postular con LinkedIn. Solo sube un PDF de tu CV; si falta, avisa y no sube nada.</li>'
-                   '</ul><p class=hint>Conecta la extensión de Hunter en Chrome para usar estos datos.</p></div>')
+                   '</ul><p class=hint>Esto vale para la extensión de Chrome. La ventana «Llenar en Hunter» puede llenar consentimientos, '
+                   'demográficas y sueldo solo con lo que decidas en <a href=/prellenado/respuestas>Mis respuestas fijas</a>.</p>'
+                   '<p class=hint>Conecta la extensión de Hunter en Chrome para usar estos datos.</p></div>')
         h.page("/perfil", "Mis datos", "".join(out))
 
     def cv_html(self, data):

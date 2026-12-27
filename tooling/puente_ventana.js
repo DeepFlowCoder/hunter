@@ -183,8 +183,8 @@
     const noteOf = (r) => (r.action === "file" && foreign.has(form.targetOf(r.id))
       ? "Apareció un archivo que no elegiste: revisa que sea el que quieres enviar." : "No pude llenarlo: hazlo tú.");
     const left = results.filter((r) => r.action === "leave" || !r.done)
-      .map((r) => (r.action === "leave" ? r : { ...r, note: noteOf(r) }));
-    results.filter((r) => r.done !== "manual").forEach((r) => form.mark(r.id, r.action !== "leave" && r.done));
+      .map((r) => (r.action === "leave" ? r : { ...r, note: "No pude llenarlo: hazlo tú." }));
+    results.forEach((r) => form.mark(r.id, r.action !== "leave" && r.done, r.origin));
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
     const summary = { company: answer.company, title: answer.title, vacancy: answer.vacancy, filled, left, chosen,
                       upload: sent("resume") ? answer.file : null, noteUpload: sent("note") ? answer.note_file : null,

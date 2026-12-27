@@ -1,0 +1,102 @@
+"""«Mis respuestas fijas»: the screen under Mis datos where the person decides once, by type, what Hunter's form window
+puts in the questions it always left to them (tooling/respuestas_fijas.py).
+
+`Views` is built and routed in app.make_handler. Nothing here reaches the extension; saving writes only the person's
+own `standing` block of data/postular.yaml, and eligibility goes through `prefill.save_answer` as everywhere else.
+"""
+from tooling import bank_ui as ui, prefill, respuestas_fijas as fijas, rutas
+
+e, hidden = ui.e, ui.hidden
+BASE = "/prellenado/respuestas"
+
+
+class Views:
+    def routes(self):
+        return [
+            rutas.Route("GET", BASE, self.show),
+            rutas.Route("POST", BASE, self.save),
+            rutas.Route("POST", BASE + "/elegibilidad", self.save_eligibility),
+        ]
+
+    def __init__(self, app, prefill_views):
+        self.app, self.prefill = app, prefill_views
+
+    def _roles(self):
+        return prefill.preparing_roles(self.prefill.rows())
+
+    def _select(self, name, current, options, ident=""):
+        return f'<select name={name}{f" id={ident}" if ident else ""}>' + "".join(
+            f'<option value="{e(v)}"{" selected" if v == current else ""}>{e(t)}</option>' for v, t in options) + '</select>'
+
+    def show(self, h):
+        try:
+            data = prefill.load_data()
+        except ValueError as exc:
+            h._flash("err", str(exc))
+            data = {"standing": {}, "answers": []}
+        saved = fijas.clean(data.get("standing"))
+        rows = []
+        for key, label in fijas.CONSENTS.items():
+            default = fijas.DEFAULTS.get(key)
+            current = saved["consents"].get(key, "")
+            first = ("", "No (por defecto)") if default else ("", "Sin decidir: lo decido yo cada vez")
+            rows.append(f'<div class=row><label for="c-{key}">{e(label)}</label>'
+                        + self._select(f"consent_{key}", current, [first, ("yes", "Sí"), ("no", "No")], f"c-{key}") + '</div>')
+        demo = []
+        for key, label in fijas.DEMOGRAPHICS.items():
+            value = saved["demographic"].get(key, "")
+            kind = "" if not value else fijas.PREFER_NOT if value == fijas.PREFER_NOT else "text"
+            text = value if kind == "text" else ""
+            demo.append(f'<div class=row><label for="d-{key}">{e(label)}</label>'
+                        + self._select(f"demo_{key}", kind, [
+                            ("", "Sin decidir: la decido yo"), (fijas.PREFER_NOT, "Prefiero no decir"), ("text", "Esta respuesta:")],
+                            f"d-{key}")
+                        + f'<input name=demo_{key}_text value="{e(text)}" maxlength={fijas.MAX_TEXT} aria-label="Respuesta de {e(label)}"></div>')
+        roles = self._roles()
+        salary = "".join(f'<p><b>{e(r["company"] or r["key"])}</b> · {e(r["title"])}: {e(saved["salary"][r["key"]])}</p>'
+                         for r in roles if r["key"] in saved["salary"]) or '<p class=hint>Ninguno guardado.</p>'
+        options = [("", "Elige la vacante")] + [(r["key"], f'{r["company"] or "?"} · {r["title"]}') for r in roles]
+        out = [
+            '<h1>Mis respuestas fijas</h1><p class=sub>Lo que decides una vez para las preguntas que Hunter siempre te dejaba. '
+            'Solo la ventana «Llenar en Hunter» las usa, solo en los sistemas conocidos, y solo cuando la página ofrece una opción '
+            'igual a tu respuesta: nunca escribe por ti un texto legal. Las marca como «tu regla» para que las revises, y '
+            '<b>nunca pulsa Enviar</b>. Se guardan solo en esta Mac.</p>'
+            f'<form method=post action={BASE} class=box>{hidden(h)}<h3>Consentimientos</h3>'
+            '<p class=hint>Los obligatorios y la certificación se marcan si dices Sí. Marketing, SMS y bolsa de talento quedan en No '
+            'salvo que digas otra cosa. Arbitraje, antecedentes, no competencia y cualquier consentimiento que no reconozca se quedan para ti.</p>'
+            + "".join(rows)
+            + '<h3>Preguntas demográficas</h3><p class=hint>Se llena la opción del formulario que sea igual a tu respuesta; '
+            '«Prefiero no decir» elige la opción de rechazo que ofrezca la página. Si no hay una opción igual, queda para ti.</p>'
+            + "".join(demo)
+            + '<h3>Sueldo esperado</h3><p class=hint>Solo para una vacante: nunca se reutiliza en otra.</p>' + salary
+            + '<div class=row>' + self._select("salary_scope", "", options)
+            + f'<input name=salary maxlength={fijas.MAX_TEXT} placeholder="Sueldo esperado" aria-label="Sueldo esperado"></div>'
+            '<div class=row><button class=p>Guardar mis respuestas</button></div></form>'
+            f'<form method=post action={BASE}/elegibilidad class=box>{hidden(h)}<h3>Elegibilidad</h3>'
+            '<p class=hint>Una pregunta Sí/No (autorización de trabajo, patrocinio…) con tu respuesta, para todas las vacantes. '
+            'Escribe la pregunta tal como la pide el formulario. Las respuestas guardadas se ven y se borran en '
+            '<a href=/prellenado>Mis datos</a>.</p><div class=row><input name=pregunta maxlength=300 placeholder="Pregunta" '
+            'aria-label="Pregunta de elegibilidad"><input name=respuesta maxlength=200 placeholder="Respuesta" '
+            'aria-label="Respuesta"><button class=t>Guardar respuesta</button></div></form>',
+        ]
+        h.page("/prellenado/respuestas", "Mis respuestas fijas", "".join(out), parent=("/prellenado", "Mis datos"))
+
+    def _back(self, h, kind, text):
+        h._flash(kind, text)
+        h._redirect(BASE)
+
+    def save(self, h, form):
+        try:
+            current = prefill.load_data()
+            data = {**current, "standing": fijas.form_to_standing(form, current.get("standing"), {r["key"] for r in self._roles()})}
+            prefill._write_data(data)
+            self._back(h, "ok", "Respuestas guardadas en esta Mac. La ventana «Llenar en Hunter» las usará y las marcará como tu regla.")
+        except (ValueError, OSError) as exc:
+            self._back(h, "err", str(exc))
+
+    def save_eligibility(self, h, form):
+        try:
+            prefill.save_answer(form.get("pregunta"), form.get("respuesta"), "all", "choice")
+            self._back(h, "ok", "Respuesta de elegibilidad guardada.")
+        except (ValueError, OSError) as exc:
+            self._back(h, "err", str(exc))

@@ -51,7 +51,7 @@ def load(chrome, system, world):
     return page, context
 
 
-@pytest.mark.parametrize("system", ["greenhouse", "lever", "ashby", "greenhouse-menus", "workday", *NEW_SYSTEMS])
+@pytest.mark.parametrize("system", ["greenhouse", "lever", "ashby", "greenhouse-menus", "greenhouse-reglas", "workday", *NEW_SYSTEMS])
 def test_describe_reads_labels_and_options_never_values(chrome, system):
     page, context = load(chrome, system, "content-script")
     try:

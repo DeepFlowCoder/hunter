@@ -745,7 +745,7 @@ LANE_OF = {"/proceso": "/?carril=curso"}
 SECTION = {**{to: "/" for to, _ in LANES}, "/en-curso": "/", "/proceso": "/", "/embudo": "/historial", "/por-enviar": "/",
            "/por-enviar/conocidos": "/", "/banco": "/biblioteca", "/documentos": "/biblioteca", "/contactos": "/biblioteca", "/perfil/publico": "/biblioteca",
            "/perfil": "/ajustes", "/fuentes": "/ajustes", "/fuentes/nueva": "/ajustes",
-           "/fuentes/empresa": "/ajustes", "/prellenado": "/ajustes",
+           "/fuentes/empresa": "/ajustes", "/prellenado": "/ajustes", "/prellenado/respuestas": "/ajustes",
            "/comparar": "/ajustes", "/ajustes/claude": "/ajustes", "/ajustes/caso-listo": "/ajustes",
            "/ajustes/laboratorio": "/ajustes", "/ajustes/telefono": "/ajustes"}
 GUARD_SCRIPT = """

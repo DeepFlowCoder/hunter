@@ -89,7 +89,7 @@ DEMOGRAPHIC = _rx(r"gender\w*", r"genero", r"sex", r"sexo", r"race", r"raza", r"
 SALARY = _rx(r"salar\w*", r"sueldo\w*", r"compensation", r"compensacion", r"remuneraci\w*", r"pay", r"wages?",
              r"rate", r"tarifa", r"pretension\w*", r"ote", r"expectativas? economicas?", r"currency", r"moneda",
              r"bonus", r"equity")
-CONSENT = _rx(r"consent\w*", r"consentimiento", r"agree\w*", r"acepto", r"aceptar", r"autorizo", r"acknowledg\w*",
+CONSENT = _rx(r"consent\w*", r"consentimiento", r"certify", r"certifico", r"agree\w*", r"acepto", r"aceptar", r"autorizo", r"acknowledg\w*",
               r"privacy", r"privacidad", r"gdpr", r"marketing", r"newsletter", r"sms", r"text messages?",
               r"whatsapp", r"mensajes de texto", r"promotional", r"communications?", r"comunicaciones",
               r"terms", r"terminos", r"talent (?:community|pool|network)",
@@ -177,12 +177,15 @@ def load_data(path=None):
         raise ValueError("data/postular.yaml no es válido; corrígelo o bórralo y guárdalo desde la app.")
     out: dict[str, Any] = {key: str(data.get(key) or "").strip() for key, _, _ in FIELDS}
     out["answers"] = [x for x in data.get("answers") or [] if isinstance(x, dict) and x.get("question")]
+    out["standing"] = data.get("standing") if isinstance(data.get("standing"), dict) else {}  # tooling/respuestas_fijas.py owns its shape
     return out
 
 
 def _write_data(data, path=None):
     keep = {key: data.get(key, "") for key, _, _ in FIELDS}
     keep["answers"] = data.get("answers") or []
+    if data.get("standing"):
+        keep["standing"] = data["standing"]
     text = ("# Mis datos: privado (data/ está en .gitignore). La app lo reescribe al guardar.\n"
             + yaml.safe_dump(keep, allow_unicode=True, sort_keys=False))
     bank.private_write(Path(path or DATA_PATH), text)
@@ -880,7 +883,9 @@ def receipts(row):
 
 
 def record(row, url, system, decisions, upload, today, note_upload=None):
-    """Append what was handed to the browser: field labels, never the values, plus the file hash."""
+    """Append what was handed to the browser: field labels, never the values, plus the file hash. A field the person's
+    own standing answer filled (tooling/respuestas_fijas.py) also names its category; its label is the question or
+    consent text exactly as the page asked it."""
     root = documents.role_root(row)
     previous = receipts(row)
     parts = urllib.parse.urlsplit(url)  # tracking or referral query strings stay out of the receipt
@@ -889,6 +894,9 @@ def record(row, url, system, decisions, upload, today, note_upload=None):
              "filled": [d["label"] for d in decisions if d["action"] != "leave"],
              "left": [[d["label"], d["reason"]] for d in decisions if d["action"] == "leave"],
              "file": upload, "note_file": note_upload}
+    rules = [[d["label"], d["category"]] for d in decisions if d.get("origin") == "regla"]
+    if rules:
+        entry["rules"] = rules
     bank.private_write(a._inside(root / ".prellenado.json", root),
                        json.dumps(previous + [entry], ensure_ascii=False, indent=2))
     if not any(r.get("date") == today and r.get("url") == url for r in previous):
