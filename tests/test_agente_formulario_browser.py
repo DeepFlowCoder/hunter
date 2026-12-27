@@ -189,7 +189,7 @@ def test_a_pending_question_keeps_its_own_field_when_the_page_inserts_one_before
 HIDE_AFTER_FIRST_WRITE = {
     "nothing": "",
     "group-display-none": "document.getElementsByName('q_auth')[0].closest('fieldset').style.display = 'none';",
-    "label-hidden-radio-zero-size": "document.querySelectorAll('input[name=q_auth]').forEach((r) => { r.closest('label').style.visibility = 'hidden'; });",
+    "label-hidden-radio-zero-size": "document.querySelectorAll('label[for^=qa]').forEach((l) => { l.style.visibility = 'hidden'; });",
 }
 
 
@@ -199,8 +199,10 @@ def test_a_choice_the_first_write_hides_is_not_picked_by_the_agent(chrome, how):
     # of no size whose only visible face was its label, is left unchecked and not counted.
     page = bridge_page(chrome)
     try:
-        page.eval("document.querySelectorAll('input[name=q_auth]').forEach((r) => { r.style.cssText = 'width:0;height:0;margin:0;padding:0;border:0;position:absolute'; })"
-                  if how == "label-hidden-radio-zero-size" else "0")
+        if how == "label-hidden-radio-zero-size":
+            # The radios take no room and sit outside their labels: the label is their only face, and the page hides only it.
+            page.eval("document.querySelectorAll('input[name=q_auth]').forEach((r, i) => { const l = r.closest('label'); r.id = 'qa' + i; "
+                      "l.before(r); l.htmlFor = r.id; r.style.cssText = 'width:0;height:0;margin:0;padding:0;border:0;position:absolute'; })")
         auth = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'q_auth').id")
         page.eval("MiBusquedaForm.describe()")
         assert auth in page.eval("MiBusquedaForm.scopeIds()")
@@ -213,6 +215,24 @@ def test_a_choice_the_first_write_hides_is_not_picked_by_the_agent(chrome, how):
         panel = page.eval(PANEL_TEXT)
         assert page.eval("document.getElementsByName('q_phone')[0].value") == ANA["phone"]
         assert checked is (how == "nothing") and ("llenó 2 más" in panel) is (how == "nothing")
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("opacity, city_written", [("1", True), ("0", False)])
+def test_a_text_field_the_first_write_makes_fully_transparent_is_not_written_by_the_agent(chrome, opacity, city_written):
+    # Intent: the agent writes only where the person can see: a text field drawn transparent after the first write stays empty.
+    page = bridge_page(chrome)
+    try:
+        city = page.eval("MiBusquedaForm.describe().find((f) => f.name === 'q_city').id")
+        page.eval(f"document.getElementsByName('q_phone')[0].addEventListener('input', () => {{ document.getElementsByName('q_city')[0].closest('label').style.opacity = '{opacity}'; }})")
+        fields = [{"id": phone_id(page), "label": "", "action": "fill", "value": ANA["phone"]},
+                  {"id": city, "label": "", "action": "fill", "value": ANA["city"]}]
+        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: {json.dumps(fields)}}}; window.release()")
+        page.wait(f"!({PANEL_TEXT}).includes('está revisando') && ({PANEL_TEXT}).length > 0")
+        assert page.eval("document.getElementsByName('q_phone')[0].value") == ANA["phone"]
+        assert (page.eval("document.getElementsByName('q_city')[0].value") == ANA["city"]) is city_written
+        assert ("llenó 2 más" in page.eval(PANEL_TEXT)) is city_written and ("llenó 1 más" in page.eval(PANEL_TEXT)) is (not city_written)
     finally:
         page.close()
 

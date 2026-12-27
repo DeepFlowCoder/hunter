@@ -434,6 +434,7 @@ MARK = re.compile(r"\s*(?:[(\[]\s*(?:required|optional|obligatorio|opcional|requ
 
 TYPOGRAPHY = frozenset("\u00a0\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u00bf\u00a1")
 # Signs that change what is asked, which `bank.norm` drops: «<30 days» and «>30 days» would read the same.
+DIGIT_SEPARATORS = {"-": "to", "\u2013": "to", "\u2014": "to", ".": "point", ",": "comma", "/": "over", ":": "colon"}
 MEANING_SIGNS = frozenset("<>=+%$#&@~^")
 
 
@@ -442,8 +443,10 @@ def _plain(text):
     would drop (a place written in Cyrillic reads as nothing), so two different places never compare equal. Only a
     marked «(required)», «[optional]» or «*» at the end is dropped as the page's own mark: `prefill._clean` would also
     delete «required» from inside the question or after «if», which changes what is asked."""
-    # A range («1–5») that `bank.norm` would close up into «15» or read as the decimal «1.5».
-    folded = re.sub(r"(?<=\d)\s*[-\u2013\u2014]\s*(?=\d)", " to ", geography.fold(str(text)))
+    # `bank.norm` drops the punctuation inside a quantity: «1–5», «1.5» and «1/2» would all read «1 5» or «15». Each separator
+    # between digits keeps its own word, so quantities written differently never compare equal.
+    folded = re.sub(r"(?<=\d)\s*([-\u2013\u2014./:,])\s*(?=\d)", lambda m: f" {DIGIT_SEPARATORS[m.group(1)]} ",
+                    geography.fold(str(text)))
     if any(ord(c) > 127 and c not in TYPOGRAPHY for c in folded):  # a script, or a sign such as «≤» that `bank.norm` would drop
         return ""
     if any(c in MEANING_SIGNS for c in folded):
