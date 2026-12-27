@@ -149,7 +149,7 @@ def test_the_lever_demographics_fill_from_the_saved_choice_through_the_same_brid
         assert "What is your gender identity?" in listed and "Race" in listed
         chosen = page.eval("[...document.querySelectorAll('select')].map((el) => el.selectedOptions[0].text)")
         assert chosen == ["Prefer not to say", "Decline to self-identify"]  # each question's own decline option
-        assert page.eval("[...document.querySelectorAll('select')].every((el) => el.getAttribute('data-mi-busqueda-regla') === 'verde' && getComputedStyle(el).outlineStyle === 'dashed')")
+        assert page.eval("[...document.querySelectorAll('select')].every((el) => el.getAttribute('data-mi-busqueda-regla') === 'verde' && getComputedStyle(el).outlineStyle === 'dashed' && getComputedStyle(el).outlineColor === 'rgb(26, 127, 55)')")
         assert page.eval("window.submitted") == 0
     finally:
         page.close()

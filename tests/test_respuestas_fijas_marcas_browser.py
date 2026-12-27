@@ -100,3 +100,71 @@ def test_a_salary_the_person_chose_before_hunter_could_offer_it_is_not_called_a_
         assert page.eval("document.getElementById('question_15').selectedIndex") == chosen
     finally:
         page.close()
+
+
+def test_a_row_that_says_the_person_changed_an_answer_the_rule_never_wrote_follows_a_later_change_of_the_page(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): the saved salary is not offered at first, the person picks another with a real
+    key press and the next panel (drawn here from the apply results as the bridge draws it) says so; when the page then
+    selects another option on its own the row says the page did, and the AI-use row keeps its own reason."""
+    ai = ("document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div><label for=ai_use>Did you use AI tools "
+          "to prepare this application?</label><select id=ai_use><option value=''>Select</option><option>Yes</option></select></div>`)")
+    page, context = run_bridge(window_chrome, running, role, before=f"{ai}; {HIDE_OPTION}.hidden = true")
+    row = "(word) => [...window.panels.at(-1).querySelectorAll('li')].find((li) => li.textContent.includes(word))?.textContent"
+    try:
+        page.eval("document.getElementById('question_15').focus()")
+        press_arrow_down(page)
+        page.eval(f"{HIDE_OPTION}.hidden = false")
+        fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "page-offers-it")
+        page.eval(f"""MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})
+          .then((results) => MiBusquedaForm.panel({{filled: [], warnings: [], check: MiBusquedaForm.inspect, left: results.filter((r) => !r.done).map((r) => ({{...r, note: r.note || 'x'}}))}}))""", context, wait=True)
+        assert "Lo cambiaste tú: revísala." in page.eval(f"({row})('expected salary range')", context)
+        ai_before = page.eval(f"({row})('to prepare this')", context)
+        page.eval("(() => { const s = document.getElementById('question_15'); s.selectedIndex = 1; s.dispatchEvent(new Event('change', {bubbles: true})); })()")
+        assert "La página cambió esta respuesta" in page.eval(f"({row})('expected salary range')", context)
+        assert page.eval("document.getElementById('question_15').selectedIndex") == 1
+        assert page.eval(f"({row})('to prepare this')", context) == ai_before
+    finally:
+        page.close()
+
+
+def _second_step(page, context, running, role):
+    """The step that offers the saved option, drawn as the bridge draws it: apply, then the mark of each result."""
+    page.eval(f"{HIDE_OPTION}.hidden = false")
+    fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "offered")
+    results = page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+    for r in results:
+        page.eval(f"MiBusquedaForm.mark({json.dumps(r['id'])}, {json.dumps(r['action'] != 'leave' and bool(r.get('done')))}, {json.dumps(r.get('origin'))}, true)", context)
+    return [r for r in results if r["label"] == "What is your expected salary range?"][0]
+
+
+def test_a_warning_the_company_adds_while_the_menu_is_pending_survives_the_rules_green_and_its_removal(window_chrome, running, role):
+    """Intent (the choice that only a mark Hunter drew is taken off): the menu is pending in amber, the company outlines it in red
+    with its own offset, and when a later step offers the saved option and the person then changes it, the company's outline
+    and offset are still the ones it set."""
+    page, context = run_bridge(window_chrome, running, role, before=f"{HIDE_OPTION}.hidden = true")
+    try:
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "ambar"
+        page.eval("(() => { const s = document.getElementById('question_15').style; s.setProperty('outline', '2px solid red', 'important'); s.setProperty('outline-offset', '5px', 'important'); })()")
+        assert _second_step(page, context, running, role)["done"]
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"
+        page.eval("document.getElementById('question_15').focus()")
+        press_arrow_down(page)
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") is None
+        assert page.eval("(() => { const s = document.getElementById('question_15').style; return [s.outline, s.outlineOffset].join('|'); })()") == "2px solid red|5px"
+    finally:
+        page.close()
+
+
+def test_a_copy_of_a_menu_still_in_amber_shows_the_rules_green_after_the_step_that_offers_the_option(window_chrome, running, role):
+    """Intent (plan: the three visual states): the page rebuilds the amber menu, so the copy carries the amber attribute; when the
+    step offers the saved option the copy is filled and what the person sees around it is the rule's dashed green."""
+    page, context = run_bridge(window_chrome, running, role, before=f"{HIDE_OPTION}.hidden = true")
+    try:
+        page.eval("""(() => { const old = document.getElementById('question_15'); const fresh = old.cloneNode(true);
+          old.replaceWith(fresh); })()""")
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "ambar"
+        assert _second_step(page, context, running, role)["done"]
+        assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"
+        assert page.eval(SHOWN) == "dashed rgb(26, 127, 55) 3px"
+    finally:
+        page.close()

@@ -84,7 +84,9 @@ def test_a_consent_is_recognised_only_by_its_whole_statement_and_never_when_it_a
                   "Receive marketing emails: we may keep your data for other jobs",  # a colon starts a second statement
                   "Receive marketing emails - we may keep your data for other jobs",  # so does a dash
                   "Contact me about marketing roles",  # marketing names the job area, not the messages received
-                  "Contact me about roles in marketing"):
+                  "Contact me about roles in marketing",
+                  "Contact me about jobs in marketing communications",  # asking to be contacted is not subscribing, and the job area is not the object
+                  "Receive marketing emails and job offers"):  # a job offer is the talent-pool permission, saved apart
         assert one(label, standing={"consents": {"marketing": "yes"}})["action"] == "leave", label
     assert one("Receive marketing emails from Marketing Jobs", standing={"consents": {"marketing": "yes"}})["action"] == "tick"  # a sender's name is not the object
     assert one("I certify that the information in this application is true and complete.", standing=yes)["action"] == "tick"

@@ -432,6 +432,7 @@ def test_a_saved_eligibility_answer_is_chosen_and_marked_in_the_page_and_stops_a
     page, context = run_bridge(window_chrome, running, role, fixture="greenhouse", saved={"consent_marketing": "no"})
     try:
         assert page.eval("document.getElementById('question_3').selectedOptions[0].text") == "Yes"
+        assert page.eval("(() => { const s = getComputedStyle(document.getElementById('question_3')); return [s.outlineStyle, s.outlineColor].join(' '); })()") == "dashed rgb(26, 127, 55)"
     finally:
         page.close()
     action, fields = press_button(window_chrome, tmp_path, b.get("/prellenado")[2], "Borrar")

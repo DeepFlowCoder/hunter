@@ -264,8 +264,8 @@
           const key = readings.get(id).key;
           handled.add(key);
           byPerson[event.isTrusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
-          // Only a row that held a rule's answer is re-noted: an unanswered question or a refused proposal keeps its explanation.
-          if (applied.delete(key) || (ruled.has(key) && drawn?.left.some((item) => item.key === key))) correct(key, target);
+          // Rows that already say who changed the answer follow the latest change; any other pending row keeps its own reason.
+          if (applied.delete(key) || drawn?.left.some((item) => item.key === key && (ruled.has(key) || /^(?:Lo cambiaste tú|La página cambió)/.test(item.note || "")))) correct(key, target);
         }
       }
     }
