@@ -230,6 +230,24 @@ def test_the_mark_follows_the_answer_the_pair_shows_after_a_press_not_the_press(
             page.close()
 
 
+def test_a_pair_the_page_switches_to_the_no_after_the_pass_loses_the_rule_mark_and_row_and_hunter_answers_nothing_more(window_chrome, running, role):
+    """Intent (Unificar, the choice «Actualizar la marca sin volver a elegir»): the site changes a chosen Yes to the
+    No in a later timer, with no press of the person; the pair then shows the No, the rule's outline is off, the row is left
+    with the page's change as its note, and Hunter pressed no button of the pair."""
+    page, context = run_bridge(window_chrome, running, role, saved={**ALL, "demo_veteran": "text", "demo_veteran_text": "Yes"}, before=PAIR)
+    try:
+        assert _pair_view(page, context) == (["Yes"], "verde", True, False)
+        page.eval("window.clicks = 0; document.querySelectorAll('#ash button').forEach((b) => b.addEventListener('click', () => window.clicks += 1, true))")
+        page.eval("setTimeout(() => document.querySelectorAll('#ash button').forEach((o, i) => o.setAttribute('aria-pressed', String(i === 1))), 20)")
+        page.wait("!document.getElementById('ash').hasAttribute('data-mi-busqueda-regla')")
+        view = _pair_view(page, context)
+        assert view == (["No"], None, False, True)
+        assert page.eval("[...window.panels.at(-1).querySelectorAll('li')].some((li) => li.textContent.includes('veteran') && li.textContent.includes('La página cambió esta respuesta'))", context)
+        assert page.eval("window.clicks") == 0
+    finally:
+        page.close()
+
+
 STYLE_ONLY_STOPPING = STYLE_ONLY.replace("addEventListener('click', () => {", "addEventListener('click', (e) => { e.stopPropagation();")
 
 

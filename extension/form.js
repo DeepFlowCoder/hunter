@@ -282,8 +282,7 @@
   }
 
   function watchEdits() {
-    if (!watching) for (const type of ["input", "change"]) document.addEventListener(type, edited, true);
-    if (!watching) for (const capture of [true, false]) document.addEventListener("click", edited, capture);
+    if (!watching) for (const [type, capture] of [["input", true], ["change", true], ["click", true], ["click", false]]) document.addEventListener(type, edited, capture);
     watching = true;
   }
 
@@ -480,9 +479,7 @@
       return chooseMenu(target, value, label, stop, strict);
     }
     if (target instanceof HTMLElement && !(target instanceof HTMLInputElement) && !(target instanceof HTMLSelectElement)
-        && !(target instanceof HTMLTextAreaElement)) {
-      return chooseButton(target, value, label);
-    }
+        && !(target instanceof HTMLTextAreaElement)) return chooseButton(target, value, label);
     if (target instanceof HTMLSelectElement) {
       const option = [...target.options].find((o) => o.value !== "" && !(rule ? !offered(o, true) : o.disabled) && optionText(o) === value);
       if (!option) return false;
@@ -638,10 +635,20 @@
       if (!(windowOnly && r.origin === "regla" && r.done)) continue;
       const key = (readings.get(r.id) || {}).key;
       // A person's edit while Hunter waited on another field stays theirs even if they chose the saved value again.
-      if (!handled.has(key) && stillApplied(r, target, page, given)) { applied.set(key, `${r.action}\n${r.value}`); ruled.add(key); }
+      if (!handled.has(key) && stillApplied(r, target, page, given)) { applied.set(key, `${r.action}\n${r.value}`); ruled.add(key); if (stateful(target)) followPair(key, target, r.value); }
       else { r.done = false; unmark(target); }
     }
     return results;
+  }
+
+  // A button pair's selection changed by the page itself after Hunter's write (the person's own press reaches edited first) leaves the rule's mark and row; this only reads the selection and never answers again.
+  function followPair(key, target, value) {
+    const watcher = new MutationObserver(() => setTimeout(() => {
+      if (!applied.has(key)) return watcher.disconnect();
+      if (shownAnswer(target) === value) return;
+      watcher.disconnect(); handled.add(key); byPerson.delete(key); lastAnswer.set(key, stateOf(target)); correct(key, target, applied.delete(key));
+    }, 0));
+    for (const button of realControls(target)) watcher.observe(button, { attributes: true, attributeFilter: ["aria-pressed", "aria-checked", "class"] });
   }
 
   // Multi-step forms (Workday): when the page swaps in another step, call back
@@ -818,12 +825,13 @@
       box.append(chosenBox);
       fillChosen(summary);
       if (summary.noteUpload) box.append(el("p", `Nota subida como archivo: ${summary.noteUpload.name}`, "margin:4px 0"));
-      if (summary.working) box.append(el("p", summary.working, "color:#1f5f8b;margin:4px 0"));
-      if (summary.agent) {
-        box.append(el("p", `Agente: llenó ${summary.agent.filled.length} más (revísalo)`, "font-weight:600;margin:6px 0 2px"));
-        for (const item of summary.agent.filled) box.append(el("p", `✓ ${item.label} · ${item.note || ""}`, "margin:2px 0;color:#1a7f37"));
-        for (const text of summary.agent.helps) box.append(el("p", `⚠ ${text}`, "color:#a35f00;margin:4px 0"));
-        if (summary.agent.error) box.append(el("p", summary.agent.error, "color:#a33a2a;margin:4px 0"));
+      for (const warning of summary.warnings) box.append(el("p", `⚠ ${warning}`, "color:#a35f00;margin:4px 0"));
+      const list = el("ul", "", "padding-left:16px;margin:6px 0");
+      for (const item of summary.left) {
+        const li = el("li", "", "margin:4px 0;cursor:pointer");
+        li.append(el("b", item.label || "(sin etiqueta)"), el("span", ` · ${item.note || ""}`, "color:#6d6c66"));
+        li.addEventListener("click", () => shown(controls.get(item.id))?.scrollIntoView({ block: "center", behavior: "smooth" }));
+        list.append(li);
       }
       for (const warning of summary.warnings) box.append(el("p", `⚠ ${warning}`, "color:#a35f00;margin:4px 0"));
       leftList = el("ul", "", "padding-left:16px;margin:6px 0");
@@ -952,9 +960,7 @@
       || (file && file.form === form && (file.matches(":disabled") || !file.getAttribute("name"))))) return result("help", { reason: "upload" });
     if (!form || location.href !== applicationPage || !ofThisVacancy(form) || !file || !file.isConnected || file.form !== form || !visible(form)
       || [...document.querySelectorAll("input[type=file]")].some((f) => f !== file && f.form && f.form !== form && visible(f.form))
-      || file.files.length === 0) {
-      return result("help", { reason: "forms" });
-    }
+      || file.files.length === 0) return result("help", { reason: "forms" });
     const owned = [...ownerList.call(form)];
     if (owned.some((n) => n.type === "password")) return result("help", { reason: "password" });
     if ([...form.querySelectorAll(BLOCKERS)].some(visible)) return result("help", { reason: "captcha" });
@@ -1022,9 +1028,7 @@
     }
     // A custom menu (a button that opens a list) marked required cannot be read, and Hunter never opens it to find out.
     for (const menu of inForm("button[aria-haspopup], [role=combobox]:not(input):not(select)")) {
-      if (isRequired([menu], checkLabel([menu], menu.parentElement))) {
-        return result("help", { reason: "custom" });
-      }
+      if (isRequired([menu], checkLabel([menu], menu.parentElement))) return result("help", { reason: "custom" });
     }
     // A question the page marks invalid is flagged by its label even when it is optional or already answered.
     for (const node of inForm("[aria-invalid=true]")) {
@@ -1034,9 +1038,7 @@
     }
     // The page's own notices are never copied: their text can hold what the person typed. A shown notice of any kind
     // (alert, assertive live region, error box) means the page rejected something this reading cannot classify.
-    if (inForm(PAGE_ERRORS).some((n) => clean(n.textContent))) {
-      flagged.push("un aviso de la página");
-    }
+    if (inForm(PAGE_ERRORS).some((n) => clean(n.textContent))) flagged.push("un aviso de la página");
     const buttons = buttonsOf(form);
     // A dialog form only closes its dialog: whatever its button says, it sends nothing.
     if (buttons.some((b) => b.elsewhere) || (form.getAttribute("method") || "").toLowerCase() === "dialog") {
