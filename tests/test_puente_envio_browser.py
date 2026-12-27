@@ -27,6 +27,7 @@ globalThis.live = true;
 globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
   posted.push(m);
   if (m.type === 'fill') {
+    if (globalThis.fillFail) return {ok: false, error: 'Hunter no respondió.'};
     if (globalThis.fillQuiet) return {quiet: true};
     const id = (f) => m.fields.find(x => x.name === f || x.type === f).id;
     return {ok: true, company: 'SampleCorp', title: 'Synthetic', warnings: [], file: {name: 'CV.pdf', source: 'test', data: 'JVBERi0xLjQK'},
@@ -35,7 +36,7 @@ globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
                {id: id('email'), action: 'fill', value: 'ana@example.com'},
                ...(m.fields.some(x => x.name === 'langs') ? [{id: id('langs'), action: 'fill', value: 'x,y'}] : [])]};
   }
-  if (m.type === 'enviar' && !m.reading) return live === 'uncertain' ? {ok: false, uncertain: true, reason: 'Ya pulsaste Enviar y no sé si llegó. No lo repitas: revisa la página de la empresa.'} : live === 'lost' ? null : live === 'error' ? {ok: false, error: 'Hunter no respondió.'} : live ? {need: 'reading'} : {quiet: true};
+  if (m.type === 'enviar' && !m.reading) return live === 'uncertain' ? {ok: false, uncertain: true, reason: 'Ya pulsaste Enviar y no sé si llegó. No lo repitas: revisa la página de la empresa.'} : live === 'lost' ? null : live === 'refused' ? {ok: false, refused: true, reason: 'Sin permiso hoy.'} : live === 'error' ? {ok: false, error: 'Hunter no respondió.'} : live ? {need: 'reading'} : {quiet: true};
   return sendAnswer;
 }}}};""" % json.dumps(DESTINATIONS)
 
@@ -170,6 +171,31 @@ def test_a_click_already_on_record_keeps_saying_do_not_repeat_when_the_window_is
         page.eval("live = 'uncertain'; HunterPuente.resume()", context)
         assert panel_has(page, context, "No lo repitas: revisa la página de la empresa.")
         assert not any("para tu clic" in t for t in panel_texts(page)), panel_texts(page)
+    finally:
+        page.close()
+
+
+def test_a_failed_fill_on_a_new_load_still_hears_that_a_click_is_on_record(chrome):
+    """Intent: the state ask does not depend on the fill: a fill that fails must not hide a click already on record."""
+    page, context = window(chrome, inside="fillFail = true; live = 'uncertain'")
+    try:
+        assert panel_has(page, context, "No lo repitas: revisa la página de la empresa.")
+        assert not any("para tu clic" in t for t in panel_texts(page)), panel_texts(page)
+    finally:
+        page.close()
+
+
+def test_a_later_redraw_of_the_panel_never_turns_a_known_click_back_into_an_invitation(chrome):
+    """Intent: once the panel says a click is on record, no later notice replaces it with «Queda lista para tu clic»."""
+    page, context = window(chrome)
+    try:
+        page.wait("posted.some(m => m.type === 'enviar' && m.reading)", timeout=15, context=context)
+        page.eval("live = 'uncertain'; HunterPuente.resume()", context)
+        assert panel_has(page, context, "No lo repitas: revisa la página de la empresa.")
+        page.eval("live = 'refused'; HunterPuente.resume()", context)
+        page.eval("new Promise((done) => setTimeout(done, 800))", context, wait=True)
+        assert not any("para tu clic" in t for t in panel_texts(page)), panel_texts(page)
+        assert any("No lo repitas" in t for t in panel_texts(page)), panel_texts(page)
     finally:
         page.close()
 

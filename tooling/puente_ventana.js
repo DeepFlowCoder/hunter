@@ -21,7 +21,13 @@
     window.addEventListener(type, (event) => { if (event.isTrusted) touched = true; }, true);
   }
   let lastPanel = null;
-  const show = (summary) => { lastPanel = summary; form.panel(summary); };
+  // Once a click is on record the panel keeps saying so: a later redraw (another fill pass of a stepped form) never turns it back into an invitation.
+  let unknownText = null;
+  const show = (summary) => {
+    const kept = unknownText ? { ...summary, check: undefined, sending: false, notice: undefined, after: unknownText } : summary;
+    lastPanel = kept;
+    form.panel(kept);
+  };
   const wire = (list) => (list || []).map(({ label, name, type, value }) => ({ label, name, type, value }));
 
   // What Hunter wrote is kept by form.js control by control (`verify`): anything else in the application form, such as a
@@ -30,7 +36,10 @@
     touched: () => touched,
     snapshot: () => wire(form.snapshot()),
     resume: () => trySend().catch(() => null),
-    result: (text) => show({ ...(lastPanel || {}), check: undefined, sending: false, notice: undefined, after: text }),
+    result: (text) => {
+      if (/No lo repitas/.test(text)) unknownText = text;
+      show({ ...(lastPanel || {}), check: undefined, sending: false, notice: undefined, after: text });
+    },
   });
 
   // The person's own click on the page's one send button, read by form.js: a script's click is not a trusted one. The click is
@@ -175,11 +184,12 @@
   function start() {
     if (started || !ready()) return false;
     started = true;
+    // The state ask never depends on the fill: when the fill is quiet, refused or fails, a click already on record is still answered.
     fill().then((result) => {
-      if (result.quiet) trySend().catch(() => null); // no pass to fill: only a click already on record is answered
+      if (!result.ok) trySend().catch(() => null);
       if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) form.watchSteps(() => fill(true).catch(() => null));
       if (result.ok) { wasFilled = true; form.hashFiles().catch(() => null); trySend().catch(() => null); }
-    }, () => null);
+    }, () => { trySend().catch(() => null); });
     return true;
   }
   if (!start()) {
