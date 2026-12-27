@@ -78,7 +78,7 @@ SALARY_WORDS = _rx(r"what", r"is", r"are", r"your", r"you", r"the", r"a", r"an",
 # and the type's own terms is another question or another obligation, which the person decides.
 OPTIN_WORDS = _rx(r"would", r"will", r"you", r"your", r"keep", r"application", r"applications", r"like", r"me", r"us", r"from", r"about", r"by", r"via", r"on", r"in", r"for", r"with", r"be", r"keep",
                   r"may", r"can", r"also", r"yes", r"please", r"emails?", r"e mails?", r"mail", r"updates?", r"news", r"offers?",
-                  r"messages?", r"texts?", r"calls?", r"communications?", r"comunicaciones", r"our", r"company", r"new", r"other", r"related", r"stay", r"touch",
+                  r"messages?", r"communications?", r"comunicaciones", r"our", r"company", r"new", r"other", r"related", r"stay", r"touch",
                   r"informed", r"notified", r"opportunities", r"jobs?", r"roles?", r"openings?", r"positions?", r"future",
                   r"talent", r"community", r"pool", r"network", r"alerts?", r"promotions?", r"promotional", r"communications?",
                   r"correos?", r"novedades", r"ofertas", r"mensajes", r"quiero", r"me", r"gustaria", r"con", r"sobre", r"por",

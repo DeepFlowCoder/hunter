@@ -137,6 +137,7 @@ def test_a_consent_names_an_act_and_an_object_and_a_subcategory_is_not_the_saved
         assert one(label, standing={"consents": {"marketing": "no", "talent_pool": "no"}})["action"] == "leave", label
     assert one("Receive updates about my application from Example Marketing", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("I agree to receive marketing emails from Example Marketing", standing={"consents": {"marketing": "no"}})["action"] != "leave"
+    assert one("Receive marketing emails and calls", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("Receive marketing emails from us plus automated calls", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("Receive marketing emails from us and SMS alerts", standing={"consents": {"marketing": "no", "sms": "no"}})["action"] == "leave"
     assert one("I agree to receive marketing emails from Example Marketing or Example Sales", standing={"consents": {"marketing": "no"}})["action"] == "leave"
