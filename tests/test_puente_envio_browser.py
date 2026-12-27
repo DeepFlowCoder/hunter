@@ -27,6 +27,7 @@ globalThis.live = true;
 globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
   posted.push(m);
   if (m.type === 'fill') {
+    if (globalThis.fillQuiet) return {quiet: true};
     const id = (f) => m.fields.find(x => x.name === f || x.type === f).id;
     return {ok: true, company: 'SampleCorp', title: 'Synthetic', warnings: [], file: {name: 'CV.pdf', source: 'test', data: 'JVBERi0xLjQK'},
       vacancy: {destinations: %s},
@@ -34,7 +35,7 @@ globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
                {id: id('email'), action: 'fill', value: 'ana@example.com'},
                ...(m.fields.some(x => x.name === 'langs') ? [{id: id('langs'), action: 'fill', value: 'x,y'}] : [])]};
   }
-  if (m.type === 'enviar' && !m.reading) return live === 'lost' ? null : live ? {need: 'reading'} : {quiet: true};
+  if (m.type === 'enviar' && !m.reading) return live === 'uncertain' ? {ok: false, uncertain: true, reason: 'Ya pulsaste Enviar y no sé si llegó. No lo repitas: revisa la página de la empresa.'} : live === 'lost' ? null : live ? {need: 'reading'} : {quiet: true};
   return sendAnswer;
 }}}};""" % json.dumps(DESTINATIONS)
 
@@ -153,6 +154,36 @@ def test_a_lost_first_ask_is_not_an_attempt_and_says_so(chrome):
         page.close()
 
 
+def panel_has(page, context, text):
+    for _ in range(60):
+        if any(text in t for t in panel_texts(page)):
+            return True
+        page.eval("new Promise((done) => setTimeout(done, 100))", context, wait=True)
+    return False
+
+
+def test_a_click_already_on_record_keeps_saying_do_not_repeat_when_the_window_is_brought_forward_and_never_invites_a_click(chrome):
+    """Intent: after the person's own click the panel says «No lo repitas» at every resume, never «Queda lista para tu clic»."""
+    page, context = window(chrome)
+    try:
+        page.wait("posted.some(m => m.type === 'enviar' && m.reading)", timeout=15, context=context)
+        page.eval("live = 'uncertain'; HunterPuente.resume()", context)
+        assert panel_has(page, context, "No lo repitas: revisa la página de la empresa.")
+        assert not any("para tu clic" in t for t in panel_texts(page)), panel_texts(page)
+    finally:
+        page.close()
+
+
+def test_a_reload_with_no_pass_to_fill_still_hears_that_a_click_is_on_record(chrome):
+    """Intent: a new load with no pass (the fill answers quiet) must not meet silence about a click already on record."""
+    page, context = window(chrome, inside="fillQuiet = true; live = 'uncertain'")
+    try:
+        assert panel_has(page, context, "No lo repitas: revisa la página de la empresa.")
+        assert page.eval("posted.some(m => m.type === 'enviar')", context) and not any("para tu clic" in t for t in panel_texts(page))
+    finally:
+        page.close()
+
+
 def test_a_refusal_reaches_the_panel_as_one_line_and_the_page_stays_ready_for_the_person(chrome):
     page, context = window(chrome, "{ok: false, refused: true, reason: 'Ya llegaste al tope de 3 envíos de hoy.'}")
     try:
@@ -249,6 +280,7 @@ def ready(page, context):
     page.eval("live = false", context)
     page.wait(READY, context=context)
     page.wait("MiBusquedaForm.inspect().state === 'ready'", context=context)
+    page.wait("HunterPuente.snapshot().filter((e) => e.type === 'file').every((e) => !e.value.endsWith('|?'))", context=context)  # the attachment's bytes were read
 
 
 def quiet(page, context):
@@ -308,6 +340,56 @@ def test_the_cancelled_click_never_delivers_the_data_of_the_next_click(chrome):
         page.wait("posted.some(m => m.type === 'medida' && m.sent)", context=context)
         got = receipts(page, context)
         assert len(got) == 1 and got[0]["click"] != first
+    finally:
+        page.close()
+
+
+def test_a_page_that_adds_an_entry_or_swaps_the_attachment_while_composing_the_request_leaves_no_receipt(chrome):
+    """Intent: the receipt holds what travels: no extra named entry, and the attachment is the very file Hunter attached (not one of the same name and size)."""
+    extra = REAL_SUBMIT + "document.querySelector('form').addEventListener('formdata', (e) => e.formData.append('promo', 'x')); "
+    swap = REAL_SUBMIT + ("document.querySelector('form').addEventListener('formdata', (e) => { const n = document.querySelector('input[type=file]').name; "
+                          "e.formData.set(n, new File(['%PDF-1.5\\n'], 'CV.pdf')); }); ")
+    for before in (extra, swap):
+        page, context = window(chrome, before=before)
+        try:
+            ready(page, context)
+            send_by_hand(page)
+            wait_for(page, context, "medida")
+            quiet(page, context)
+            assert not receipts(page, context), before
+        finally:
+            page.close()
+
+
+def test_the_attachment_is_never_read_when_another_form_of_the_page_asks_for_a_file(chrome):
+    """Intent: «Comprobar» reads the CV only when the application form is the vacancy's alone: with a rival form that asks for a file nothing is hashed."""
+    rival = "<form action=/other method=post><input type=file name=other></form>"
+    page, context = window(chrome, before=f"document.body.insertAdjacentHTML('beforeend', '{rival}')")
+    try:
+        page.eval("live = false", context)
+        page.wait(READY, context=context)
+        page.wait("MiBusquedaForm.inspect().state !== 'filling'", context=context)  # the fill's hold is over: a read would have happened
+        quiet(page, context)
+        assert [e["value"] for e in page.eval("HunterPuente.snapshot()", context) if e["type"] == "file"][0].endswith("|?")
+    finally:
+        page.close()
+
+
+def test_a_menu_the_person_changed_keeps_their_choice_only_while_the_option_still_says_what_it_said(chrome):
+    """Intent: a visible correction is kept, but an option the page re-labelled after the fill is not vouched for."""
+    page, context = window(chrome, before="const s = document.createElement('select'); s.name = 'langs'; "
+                           "s.innerHTML = '<option value=a>x</option><option value=\"a,b\">x,y</option><option value=b>y</option>'; "
+                           "document.querySelector('input[name=email]').form.append(s)")
+    try:
+        page.eval("live = false", context)
+        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('select[name=langs]').value === 'a,b'", context=context)
+        page.eval("document.querySelector('select[name=langs]').focus()")
+        page.chrome.send("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": "ArrowDown", "code": "ArrowDown", "windowsVirtualKeyCode": 40}, page.session)
+        page.chrome.send("Input.dispatchKeyEvent", {"type": "keyUp", "key": "ArrowDown", "code": "ArrowDown", "windowsVirtualKeyCode": 40}, page.session)
+        assert page.eval("document.querySelector('select[name=langs]').value") == "b"
+        assert page.eval("(({changed, moved}) => [changed, moved])(MiBusquedaForm.verify())", context) == [1, 0]
+        page.eval("document.querySelector('select[name=langs]').options[2].text = 'otra cosa'")
+        assert page.eval("(({changed, moved}) => [changed, moved])(MiBusquedaForm.verify())", context) == [1, 1]
     finally:
         page.close()
 

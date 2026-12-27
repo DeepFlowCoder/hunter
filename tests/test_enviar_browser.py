@@ -252,7 +252,7 @@ def test_one_press_sends_exactly_one_post_with_the_form_that_was_written_down_to
         server.shutdown()
 
 
-def test_the_persons_own_click_keeps_a_receipt_equal_to_what_the_local_receiver_got_and_a_cancelled_submit_keeps_none(chrome):
+def test_the_persons_own_click_keeps_a_receipt_equal_to_what_the_local_receiver_got_and_a_cancelled_submit_keeps_none(chrome, running, role, monkeypatch, tmp_path):
     """Intent: «After every send, by the person or by Hunter, the tool keeps the exact receipt»: every field and the CV bytes, compared with the POST."""
     import base64
     import email
@@ -260,7 +260,11 @@ def test_the_persons_own_click_keeps_a_receipt_equal_to_what_the_local_receiver_
     import hashlib
 
     from tests.support_comprobar import send_by_hand
+    from tests.support_formulario_ui import credential, win
+    from tests.support_prefill import FORM_URL
+    from tooling import envio_auto
 
+    monkeypatch.setattr(envio_auto, "DIR", tmp_path / "envio")
     bridge = (EXTENSION.parent / "tooling" / "puente_ventana.js").read_text(encoding="utf-8")
     native = ("globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {"
               " navigator.sendBeacon('/log', JSON.stringify(m)); }}}};")
@@ -271,6 +275,10 @@ def test_the_persons_own_click_keeps_a_receipt_equal_to_what_the_local_receiver_
         "built": "document.querySelector('form').addEventListener('click', () => new FormData(document.querySelector('form'))); document.querySelector('form').addEventListener('submit', (e) => e.preventDefault())",
         # the page rewrites an answer while the request is composed: what travels is not what Hunter checked
         "rewritten": "document.querySelector('form').addEventListener('formdata', (e) => e.formData.set('name', 'Beto'))",
+        # a file of the same name and size but other bytes travels instead of the one Hunter attached
+        "swapped": "document.querySelector('form').addEventListener('formdata', (e) => { const n = 'candidate[resume]'; const old = e.formData.get(n); e.formData.set(n, new File(['x'.repeat(old.size)], old.name)); })",
+        # the first click is cancelled by the page, the second one goes through: the receipt is the second click's
+        "twice": "window.cancelNext = true; document.querySelector('form').addEventListener('submit', (e) => { if (window.cancelNext) { window.cancelNext = false; e.preventDefault(); } })",
     }
     for mode, script in page_scripts.items():
         cancelled = mode in ("cancelled", "built")
@@ -296,8 +304,12 @@ def test_the_persons_own_click_keeps_a_receipt_equal_to_what_the_local_receiver_
                 page.eval(bridge, context)
                 page.eval("MiBusquedaForm.hashFiles()", context, wait=True)  # what the bridge does once its own fill succeeds
                 send_by_hand(page)
+                if mode == "twice":
+                    while not Company.logs:
+                        time.sleep(0.1)
+                    send_by_hand(page)
                 deadline = time.monotonic() + (2 if cancelled else 15)  # a submit that is cancelled has nothing to wait for
-                while time.monotonic() < deadline and not (Company.posts and (mode == "rewritten" or any(m.get("sent") for m in Company.logs))):
+                while time.monotonic() < deadline and not (Company.posts and (mode in ("rewritten", "swapped") or any(m.get("sent") for m in Company.logs))):
                     time.sleep(0.1)
                 time.sleep(0.5)  # a receipt that must not exist has nothing to wait for but a late message
             finally:
@@ -309,6 +321,9 @@ def test_the_persons_own_click_keeps_a_receipt_equal_to_what_the_local_receiver_
                 continue
             if mode == "rewritten":
                 assert len(Company.posts) == 1 and not receipts and b"Beto" in Company.posts[0]
+                continue
+            if mode == "swapped":
+                assert len(Company.posts) == 1 and not receipts and b"xxxx" in Company.posts[0]
                 continue
             assert len(Company.posts) == 1 and len(receipts) == 1
             message = email.message_from_bytes(b"Content-Type: " + Company.types[0].encode() + b"\r\n\r\n" + Company.posts[0], policy=email.policy.default)
@@ -323,5 +338,15 @@ def test_the_persons_own_click_keeps_a_receipt_equal_to_what_the_local_receiver_
             # The same entries in the same order the browser sent them, and no extra one: this form has no technical field.
             travelled = [(n, f"{f}|{len(p)}|{hashlib.sha256(p).hexdigest()}" if f is not None else p.decode()) for n, f, p in received]
             assert [(e["name"], e["value"]) for e in receipts[0]["sent"]] == travelled
+            if mode == "twice":
+                clicks = [m["click"] for m in Company.logs if m.get("type") == "medida" and "sent" not in m]
+                assert len(clicks) == 2 and receipts[0]["click"] == clicks[1]
+            # What Hunter keeps after the window reports it, read back from its own record, equals what was received.
+            win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))
+            for m in Company.logs:
+                if m.get("type") == "medida":
+                    win(running.app, "/llenar/ventana/medida", {"key": role, "load": "load-1", "url": FORM_URL, **{k: v for k, v in m.items() if k != "type"}}, cred=credential(running))
+            assert [(e["name"], e["value"]) for e in envio_auto.receipt_of(role)] == travelled
+            monkeypatch.setattr(envio_auto, "DIR", tmp_path / f"envio-{mode}")
         finally:
             server.shutdown()

@@ -197,7 +197,15 @@ def record_application(key, system, by, changed, now, load="", unsure=False, cli
         raise ValueError("Quién envió: persona u hunter.")
     with LOCK:
         if applied(key):
-            return  # the first confirmed send of a role is the fact: a later measurement never replaces it
+            # The first send of a role is the fact: a later measurement never replaces it. Another click of the same
+            # uncertain record is only noted, so its own receipt can still be kept with the click that produced it.
+            items = registro()
+            entry = next((x for x in items if x["key"] == key), None)
+            if entry and entry.get("unknown") and not entry["confirmed"] and click and click != entry.get("click") \
+                    and all(c["click"] != str(click) for c in entry.get("clicks", [])):
+                entry["clicks"] = [*entry.get("clicks", []), {"click": str(click), "load": str(load)}]
+                _write("registro.json", items)
+            return
         items = [x for x in registro() if x["key"] != key]
         items.append({"key": key, "system": system, "by": by, "changed": changed, "at": now, "load": str(load),
                       "confirmed": False, **({"unknown": True} if unsure else {}), **({"click": str(click)} if click else {})})
@@ -211,9 +219,14 @@ def attach_receipt(key, load, click, sent):
     with LOCK:
         items = registro()
         entry = next((x for x in items if x["key"] == key), None)
-        if not entry or entry["by"] != "persona" or entry["load"] != str(load) or not click or entry.get("click") != str(click) or entry.get("sent"):
+        if not entry or entry["by"] != "persona" or not click or entry.get("sent"):
+            return False
+        # The click that made the record, or a later click noted on it, each on its own load: never another click's data.
+        own = [{"click": entry.get("click"), "load": entry["load"]}, *entry.get("clicks", [])]
+        if not any(c["click"] == str(click) and c["load"] == str(load) for c in own):
             return False
         entry["sent"] = sent
+        entry["sent_click"] = str(click)
         _write("registro.json", items)
         return True
 
@@ -243,25 +256,11 @@ def mark_unknown(key, load, now):
         return True
 
 
-def receipt_of(key, root=None):
-    """What the role's send left on record, only from the operation that happened: the person's own transmission, else an
-    attempt of Hunter's that reached its press (one cancelled before it, or never armed, left nothing). With the role's
-    folder, a receipt restored from another Mac counts too."""
-    kept = next((x["sent"] for x in registro() if x["key"] == key and x.get("sent")), None)
-    if kept:
-        return kept
-    pressed = next((a["sent"] for a in reversed(attempts()) if a["key"] == key and a.get("sent") and a.get("armed") and a["outcome"] != "cancelada"), None)
-    if pressed or root is None:
-        return pressed
-    target = Path(root) / ".envio.json"
-    if target.is_symlink():
-        return None
-    mine = {a["id"]: a for a in attempts() if a["key"] == key}
-    for x in reversed(state_file.read(target, [])):
-        local = mine.get(x.get("id"))  # this Mac knows whether its own attempt reached the press; another Mac's receipt is taken as written
-        if x.get("by") == "hunter" and x.get("sent") and x.get("outcome") != "cancelada" and (local is None or (local.get("armed") and local["outcome"] != "cancelada")):
-            return x["sent"]
-    return None
+def receipt_of(key):
+    """What the form held when the browser built the submission of the person's own click: the only receipt there is. What
+    Hunter wrote down before its own press (an attempt, `.envio.json`) is what was authorized, never a transmission: it keeps
+    the role from being sent twice and is not offered here."""
+    return next((x["sent"] for x in registro() if x["key"] == key and x.get("sent")), None)
 
 
 def uncertain(key):

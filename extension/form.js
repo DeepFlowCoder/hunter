@@ -40,6 +40,7 @@
     wrote: d.action === "file" ? null : String(d.value ?? ""), name: nameBefore ?? (el.name || ""),
     option: el instanceof HTMLSelectElement ? (was && was.option !== undefined ? [was.option] : [...el.selectedOptions].map((o) => o.value)) : null,
     text: el instanceof HTMLSelectElement ? (was && was.text !== undefined ? [was.text] : [...el.selectedOptions].map((o) => clean(o.text))) : null,
+    menu: el instanceof HTMLSelectElement ? [...el.options].map((o) => `${o.value}\u0000${clean(o.text)}`) : null, // value and meaning of every option when it was filled
     file: d.action === "file" ? (was && was.file) || null : null });
   const edited = new Set();  // decided controls the person typed in afterwards, even if they put the old value back
   const digests = new WeakMap(); // File -> SHA-256 of its bytes, read by `hashFiles`
@@ -736,6 +737,10 @@
   async function hashFiles() {
     const owner = applicationForm && applicationForm.deref();
     if (!owner || !owner.isConnected || !vacancy || applicationPage !== location.href) return; // the vacancy was identified and the page is still the one filled
+    // The same ownership and destination check as the reading: a contact form, another action or a rival file form is never read.
+    // The fill holds the page for a moment (`guards`): the reading is only valid once it is over.
+    for (let i = 0; i < 100 && inspect().state === "filling"; i++) await new Promise((done) => setTimeout(done, 50));
+    if (inspect().state === "help" || inspect().state === "filling") return;
     // Only the one enabled attachment of a form that holds exactly one file, and a CV-sized one: any other document is never read.
     const held = [...ownerList.call(owner)].filter((el) => el instanceof HTMLInputElement && el.type === "file" && (el.files || []).length);
     if (held.length !== 1 || held[0].matches(":disabled") || held[0].files.length !== 1 || held[0].files[0].size > MAX_CV_BYTES) return;
@@ -810,7 +815,8 @@
       if (type === "hidden" || type === "password") return structural(); // a control turned secret since the fill: its value is never read
       if (d.kind && type !== d.kind) return structural(); // a text answer that became a checked box (or any other kind) sends another answer
       if (type === "file") return !d.file || (el.files || [])[0] !== d.file || el.files.length !== 1 ? structural() : false; // still the file Hunter attached
-      if (edited.has(el)) return true;
+      // A menu the person changed keeps their choice only while that option still says what it said at the fill.
+      if (edited.has(el)) return el instanceof HTMLSelectElement && d.menu && ![...el.selectedOptions].filter(sendable).every((o) => d.menu.includes(`${o.value}\u0000${clean(o.text)}`)) ? structural() : true;
       const value = valueOf(el, type);
       if (d.wrote === null || type === "checkbox" || type === "radio") return value === ""; // a choice: still there
       // The option value chosen then and what it said: a page that keeps the value and rewrites the text changed the answer.
@@ -854,5 +860,5 @@
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
   }
 
-  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect: () => inspect(), finalButton, snapshot, hashFiles, verify, decidedCount: () => decided.size, technical: (name) => TECHNICAL.test(name), forbids, received });
+  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, hasForm, press, watchSteps, inspect: () => inspect(), finalButton, snapshot, hashFiles, verify, decidedCount: () => decided.size, technical: (name) => TECHNICAL.test(name), digestOf: (file) => digests.get(file) || null, forbids, received });
 })();

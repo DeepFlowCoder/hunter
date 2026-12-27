@@ -43,9 +43,9 @@ def _vacante(key):
 
 
 def receipt_link_html(row):
-    """After «Sí, hoy»: the way back to what Hunter saw leave, whether or not a sent copy is still on offer."""
+    """After «Sí, hoy»: the way back to what the form held when the browser prepared the send, whether or not a sent copy is still on offer."""
     try:
-        kept = envio_auto.receipt_of(row["key"], documents.role_root(row))
+        kept = envio_auto.receipt_of(row["key"])
     except (OSError, ValueError, KeyError):
         return ""
     return f'<p><a href="/envio?k={urllib.parse.quote(row["key"], safe="")}">Ver lo que quedó guardado de ese envío</a></p>' if kept else ""

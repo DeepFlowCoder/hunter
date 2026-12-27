@@ -306,8 +306,6 @@ def test_the_receipt_of_the_persons_own_click_is_kept_apart_from_how_it_ended_an
     door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=unproven)
     assert "sent" not in ea.registro()[0]  # an attachment whose identity was never proven is not a verified one
     first = reading()["sent"] + [{"label": "Teléfono", "name": "phone", "type": "tel", "value": "+52 555 0100 77"}]
-    door(running, "medida", key=role, changed=1, load="load-1", click="c2", sent=first)
-    assert "sent" not in ea.registro()[0]  # another click's data never lands on this one
     door(running, "medida", key=role, changed=1, load="load-1", click="c1", sent=first)
     door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=[{"label": "X", "name": "x", "type": "text", "value": "other"}])
     entry = ea.registro()[0]
@@ -315,7 +313,7 @@ def test_the_receipt_of_the_persons_own_click_is_kept_apart_from_how_it_ended_an
     assert ea.unlock_progress("greenhouse") == (0, 0)
     assert ea.receipt_of(role) == first
     page = running.browser.get(f"/envio?k={role}")[2]
-    assert "Lo que quedó guardado de ese envío" in page and "+52 555 0100 77" in page  # a value only the receipt holds
+    assert "Lo que el formulario tenía al preparar tu envío" in page and "+52 555 0100 77" in page  # a value only the receipt holds
     assert f"{UPLOAD_NAME} · {len(PDF)} bytes · {DIGEST[:12]}" in page  # the attachment's identity: name, size and a short digest
 
 
@@ -336,19 +334,40 @@ def test_a_click_already_on_record_is_answered_as_uncertain_even_when_no_permit_
     assert answer["ok"] is False and answer["uncertain"] is True and "No lo repitas" in answer["reason"]
 
 
-def test_only_the_evidence_of_the_operation_that_happened_is_shown_as_its_receipt(running, role):
-    """Intent: the receipt is of the send that happened: an attempt cancelled before its press leaves none; a restored folder copy counts."""
+def test_what_hunter_wrote_down_before_its_own_press_is_never_offered_as_a_receipt(running, role):
+    """Intent: the receipt is of a transmission the browser built; an attempt's or a restored folder's record only blocks a second send."""
     earn()
     opened(running, role)
     permit(running, role)
     door(running, "enviar", key=role, reading=reading())
     folder = documents.role_root(app_core.find_row(role, running.targets))
-    assert ea.attempt_of(role)["sent"] and ea.receipt_of(role, folder) is None  # written down for the press, which never happened
+    assert ea.attempt_of(role)["sent"] and json.loads((folder / ".envio.json").read_text())[0]["sent"]  # written down for the press
+    assert ea.receipt_of(role) is None
     ea.revoke(role)
-    assert ea.receipt_of(role, folder) is None  # cancelled before the click: its receipt is not a send
     (folder / ".envio.json").write_text(json.dumps([{"id": "other-mac", "by": "hunter", "outcome": "desconocida", "sent": reading()["sent"]}]))
-    ea.finish(ea.attempts()[0]["id"], "cancelada")
-    assert ea.receipt_of(role, folder) == reading()["sent"]  # a send restored with the role's folder is shown
+    assert ea.receipt_of(role) is None and ea.has_receipt(folder)  # restored: still stops a second send, shows no content
+    page = running.browser.get(f"/envio?k={role}")[2]
+    assert "Lo que el formulario tenía al preparar tu envío" not in page
+
+
+def test_a_second_manual_click_keeps_its_own_receipt_and_never_the_first_ones_or_a_count_of_corrections(running, role):
+    """Intent: each receipt belongs to the click that produced it: the first click without one stays uncertain and unchanged."""
+    opened(running, role)
+    door(running, "medida", key=role, changed=2, load="load-1", click="c1")  # cancelled by the page: no receipt
+    door(running, "medida", key=role, changed=0, load="load-1", click="c2", sent=reading()["sent"])
+    entry, = ea.registro()
+    assert entry["click"] == "c1" and entry["changed"] == 2 and entry["unknown"] and entry["sent"] == reading()["sent"] and entry["sent_click"] == "c2"
+    door(running, "medida", key=role, changed=0, load="load-1", click="c3", sent=[{"label": "X", "name": "x", "type": "text", "value": "other"}])
+    assert ea.registro()[0]["sent"] == reading()["sent"]  # a receipt is never replaced; the uncertain state and permit rules stay
+    with pytest.raises(ValueError, match="intento"):
+        ea.grant(role, ea.case_hashes(PDF, "", {}), time.time())
+
+
+def test_a_measure_with_an_answer_nobody_wrote_is_stored_as_unmeasured_not_as_corrections(running, role):
+    """Intent: the unlock rule counts only fully measured manual sends; an unexplained answer is no correction and no clean sample."""
+    opened(running, role)
+    door(running, "medida", key=role, changed=1, complete=False, load="load-1", click="c1")
+    assert ea.registro()[0]["changed"] is None
 
 
 def test_after_yes_today_the_vacancy_links_the_saved_receipt_only_when_there_is_one(running, role):
@@ -358,8 +377,10 @@ def test_after_yes_today_the_vacancy_links_the_saved_receipt_only_when_there_is_
     opened(running, role)
     row = {**app_core.find_row(role, running.targets), "status": "Applied"}
     assert "/envio?k=" not in prefill_ui.freeze_html(row, "t")
-    door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=reading()["sent"])
-    assert f'href="/envio?k={role.replace(":", "%3A").replace("/", "%2F")}"' in prefill_ui.freeze_html(row, "t")
+    sent = reading()["sent"] + [{"label": "Teléfono", "name": "phone", "type": "tel", "value": "+52 555 0100 77"}]
+    door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=sent)
+    href = re.search(r'href="(/envio\?k=[^"]+)"', prefill_ui.freeze_html(row, "t")).group(1)
+    assert "+52 555 0100 77" in running.browser.get(href)[2]  # followed from the sheet, the receipt itself
 
 
 def test_the_persons_own_click_is_never_credited_by_a_later_page_that_may_be_an_old_thank_you(running, role):

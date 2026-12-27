@@ -139,8 +139,8 @@ class Views:
     @staticmethod
     def _kept(row):
         try:
-            return envio_auto.receipt_of(row["key"], documents.role_root(row))
-        except (state_file.Unreadable, OSError):
+            return envio_auto.receipt_of(row["key"])
+        except state_file.Unreadable:
             return None
 
     def _kept_html(self, row):
@@ -156,8 +156,8 @@ class Views:
                 size, _, digest = rest.partition("|")
                 value = f"{name} · {size} bytes · {digest[:12]}" if digest and digest != "?" else name
             lines.append(f"<li>{_e(e['label'])}: {_e(value)}</li>")
-        return ("<div class=box><h3>Lo que quedó guardado de ese envío</h3><ul>" + "".join(lines)
-                + "</ul><p class=hint>Es lo que el formulario tenía cuando Hunter vio salir el envío, no lo que hoy dice tu caso; no dice qué recibió la empresa ni si lo recibió.</p></div>")
+        return ("<div class=box><h3>Lo que el formulario tenía al preparar tu envío</h3><ul>" + "".join(lines)
+                + "</ul><p class=hint>Es lo que el formulario tenía cuando el navegador preparaba tu envío, no lo que hoy dice tu caso; no demuestra que saliera, qué recibió la empresa ni si lo recibió.</p></div>")
 
     def _show(self, h, row):
         now = self.clock()
@@ -420,6 +420,8 @@ class Views:
         changed = body.get("changed")
         if not isinstance(changed, int) or isinstance(changed, bool) or not 0 <= changed <= 500:
             raise ValueError("Medida no válida.")
+        if body.get("complete") is False:
+            changed = None  # an answer nobody here wrote: not a count of corrections, and never a clean sample
         url = str(body.get("url") or "")
         try:
             system = prefill.route(url)[0]

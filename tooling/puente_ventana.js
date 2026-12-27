@@ -48,7 +48,7 @@
     if (endWatch) endWatch(); // an earlier click's observers never deliver this click's submission
     const click = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     const reading = form.verify();
-    native.postMessage({ type: "medida", changed: reading.changed + reading.unexplained + reading.moved, click }).catch(() => null);
+    native.postMessage({ type: "medida", changed: reading.changed, complete: reading.unexplained === 0, click }).catch(() => null); // `changed` already counts moved answers; an unexplained answer makes the measure incomplete, never a correction
     globalThis.HunterPuente.result("Resultado desconocido: pulsaste Enviar y no puedo asegurar que llegara. No lo repitas: revisa la página de la empresa.");
     const owner = button.form;
     let submitted = null;
@@ -75,14 +75,13 @@
   // What the browser holds to send equals the receipt: per name the same values in order (a file by name and size), and
   // no other name unless it is a technical field. Only the receipt's names are read, so no hidden value is.
   function travels(data, sent) {
-    const text = (v) => (v instanceof File ? (v.name === "" && v.size === 0 ? "" : `${v.name}|${v.size}`) : String(v).replace(/\r\n/g, "\n"));
+    const text = (v) => (v instanceof File ? (v.name === "" && v.size === 0 ? "" : `${v.name}|${v.size}|${form.digestOf(v) || "?"}`) : String(v).replace(/\r\n/g, "\n"));
     const names = new Set(sent.map((e) => e.name));
     for (const name of new Set(data.keys())) if (!names.has(name) && !form.technical(name)) return false;
-    return [...names].every((name) => {
-      const mine = sent.filter((e) => e.name === name).map((e) => (e.type === "file" ? e.value.split("|").slice(0, 2).join("|") : e.value.replace(/\r\n/g, "\n")));
-      const theirs = data.getAll(name).map(text);
-      return mine.length === theirs.length && mine.every((v, i) => v === theirs[i] || (v === "|0" && theirs[i] === ""));
-    });
+    // One ordered list against the other, files by name, size and the digest of the very File Hunter attached.
+    const mine = sent.map((e) => [e.name, e.type === "file" ? e.value : e.value.replace(/\r\n/g, "\n")]);
+    const theirs = [...data.entries()].filter(([name]) => names.has(name)).map(([name, v]) => [name, text(v)]);
+    return mine.length === theirs.length && mine.every(([n, v], i) => n === theirs[i][0] && v === theirs[i][1]);
   }
 
   // Ask whether this role's permission lets Hunter send. No permission is silence, and then the page is not read at all.
@@ -101,11 +100,12 @@
     }
   }
   async function trySend() {
-    if (window !== window.top || !wasFilled || asking) return;
+    if (window !== window.top || asking) return;
     asking = true;
     try {
       const first = await native.postMessage({ type: "enviar" }).catch(() => null);
-      if (first?.quiet) return;
+      if (first?.uncertain === true && first.reason) { stopped(first); return; } // a click already on record: «No lo repitas», on any load
+      if (first?.quiet || !wasFilled) return;
       if (first?.need !== "reading") {
         // This first ask carries no reading and can never hand out the press: when it fails, nothing was sent and the click is the person's.
         if (first?.refused === true && first.reason) stopped(first);
@@ -166,6 +166,7 @@
     if (started || !ready()) return false;
     started = true;
     fill().then((result) => {
+      if (result.quiet) trySend().catch(() => null); // no pass to fill: only a click already on record is answered
       if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) form.watchSteps(() => fill(true).catch(() => null));
       if (result.ok) { wasFilled = true; form.hashFiles().catch(() => null); trySend().catch(() => null); }
     }, () => null);
