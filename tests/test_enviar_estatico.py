@@ -54,10 +54,31 @@ def test_every_script_that_reaches_a_companys_page_clicks_only_where_expected_an
     assert [name for name in scanned if not (ROOT / name).is_file()] == []
     found = {name: clicks_in((ROOT / name).read_text(encoding="utf-8")) for name in scanned}
     assert {name: n for name, n in found.items() if n} == {
-        "extension/form.js": 2,           # press(): a labelled question's own control; tick(): an unticked consent box of a labelled question. Never a final button
+        "extension/form.js": 2,           # the two functions named in the next test
         "tooling/enviar_ventana.js": 1,   # the one press of a final button
         "tooling/envio_ui.py": 1,         # Hunter's own «Llenar en Hunter» button on the permit screen, never a control of an employer's page
     }
+
+
+def function_of(text, hit):
+    """The name of the function declared last before `hit` in the form script (its functions open at two spaces)."""
+    return re.findall(r"^  (?:async )?function (\w+)\(", text[:hit], flags=re.M)[-1]
+
+
+def test_form_js_clicks_in_exactly_two_named_functions_and_the_second_only_ever_presses_a_checkbox():
+    """Intent: a click site added to form.js later, a send button's included, fails here by name instead of passing a bare count."""
+    text = code((ROOT / "extension" / "form.js").read_text(encoding="utf-8"))
+    assert [function_of(text, m.start()) for m in CLICKS.finditer(text)] == ["press", "tick"]
+    # press(): a labelled question's own control; it refuses submit, reset and image buttons before it clicks.
+    press = text[text.index("  function press("):text.index("  function press(") + 1800]
+    assert 'control && ["submit", "reset", "image"].includes(control.type)' in press
+    # tick(): an unticked consent box of a labelled question, reached only through boxIsUsable, which accepts nothing but a checkbox input.
+    usable = text[text.index("  function boxIsUsable("):text.index("  function tick(")]
+    assert 'box instanceof HTMLInputElement' in usable and 'box.type !== "checkbox"' in usable and "return false" in usable
+    tick = text[text.index("  function tick("):]
+    tick = tick[:tick.index("\n  }\n") + 5]
+    assert tick.index("if (!boxIsUsable(id, box)) return false;") < tick.index("new MouseEvent(")
+    assert tick.count("dispatchEvent(") == 1 and "box.dispatchEvent(new MouseEvent(" in tick  # the event goes to the checkbox itself, never to another element
 
 
 def test_the_press_script_is_read_only_by_the_door_that_checked_every_condition_first():
