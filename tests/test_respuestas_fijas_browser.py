@@ -33,7 +33,10 @@ OPEN_PANEL = """(() => { const real = Element.prototype.attachShadow; window.pan
 })()"""
 LOADS = iter(range(1000))
 VACANCY = json.dumps({"destinations": [FORM_URL]})  # what the door sends with its answer for this vacancy
-# The vacancy's application form posts to the application address the app builds for it: the one positive sign of which form it is.
+ORIGINAL = "original"  # run_bridge's `action`: leave the recorded sample's form exactly as the vendor's markup has it
+# The recorded samples carry no method or action of their own. The positive cases below configure the form to post to the
+# application address the app builds for the vacancy, the one sign of which form it is: that shows the rule's behaviour with
+# such a form, not that a vendor's real forms expose that method and address.
 APPLICATION_FORM = "document.querySelectorAll('form').forEach((f) => {{ f.setAttribute('method', 'post'); f.setAttribute('action', {url}); }})"
 
 
@@ -51,7 +54,8 @@ def run_bridge(chrome, running, role, fixture="greenhouse-reglas", saved=None, b
     scope = {"salary_scope": role} if (saved or ALL).get("salary") else {}
     assert b.post(BASE, {"csrf": b.csrf(), **(saved or ALL), **scope})[0] == 303
     page = chrome.open((FIXTURES / f"{fixture}.html").as_uri())
-    page.eval(APPLICATION_FORM.format(url=json.dumps(action or url)))
+    if action != ORIGINAL:
+        page.eval(APPLICATION_FORM.format(url=json.dumps(action or url)))
     context = page.isolated()
     page.eval(OPEN_PANEL, context)
     page.eval(FORM_JS, context)
@@ -597,5 +601,18 @@ def test_the_extensions_reading_keeps_a_legend_over_a_field_that_is_not_a_choice
         assert ordinary["label"] == "Work authorization" and "required" not in ordinary
         strict = next(f for f in page.eval("MiBusquedaForm.describe({windowOnly: true})", context) if f["name"] == "wa")
         assert strict["label"] != "Work authorization" and strict["required"] is True
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("fixture, url", [("greenhouse-reglas", FORM_URL), ("workday-reglas", FORM_URL)])
+def test_a_recorded_sample_as_the_vendor_wrote_it_gets_no_rule(chrome, running, role, fixture, url):
+    """Intent (plan: rules need a positive sign of the vacancy's form): the samples without the configured method and address
+    are left to the person, so the abstention does not depend on the test's own rewriting."""
+    page, context = run_bridge(chrome, running, role, fixture=fixture, action=ORIGINAL)
+    try:
+        assert page.eval("document.querySelector('form').getAttribute('action')") is None
+        assert checked(page, "terms") is False and checked(page, "newsletter") is False
+        assert rows(page, context) == []
     finally:
         page.close()
