@@ -209,6 +209,25 @@ def test_pressing_the_yes_a_button_pair_already_shows_keeps_the_rule_and_pressin
         page.close()
 
 
+HANDLER = "for (const o of document.querySelectorAll('#ash button')) o.setAttribute('aria-pressed', String(o === b));"
+TOGGLING = PAIR.replace(HANDLER, "for (const o of document.querySelectorAll('#ash button')) o.setAttribute('aria-pressed', String(o === b && o.getAttribute('aria-pressed') !== 'true'));")
+IGNORING_NO = PAIR.replace(HANDLER, "if (b.textContent === 'No') return; " + HANDLER)
+
+
+def test_the_mark_follows_the_answer_the_pair_shows_after_a_press_not_the_press(window_chrome, running, role):
+    """Intent (Unificar: keep the rule while the Yes is really chosen, take its attribution off when it goes): a pair that
+    turns its chosen Yes off when pressed again loses the rule's mark and row; a pair that ignores a press of the No keeps both."""
+    saved = {**ALL, "demo_veteran": "text", "demo_veteran_text": "Yes"}
+    for before, press, shown in ((TOGGLING, 0, ([], None, False, True)), (IGNORING_NO, 1, (["Yes"], "verde", True, False))):
+        page, context = run_bridge(window_chrome, running, role, saved=saved, before=before)
+        try:
+            assert _pair_view(page, context) == (["Yes"], "verde", True, False)
+            page.eval(f"document.querySelectorAll('#ash button')[{press}].click()")
+            assert _pair_view(page, context) == shown
+        finally:
+            page.close()
+
+
 def test_a_press_on_a_pair_that_shows_its_choice_only_by_a_class_is_kept_when_the_next_step_recreates_the_pair(window_chrome, running, role):
     """Intent (plan: «resaltado para revisar»; a correction is kept): the person presses the No of a pair that shows its choice
     only by a class, so the press cannot be told from a repeated one by what is shown; the next step recreates the pair with a
@@ -217,11 +236,13 @@ def test_a_press_on_a_pair_that_shows_its_choice_only_by_a_class_is_kept_when_th
     try:
         page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
         page.eval("document.querySelectorAll('#ash button')[1].click()")
+        assert page.eval("[...document.querySelectorAll('#ash button.on')].map((b) => b.textContent)") == ["No"]  # the person's press, shown only by the class
         page.eval("document.getElementById('ash').remove()")
         page.eval(PAIR)
         page.eval("window.clicks = 0; document.querySelectorAll('#ash button').forEach((b) => b.addEventListener('click', () => window.clicks += 1, true))")
         fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "next-step")
-        assert any(d["action"] == "fill" and d.get("value") == "Yes" for d in fields.values())  # the door does propose the Yes
+        proposal = fields["Are you a veteran?"]
+        assert (proposal["action"], proposal.get("value"), proposal.get("origin")) == ("fill", "Yes", "regla")  # the door does propose this question's Yes
         page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert page.eval("window.clicks") == 0
         assert page.eval("document.querySelectorAll('#ash button[aria-pressed=true]').length") == 0

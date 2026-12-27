@@ -256,9 +256,9 @@
           // Native controls say by input or change that the value changed (reopening a menu or re-pressing a radio does not); only a button pair, which sends neither, counts by its click.
           if (event.type === "click" && (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) continue;
           const key = readings.get(id).key, now = stateOf(target);
-          // A button pair changes after its click is seen, so the answer shown before the press decides: pressing the readable choice again is a notification, a pair that shows no choice cannot prove it. Other events compare with the answer last read.
-          if (event.type === "click" ? now !== "" && now === clean(el.textContent) : now !== null && lastAnswer.get(key) === now) continue;
-          lastAnswer.set(key, event.type === "click" ? clean(el.textContent) : now);
+          // A pair's click is judged after the page handled it (bubbling): the answer it shows now against the one last read, so a press that toggled the chosen button off is an edit and one the page ignored is not. A pair that shows no choice either time cannot prove the press changed nothing.
+          if (now !== null && now === lastAnswer.get(key) && (event.type !== "click" || now !== "")) continue;
+          lastAnswer.set(key, now);
           touched.add(el); handled.add(key);
           byPerson[event.isTrusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
           const retire = applied.delete(key);  // only an applied rule has a mark to take off; any other pending row keeps its reason
@@ -280,7 +280,8 @@
   }
 
   function watchEdits() {
-    if (!watching) for (const type of ["input", "change", "click"]) document.addEventListener(type, edited, true);
+    if (!watching) for (const type of ["input", "change"]) document.addEventListener(type, edited, true);
+    if (!watching) document.addEventListener("click", edited);
     watching = true;
   }
 
