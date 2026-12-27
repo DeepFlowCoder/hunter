@@ -56,6 +56,7 @@ def test_every_script_that_reaches_a_companys_page_clicks_only_where_expected_an
     assert {name: n for name, n in found.items() if n} == {
         "extension/form.js": 1,           # press(): a labelled question's own control, never a final button
         "tooling/enviar_ventana.js": 1,   # the one press of a final button
+        "tooling/envio_ui.py": 1,         # Hunter's own «Llenar en Hunter» button on the permit screen, never a control of an employer's page
     }
 
 
