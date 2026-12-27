@@ -104,7 +104,7 @@ def test_a_correction_survives_the_next_workday_step_the_person_opens_with_their
 def test_a_salary_menu_the_page_replaces_before_the_next_workday_step_is_not_listed_as_the_rule(workday_chrome, running, role):
     """Intent (plan: «resaltado para revisar»): on the Workday step walk, the first pass fills the saved salary; the page then
     replaces the menu with another selection, and the panel the bridge draws after Save and Continue keeps the page's option,
-    no outline and no «Con tu regla» row for it."""
+    pending in amber with no green rule mark and no «Con tu regla» row for it, and says the page changed it, not the person."""
     window_chrome, port = workday_chrome
     b = running.browser
     assert b.post(BASE, {"csrf": b.csrf(), "consent_consent_required": "yes", "consent_marketing": "no", "salary": PAY, "salary_scope": role})[0] == 303
@@ -136,6 +136,8 @@ def test_a_salary_menu_the_page_replaces_before_the_next_workday_step_is_not_lis
         assert page.eval("document.getElementById('question_15').style.outline") == "3px solid rgb(196, 127, 0)"  # pending in amber, not the rule's green
         assert not any("expected salary range" in row for row in rows(page, context))
         assert "What is your expected salary range?" in left_rows(page, context)
+        assert page.eval("[...window.panels.at(-1).querySelectorAll('li')].find((li) => li.textContent.includes('expected salary range')).textContent", context).endswith(
+            "La página cambió esta respuesta: revísala tú.")  # nobody edited it: the page did
         assert page.eval("window.submitted") == 0
     finally:
         page.close()
@@ -761,18 +763,23 @@ def test_pressing_the_radio_the_rule_already_chose_again_keeps_the_rule(window_c
 
 
 HIDE_OPTION = "[...document.getElementById('question_15').options].find((o) => o.text === 'MXN 90,000 per month')"
+IN_HIDDEN_GROUP = f"""(() => {{ const o = {HIDE_OPTION}, g = document.createElement('optgroup'); g.label = 'Old'; o.before(g); g.append(o); g.hidden = true; }})()"""
+SALARY_OPTIONS = "window.sent.fields.find((f) => f.name === 'question_15').options"
 
 
-@pytest.mark.parametrize("hide", [f"{HIDE_OPTION}.hidden = true", f"{HIDE_OPTION}.style.display = 'none'"], ids=["hidden-attribute", "display-none"])
+@pytest.mark.parametrize("hide", [f"{HIDE_OPTION}.hidden = true", f"{HIDE_OPTION}.style.display = 'none'", IN_HIDDEN_GROUP],
+                         ids=["hidden-attribute", "display-none", "hidden-optgroup"])
 @pytest.mark.parametrize("when", ["before", "while-waiting"])
 def test_a_salary_option_the_menu_hides_is_not_chosen_and_stays_with_the_person(window_chrome, running, role, hide, when):
     """Intent (plan: «resaltado para revisar»): a menu option the page hides, from the start or while the door answers, is not
-    one the person is offered, so the rule never selects it."""
+    one the person is offered, so the rule never selects it. The message to the door carries the option only when the page still
+    showed it then."""
     page, context = run_bridge(window_chrome, running, role, saved={"salary": PAY}, before=hide if when == "before" else "",
                                at_answer=hide if when == "while-waiting" else "")
     try:
         assert page.eval("document.getElementById('question_15').value") == ""
         assert "What is your expected salary range?" in left_rows(page, context)
+        assert ("MXN 90,000 per month" in page.eval(SALARY_OPTIONS, context)) == (when == "while-waiting")  # proposed to the door or not
     finally:
         page.close()
 
@@ -792,7 +799,7 @@ def test_a_box_whose_whole_label_the_form_hides_is_not_ticked_nor_is_the_form_ou
 
 def test_a_person_who_changes_an_answer_and_puts_the_saved_one_back_while_hunter_waits_keeps_it_as_theirs(window_chrome, running, role):
     """Intent (plan: «resaltado para revisar»): while Hunter writes the salary, the person changes an earlier answer and
-    chooses the saved option again; the answer is no longer listed as the rule's nor outlined, and keeps the option."""
+    chooses the saved option again; the answer stays pending in amber, no longer carries the rule's green mark, and keeps the option."""
     page, context = run_bridge(window_chrome, running, role, before="""(() => { const earlier = document.getElementById('question_10');
       document.addEventListener('input', (event) => { if (event.target.id !== 'question_15' || earlier.dataset.edited) return;
         earlier.dataset.edited = '1'; const saved = earlier.value; earlier.selectedIndex = 0; earlier.dispatchEvent(new Event('change', {bubbles: true}));
@@ -816,5 +823,53 @@ def test_taking_off_the_rule_mark_gives_the_page_its_own_outline_back(window_chr
         assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
         page.eval("""(() => { const s = document.getElementById('question_15'); s.selectedIndex = 1; s.dispatchEvent(new Event('change', {bubbles: true})); })()""")
         assert page.eval("document.getElementById('question_15').style.outline") == "2px dotted red"
+    finally:
+        page.close()
+
+
+MARKETING_BOX = "<label><input type=\"checkbox\" id=\"combined\" name=\"combined\"> {}</label>"
+
+
+@pytest.mark.parametrize("sentence", ["Receive marketing emails. Use my application for other jobs", "Keep my application to receive marketing emails"])
+def test_a_marketing_sentence_that_also_keeps_or_reuses_the_application_is_not_answered_by_the_marketing_rule(window_chrome, running, role, sentence):
+    """Intent (plan: «por tipo»; a saved marketing answer covers marketing, never keeping or reusing the application): the box
+    stays unchanged and is listed for the person in the panel, while the plain marketing box beside it still takes the rule."""
+    page, context = run_bridge(window_chrome, running, role, saved={"consent_marketing": "yes"}, before=f"""document.getElementById('terms').closest('label')
+      .insertAdjacentHTML('afterend', {json.dumps(MARKETING_BOX.format(sentence))})""")
+    try:
+        assert checked(page, "combined") is False
+        assert any(row.startswith(sentence) for row in left_rows(page, context))
+        assert not any(row.startswith(sentence) for row in rows(page, context))
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("relabel, chosen", [
+    ({"MXN 90,000 per month": "Another amount"}, False),
+    ({"MXN 90,000 per month": "Another amount", "MXN 80,000 per month": "MXN 90,000 per month"}, True)],
+    ids=["label-hides-the-saved-text", "label-is-the-saved-text"])
+def test_a_menu_option_is_judged_by_the_label_the_menu_shows(window_chrome, running, role, relabel, chosen):
+    """Intent (plan: «la opción real»): a native menu shows an option's label attribute, so that is the text the rule compares
+    and the door receives: an option whose text matches but shows another label is not chosen; one that shows it is."""
+    before = "".join(f"[...document.getElementById('question_15').options].find((o) => o.text === {json.dumps(text)}).setAttribute('label', {json.dumps(label)});"
+                     for text, label in relabel.items())
+    page, context = run_bridge(window_chrome, running, role, saved={"salary": PAY}, before=before)
+    try:
+        assert page.eval("document.getElementById('question_15').selectedOptions[0].label") == (PAY if chosen else "Select...")
+        assert (PAY in page.eval(SALARY_OPTIONS, context)) == chosen
+        assert any("expected salary range" in row for row in rows(page, context)) == chosen
+    finally:
+        page.close()
+
+
+def test_a_page_outline_set_after_the_mark_stays_when_the_rule_mark_goes(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): only the rule's own mark is taken off; an outline the page puts on the menu
+    afterwards, and its offset, stay as the page set them."""
+    page, context = run_bridge(window_chrome, running, role)
+    try:
+        assert "dashed" in page.eval("document.getElementById('question_15').style.outline")
+        page.eval("""(() => { const s = document.getElementById('question_15'); s.style.outline = '2px dotted red'; s.style.outlineOffset = '5px';
+          s.selectedIndex = 1; s.dispatchEvent(new Event('change', {bubbles: true})); })()""")
+        assert page.eval("document.getElementById('question_15').style.outline + '|' + document.getElementById('question_15').style.outlineOffset") == "2px dotted red|5px"
     finally:
         page.close()

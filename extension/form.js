@@ -122,6 +122,8 @@
     return text || clean(el.value);
   }
 
+  // A menu option as shown: the window reads its label attribute, Chrome keeps the text.
+  const optionText = (o) => clean(wholeOptions ? o.label : o.text);
   function kindOf(el, type) {
     if (el instanceof HTMLSelectElement) return el.multiple ? "other" : "select";
     if (el instanceof HTMLTextAreaElement) return "textarea";
@@ -159,7 +161,7 @@
       const entry = { id: `f${out.length}`, kind: kindOf(el, type), type, name, label: labelOf(el, windowOnly), options: [] };
       if (windowOnly && ownRequired([el], entry.label)) entry.required = true;
       if (el instanceof HTMLSelectElement) {
-        entry.options = [...el.options].filter((o) => o.value !== "" && (windowOnly ? offered(o, true) : !o.disabled)).map((o) => clean(o.text));
+        entry.options = [...el.options].filter((o) => o.value !== "" && (windowOnly ? offered(o, true) : !o.disabled)).map(optionText);
       }
       controls.set(entry.id, el);
       out.push(entry);
@@ -243,7 +245,7 @@
 
   // The options a choice offers: a menu's enabled ones, all of a radio group's, a Yes/No pair's buttons.
   function optionsOf(target) {
-    if (target instanceof HTMLSelectElement) return [...target.options].filter((o) => o.value !== "" && offered(o, wholeOptions)).map((o) => clean(o.text));
+    if (target instanceof HTMLSelectElement) return [...target.options].filter((o) => o.value !== "" && offered(o, wholeOptions)).map(optionText);
     if (Array.isArray(target)) return target.map(optionLabel);
     return target instanceof HTMLElement && !(target instanceof HTMLInputElement) ? [...target.querySelectorAll("button")].map((b) => clean(b.textContent)) : [];
   }
@@ -355,7 +357,7 @@
 
   // Whether the option a rule would choose is on screen: a radio or button, or the label of a radio the page styles away.
   function optionSeen(d, target) {
-    if (target instanceof HTMLSelectElement) return [...target.options].some((o) => clean(o.text) === d.value && offered(o, true));
+    if (target instanceof HTMLSelectElement) return [...target.options].some((o) => optionText(o) === d.value && offered(o, true));
     const options = Array.isArray(target) ? target : realControls(target).filter((el) => el instanceof HTMLButtonElement);
     const one = options.find((el) => (Array.isArray(target) ? optionLabel(el) : clean(el.textContent)) === d.value);
     return !one || visible(one) || Boolean(one.labels && [...one.labels].some(visible));
@@ -482,7 +484,7 @@
       return chooseButton(target, value, label);
     }
     if (target instanceof HTMLSelectElement) {
-      const option = [...target.options].find((o) => o.value !== "" && !(rule ? !offered(o, true) : o.disabled) && clean(o.text) === value);
+      const option = [...target.options].find((o) => o.value !== "" && !(rule ? !offered(o, true) : o.disabled) && optionText(o) === value);
       if (!option) return false;
       // A rule's choice must be that very option: another one sharing its value would be taken instead.
       if (rule && [...target.options].filter((o) => o.value === option.value).length > 1) return false;
@@ -533,7 +535,7 @@
 
   // What a question shows as chosen, for judging that a rule's answer is still the one standing.
   function shownAnswer(target) {
-    if (target instanceof HTMLSelectElement) return target.selectedOptions[0] ? clean(target.selectedOptions[0].text) : "";
+    if (target instanceof HTMLSelectElement) return target.selectedOptions[0] ? optionText(target.selectedOptions[0]) : "";
     if (Array.isArray(target)) {
       const on = target.find((el) => el.checked);
       return on ? optionLabel(on) : "";
@@ -556,18 +558,17 @@
     && !(target instanceof HTMLSelectElement && target.selectedOptions[0] && target.selectedOptions[0].matches(":disabled"))
     && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && readable(target) && shownAnswer(target) === d.value);
 
-  // The mark of an answer that stopped being the rule's goes with it, only while it is this script's own colours; the node
-  // outlined may have been hidden since, so the question's own node is checked too.
+  // The mark of an answer that stopped being the rule's goes with it. Only a node this script outlined is touched, and each
+  // property goes back only while it still holds the mark: a later outline of the page's own stays.
   const ours = (node) => Boolean(node) && node.style.getPropertyPriority("outline") === "important"
     && /^3px (?:dashed|solid) rgb\((?:26, 127, 55|196, 127, 0)\)$/.test(node.style.getPropertyValue("outline"));
-  // The page's own outline before the mark, and where the mark went: taking it off restores the page's style.
-  const [priorStyle, markedAt] = [new WeakMap(), new WeakMap()];
+  const [priorStyle, markedAt, NONE] = [new WeakMap(), new WeakMap(), [["", ""], ["", ""]]];
   function unmark(target) {
     for (const node of [markedAt.get(target), shown(target, true), Array.isArray(target) ? common(target) : target]) {
-      if (!ours(node)) continue;
-      const prior = priorStyle.get(node) || ["", "", ""];
-      node.style.setProperty("outline", prior[0], prior[1]);
-      node.style.setProperty("outline-offset", prior[2], prior[1]);
+      const prior = node && (priorStyle.get(node) || (ours(node) ? NONE : null));  // a copy of the mark on a node the page rebuilt has no page style under it
+      if (!prior) continue;
+      if (ours(node)) node.style.setProperty("outline", prior[0][0], prior[0][1]);
+      if (node.style.getPropertyValue("outline-offset") === "2px" && node.style.getPropertyPriority("outline-offset") === "important") node.style.setProperty("outline-offset", prior[1][0], prior[1][1]);
       priorStyle.delete(node);
     }
   }
@@ -598,7 +599,7 @@
             if (!handled.has(key) && applied.get(key) === `${d.action}\n${d.value}` && stillApplied(d, target, page, given)) results.push({ ...d, done: true });
             else {
               if (target) unmark(target);
-              results.push({ ...d, done: false, note: "Lo cambiaste tú: ya no es tu regla." });  // still on screen, so still listed for the person
+              results.push({ ...d, done: false, note: handled.has(key) ? "Lo cambiaste tú: ya no es tu regla." : "La página cambió esta respuesta: revísala tú." });
             }
             continue;
           }
@@ -697,7 +698,7 @@
     const node = shown(controls.get(id), origin === "regla");
     if (!node) return;
     const own = ok && origin === "regla";
-    if (!ours(node)) priorStyle.set(node, [node.style.getPropertyValue("outline"), node.style.getPropertyPriority("outline"), node.style.getPropertyValue("outline-offset")]);
+    if (!priorStyle.has(node)) priorStyle.set(node, ours(node) ? NONE : ["outline", "outline-offset"].map((name) => [node.style.getPropertyValue(name), node.style.getPropertyPriority(name)]));
     markedAt.set(controls.get(id), node);
     node.style.setProperty("outline", `3px ${own ? "dashed" : "solid"} ${ok ? "#1a7f37" : "#c47f00"}`, "important");
     node.style.setProperty("outline-offset", "2px", "important");

@@ -233,6 +233,8 @@ def consent_kind(label, *, required=True):
     if sum(bool(rx.search(text)) for rx in CHANNELS) > 1:
         return None
     kind = next(iter(kinds)) if len(kinds) == 1 else None
+    if re.search(r"\b(?:keep|use|share|retain|store|reuse|forward|consider)\s+(?:\w+\s+){0,2}applications?\b", sender):
+        return None  # doing something with the application is not receiving: «keep my application to receive marketing emails»
     if kind and not CONSENT_ACT.search(text):
         return None
     # What follows «and» is only another thing to receive; a second clause («and use my application for other jobs») is another permission.
