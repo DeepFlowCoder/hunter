@@ -360,18 +360,8 @@ def _exchange(request, text, key, opener, timeout, company, service):
                              company=company, service=service) from None
 
 
-def call_tools(history, tools, key, opener=None, *, provider, model, system, max_tokens, timeout=60,
-               usage=None, last=False):
-    """One step of a tool loop on either wire format -> {"text", "calls": [{"id", "name", "args"}], "raw"}.
-
-    `history` is neutral: {"role": "user", "text"}, {"role": "assistant", "raw"} (what this function returned, sent
-    back untouched so a model's own reasoning blocks stay valid) and {"role": "tool", "results": [{"id", "text",
-    "error"}]}. `tools` are {"name", "description", "inputSchema"}. `last` forbids more tool calls, so the loop's final
-    step always ends in text. No reasoning or temperature setting is sent: Sonnet 5.5 and Opus 5.5 reject a forced
-    tool choice and cannot switch reasoning off."""
-    coach = _coach()
-    _owned_by(key, provider)
-    question = next((m["text"] for m in history if m["role"] == "user"), "")
+def tool_payload(history, tools, *, provider, model, system, max_tokens, last=False):
+    """The request body of one tool-loop step on either wire format: what is sent and what the spend guard measures."""
     if provider == "anthropic":
         messages = []
         for m in history:
@@ -388,11 +378,8 @@ def call_tools(history, tools, key, opener=None, *, provider, model, system, max
                              for t in tools]}
         if last:
             payload["tool_choice"] = {"type": "none"}
-        request = urllib.request.Request(ANTHROPIC_URL, data=json.dumps(payload).encode(), method="POST",
-                                         headers={"Content-Type": "application/json", "x-api-key": key,
-                                                  "anthropic-version": "2023-06-01"})
-        company, service = "Anthropic", "Claude"
-    elif provider == "deepseek":
+        return payload
+    if provider == "deepseek":
         messages = [{"role": "system", "content": system}]
         for m in history:
             if m["role"] == "user":
@@ -406,11 +393,32 @@ def call_tools(history, tools, key, opener=None, *, provider, model, system, max
                                                                "parameters": t["inputSchema"]}} for t in tools]}
         if last:
             payload["tool_choice"] = "none"
+        return payload
+    raise ValueError("Proveedor desconocido.")
+
+
+def call_tools(history, tools, key, opener=None, *, provider, model, system, max_tokens, timeout=60,
+               usage=None, last=False):
+    """One step of a tool loop on either wire format -> {"text", "calls": [{"id", "name", "args"}], "raw"}.
+
+    `history` is neutral: {"role": "user", "text"}, {"role": "assistant", "raw"} (what this function returned, sent
+    back untouched so a model's own reasoning blocks stay valid) and {"role": "tool", "results": [{"id", "text",
+    "error"}]}. `tools` are {"name", "description", "inputSchema"}. `last` forbids more tool calls, so the loop's final
+    step always ends in text. No reasoning or temperature setting is sent: Sonnet 5.5 and Opus 5.5 reject a forced
+    tool choice and cannot switch reasoning off."""
+    coach = _coach()
+    _owned_by(key, provider)
+    question = next((m["text"] for m in history if m["role"] == "user"), "")
+    payload = tool_payload(history, tools, provider=provider, model=model, system=system, max_tokens=max_tokens, last=last)
+    if provider == "anthropic":
+        request = urllib.request.Request(ANTHROPIC_URL, data=json.dumps(payload).encode(), method="POST",
+                                         headers={"Content-Type": "application/json", "x-api-key": key,
+                                                  "anthropic-version": "2023-06-01"})
+        company, service = "Anthropic", "Claude"
+    else:
         request = urllib.request.Request(DEEPSEEK_URL, data=json.dumps(payload).encode(), method="POST",
                                          headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
         company, service = "DeepSeek", "DeepSeek"
-    else:
-        raise ValueError("Proveedor desconocido.")
     content = _exchange(request, question, key, opener, timeout, company, service)
     try:
         if provider == "anthropic":

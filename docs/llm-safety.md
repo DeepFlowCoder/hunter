@@ -310,7 +310,7 @@ window after its rule fill. Safety rules; the screens are in `docs/prellenado.md
   the topic Hunter assigned) with the names of the saved sources of those topics (`dato:phone`, `respuesta:<id>`, never their
   words). No company or title. Never the value of Mis datos, the CV, mail or contacts, and never a control the rules classify as
   demographic, salary, consent or «¿usaste IA?», nor a legal term. Everything goes through `datos.scrub` and `agente.scrub`.
-  «Ver lo que recibió el modelo» on `/formulario/activar` shows, per request of one page load, the content Hunter prepared (with the model's earlier calls and each tool's answer, never a key or internal reasoning), as an attempt or, once Hunter read the reply, as a confirmed response: after a network failure it cannot know whether the provider received it, and it is not a copy of the bytes sent.
+  «Ver lo que recibió el modelo» on `/formulario/activar` shows, per request of one page load, the content Hunter prepared (with the model's earlier calls and each tool's answer, never a key or internal reasoning), as an attempt or, once Hunter read the reply, as a confirmed response: after a network failure it cannot know whether the provider received it, and it is not a copy of the bytes sent. Only the visit of Hunter that pressed «Llenar en Hunter» for the role (`/formulario/visita`) sees it; another visit, and the phone, never do.
 - **The reply is never trusted**: the model names a control and a source; code checks the control was offered, the source
   is of the same topic, the option exists on the page and agrees with the saved answer, then writes the value itself. Any
   other call is refused with a fixed sentence and adds no action. There is no navigation, free text, advance or submit tool.

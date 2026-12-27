@@ -357,7 +357,7 @@ and the same guards as any fill. The panel then says what the agent filled and w
 - **Fixed tools** (`agente_formulario.TOOLS`): `leer_formulario` (an outline of labels and options, never a value),
   `llenar(ref, fuente)` with `dato:<key>`, `elegir(ref, fuente)` with `respuesta:<id>` or `dato:<key>` (Hunter resolves the option),
   `pedir_ayuda(motivo)` from a closed list, `terminar`. There is no tool to open a page, type text,
-  advance a step or submit, and the model's own text is discarded.
+  advance a step or submit. What the model writes beside a call is never applied; it is forwarded in later requests and shown in «Ver lo que recibió el modelo» (its hidden reasoning is neither kept nor shown). Attachments stay with the rules.
 - **Guards, in code**: Hunter assigns each control and each source a topic (`TOPICS`, exactly one); a source works only
   for a control of its own topic; the server writes the value; a choice must name an option on the page that agrees with
   the saved answer, names the same places and has no condition after its yes or no (a bare yes or no matches only a bare yes or no). A question about another person (a reference, an emergency contact, a manager) is never offered. The rules' never-fill categories

@@ -1,17 +1,19 @@
 """The form window's agent turn (`/llenar/ventana/agente`) and the activation screen (`/formulario/activar`).
 
 Intent (the form agent): after the window's rule fill of a load, the agent gets exactly one turn for that load, only when
-the person switched it on; its answer is plain `fill`/`file` decisions the page applies with its own guards; nothing it
+the person switched it on; its answer is only `fill` decisions (attachments stay with the rules) that the page applies with its own guards; nothing it
 does leaves the app lock held and nothing it receives holds a value of Mis datos. The app runs for real over HTTP with a
 made-up person; the model is a scripted stand-in and the key a stub, so nothing reaches the network.
 """
 import json
+import urllib.parse
 
 import pytest
 
 from tooling import agente_formulario as agent, prefill, providers, second_reader as sr
 from tests.support_agente_formulario import FIELDS, script
 from tests.support_formulario_ui import credential, win
+from tests.support_app import Browser
 from tests.support_prefill import ANA, FORM_URL
 from tests.test_formulario_ui import RAW
 
@@ -262,13 +264,17 @@ def test_a_turn_with_nothing_left_for_the_agent_keeps_the_one_turn_of_the_load(a
     assert ask(running, role)[0] == 200 and len(sent) == 1
 
 
-def test_a_phone_session_never_sees_what_a_window_turn_sent_to_the_model(agent_on, role, monkeypatch):
+def test_each_visit_reads_only_what_its_own_form_sent_to_the_model(agent_on, role, monkeypatch):
+    # Intent: «Ver lo que recibió el modelo» is read by the visit that opened the form, not by another one of the Mac.
     running = agent_on
     monkeypatch.setattr(providers, "call_tools", script([("leer_formulario", {})], [("terminar", {})]))
+    second = Browser(running.app.port)
+    assert second.get(f"/entrar?t={running.app.mint_entry()}")[0] == 303
+    assert running.browser.get(f"/formulario/visita?clave={urllib.parse.quote(role)}")[0] == 204
     running.app.passes.grant(role)
     assert filled(running, role)[1]["agente"] is True and ask(running, role)[0] == 200
     assert "Lo que recibió el modelo" in running.browser.get("/formulario/activar")[2]
+    assert "Lo que recibió el modelo" not in second.get("/formulario/activar")[2]
     for session in running.app.sessions.values():
         session["via"] = "phone"
-    page = running.browser.get("/formulario/activar")[2]
-    assert "Lo que recibió el modelo" not in page
+    assert "Lo que recibió el modelo" not in running.browser.get("/formulario/activar")[2]

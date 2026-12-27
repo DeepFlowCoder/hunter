@@ -82,7 +82,7 @@ LEGAL = re.compile(r"\b(?:background|antecedentes|drug|criminal|convict\w*|arbit
 # A question about someone else (a reference, an emergency contact, a manager) is never answered with the person's own data.
 OTHER_PERSON = re.compile(r"\b(?:referenc\w*|referee\w*|emergenc\w*|emergencia|spouse|partner|parent\w*|family|relative\w*|"
                           r"friend\w*|manager|supervisor\w*|boss|colleague\w*|recruiter|contact person|beneficiar\w*|"
-                          r"esposo|esposa|pareja|familiar\w*|amigo\w*|jefe|supervisor|contacto de)\b")
+                          r"esposo|esposa|pareja|familiar\w*|amigo\w*|jefe|supervisor|contacto de|company|employer|business|office|empresa|oficina)\b")
 YES, NO = {"yes", "si", "true", "y", "s"}, {"no", "false", "n"}
 
 
@@ -264,9 +264,12 @@ def offered(field, decision):
     return None
 
 
-def has_work(decisions):
-    """Whether the plan left a question of a kind the agent may be offered; the catalogue itself is built once, by the run."""
-    return any(d["action"] == "leave" and d["reason"] in OFFERED for d in decisions)
+def has_work(fields, decisions, data, key, restricted=False):
+    """Whether this page has a question the agent may be offered and a source of the person's own for its topic. The catalogue
+    itself (masked, cut to fit) is built once, by the run."""
+    by_id = {d["id"]: d for d in decisions}
+    topics = {offered(f, by_id[f["id"]]) for f in fields if f["id"] in by_id} - {None}
+    return bool(topics) and bool(sources(data, key, restricted=restricted, topics=topics))
 
 
 def controls(fields, decisions, names=None, data=None):
@@ -372,11 +375,28 @@ def _future(text):
     return bool(re.search(r"\b(?:will|would|future|in the future|later|eventually|futuro|futura|requerir\w*|necesitar\w*)\b", prefill._clean(text)))
 
 
+FUNCTION_WORDS = frozenset("a an the do does did you your are is be have has had will would can could now currently at in to of for or and "
+                           "with this that if any ever now please us we our legally de la el en que tu tus eres puedes para con un una "
+                           "los las y o".split())
+
+
+NEEDED = {"need", "requir", "must", "necesi", "requie"}  # asking for a need is not asking about holding
+AUTHORIZED = {"legal", "legall", "right", "author", "eligib", "allowe", "permit", "entitl"}  # the same claim in other words
+
+
+def _content(text):
+    """The words that carry the question's meaning, each cut to its stem, so «authorized» and «authorization» match."""
+    stems = {word[:6] for word in prefill._clean(text).split() if word not in FUNCTION_WORDS and word not in YES | NO}
+    return {"auth" if stem in AUTHORIZED else "need" if stem in NEEDED else stem for stem in stems}
+
+
 def same_declaration(question, label):
     """A saved answer to `question` may answer the page's `label` only when both name the same places, neither is
-    negated alone and both speak of the same time: «can you work in Mexico?» says nothing about Spain, and a permit held
-    now says nothing about one needed later."""
-    return _places(question) == _places(label) and _negated(question) == _negated(label) and _future(question) == _future(label)
+    negated alone, both speak of the same time and the same words carry their meaning: «can you work in Mexico?» says
+    nothing about Spain, a permit held now none about one needed later, and «do you need sponsorship» is not «do you
+    have sponsorship». Without that proof the person answers it."""
+    return (_places(question) == _places(label) and _negated(question) == _negated(label) and _future(question) == _future(label)
+            and _content(question) == _content(label))
 
 
 class Tools:
@@ -389,11 +409,11 @@ class Tools:
         self.actions, self.helps, self.calls, self.received, self.done, self.reads = [], [], [], [], False, 0
 
     def call(self, name, args):
-        if name not in NAMES:
-            raise Refusal("Esa herramienta no existe.")
         if len(self.calls) >= MAX_TOOL_CALLS:
             raise Refusal("Ya no quedan herramientas en esta ejecución; usa terminar.")
-        self.calls.append((name, args))
+        self.calls.append((name, args))  # a refused attempt counts too: the ceiling is of attempts, not of successes
+        if name not in NAMES:
+            raise Refusal("Esa herramienta no existe.")
         spec = next(t for t in TOOLS if t["name"] == name)["inputSchema"]
         if set(args) != set(spec["properties"]) or any(not isinstance(v, str) for v in args.values()):
             raise Refusal("Los argumentos no son los de la herramienta: " + (", ".join(spec["properties"]) or "ninguno") + ".")
@@ -451,9 +471,9 @@ class Tools:
         if control.kind not in CHOICE_KINDS:
             raise Refusal("Ese control no tiene opciones: usa llenar.")
         source = self._source(control, fuente)
+        if source.id.startswith("respuesta:") and not same_declaration(source.label, control.label):
+            raise Refusal("Esa respuesta guardada no es de la misma pregunta (otro lugar, tiempo o sujeto): pide ayuda.")
         if source.kind == "choice":
-            if not same_declaration(source.label, control.label):
-                raise Refusal("Esa respuesta guardada no es de la misma pregunta (otro lugar o una negación): pide ayuda.")
             fits = [o for o in control.options if option_fits(source.answer, o)]
         else:
             fits = [o for o in control.options if bank.norm(source.value) == bank.norm(o)]
@@ -485,9 +505,9 @@ class Context:
     """What one run needs from the fill that just happened: the descriptors the page sent, the plan's decisions, the
     person's data. `restricted` is a page nobody listed."""
 
-    def __init__(self, row, fields, decisions, data, today, restricted=False, load=""):
+    def __init__(self, row, fields, decisions, data, today, restricted=False, load="", owner=""):
         self.row, self.fields, self.decisions, self.data, self.today = row, fields, decisions, data, today
-        self.restricted, self.load = restricted, load
+        self.restricted, self.load, self.owner = restricted, load, owner  # owner: the visit of Hunter that opened the form
 
 
 def _log(usage, model, provider, ok, error, started, reservation, lock):
@@ -513,22 +533,23 @@ def remember(key, record):
         RUNS.update(dict(list(runs.items())[-MAX_ROLES:]))
 
 
-def kept_runs():
+def kept_runs(owner):
+    """The records of the visit `owner` only: the text a visit sent to the model is read by that visit and no other."""
     with _RUNS_LOCK:
-        return [list(runs) for runs in RUNS.values()]
+        mine = [[r for r in runs if r["owner"] == owner] for runs in RUNS.values()]
+    return [runs for runs in mine if runs]
 
 
 def prompt(count):
     return f"Controles que las reglas dejaron y puedes mirar: {count}."
 
 
-REQUEST_FRAMING = 600  # bytes a provider's own wrapping adds to one request beyond the instructions, tools and messages
-
-
-def _size(history):
-    """UTF-8 bytes one request carries in all: the instructions, the tool definitions and the whole history, the model's
-    own earlier answers included, as `agente_key.capacity` counts them."""
-    return len((SYSTEM + json.dumps(TOOLS) + json.dumps(history, ensure_ascii=False)).encode("utf-8")) + REQUEST_FRAMING
+def _size(history, provider, model):
+    """UTF-8 bytes of the request body this step sends, built by the provider's own function: the instructions, the tool
+    definitions, the whole history (the model's own earlier answers included) and each wire format's wrapping."""
+    payload = providers.tool_payload(history, TOOLS, provider=provider, model=model, system=SYSTEM,
+                                     max_tokens=agente_key.MAX_OUTPUT)
+    return len(json.dumps(payload).encode("utf-8"))
 
 
 HIDDEN_REASONING = "(Su razonamiento interno, si lo hubo, se reenvía al proveedor y Hunter no lo guarda ni lo muestra.)"
@@ -590,7 +611,7 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
             if _pair(check, "El agente se apagó o cambió de modelo mientras trabajaba: se detuvo.") != (sel["provider"], sel["model"]):
                 raise Unavailable("El agente se apagó o cambió de modelo mientras trabajaba: se detuvo.")
             usage, started = {}, time.monotonic()
-            size = _size(history)
+            size = _size(history, sel["provider"], sel["model"])
             if spent + size > capacity:
                 raise Unavailable("El contenido completo de la siguiente consulta supera lo reservado; el agente se detuvo.")
             spent += size
@@ -613,15 +634,15 @@ def run(ctx, *, lock=None, keychain=None, api=None, names=None, alive=None):
             for call in reply["calls"]:
                 out, failed = tools.answer(call["name"], call["args"])
                 results.append({"id": call["id"], "text": out, "error": failed})
-                if tools.done:
-                    break  # a closing call ends the batch: nothing after it runs
-            if tools.done:
+                if tools.done or len(tools.calls) >= MAX_TOOL_CALLS:
+                    break  # a closing call or the ceiling ends the batch: nothing after it runs
+            if tools.done or len(tools.calls) >= MAX_TOOL_CALLS:
                 break  # the answers of the closing round are never sent back
             history.append({"role": "tool", "results": results})
     finally:
         with lock, sr._budget_lock():
             sr._release_call(reservation)
         remember((ctx.row["key"], ctx.load), {"at": ctx.today, "sent": wire, "company": sel["company"], "short": sel["short"],
-                                  "model": sel["model"], "proposed": len(tools.actions)})
+                                  "model": sel["model"], "proposed": len(tools.actions), "owner": ctx.owner})
     result["tools"] = [n for n, _ in tools.calls]
     return result

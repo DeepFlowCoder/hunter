@@ -40,6 +40,8 @@ GET_EXPECTED = {
     '/agente/activar': (404, 'No lo encuentro'),
     '/formulario/activar': (200, 'Agente del formulario'),
     '/formulario/activar?k': (200, 'Agente del formulario'),
+    '/formulario/visita': (204, None),
+    '/formulario/visita?k': (204, None),
     '/agente/activar?k': (200, 'Agente en la tarjeta'),
     '/borrador': (404, 'No lo encuentro'),
     '/busqueda/estado': (200, None),

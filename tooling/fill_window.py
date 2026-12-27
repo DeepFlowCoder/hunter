@@ -20,7 +20,12 @@ SCRIPT = """
     if (button.hasAttribute('data-primario')) { button.classList.replace('t', 'p');
       // Runs before the rest of the page is parsed, so the other button is found once it is.
       document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('[data-secundario-en-ventana]').forEach(o => o.classList.replace('p', 't'))); }
-    button.addEventListener('click', () => puente.postMessage({clave: button.dataset.llenarClave}));
+    button.addEventListener('click', () => {
+      const clave = button.dataset.llenarClave;
+      // The window has no session of its own: this visit tells Hunter it is the one opening the form.
+      fetch('/formulario/visita?clave=' + encodeURIComponent(clave), {credentials: 'same-origin'}).catch(() => null)
+        .finally(() => puente.postMessage({clave}));
+    });
   });
 })();
 """

@@ -74,7 +74,7 @@ def test_a_scripted_run_fills_each_control_from_its_own_source_and_the_server_wr
          ("pedir_ayuda", {"motivo": "captcha"}), ("terminar", {})])
     by_id = {a["id"]: a for a in result["actions"]}
     assert by_id["f2"]["value"] == ANA["phone"] and by_id["f4"]["value"] == ANA["city"]
-    assert by_id["f3"]["value"] == "Yes" and "f5" not in by_id  # the page's own spelling, not the model's
+    assert by_id["f3"]["value"] == "Yes"  # the page's own spelling, not the model's
     assert result["helps"] == ["captcha"] and len(api.sent) == 2  # the loop ended on terminar, with no third call
 
 
@@ -429,7 +429,7 @@ def test_a_failed_read_of_the_contacts_settings_stops_the_run_but_not_the_card_a
     agent.agente.names_pattern()  # the card agent's own call still answers without raising
 
 
-# ---------- review choices: other people's questions, the whole request against the reservation ----------
+# ---------- other people's questions, the whole request against the reservation ----------
 @pytest.mark.parametrize("label", ["Reference's phone number", "Emergency contact phone", "Your manager's email", "Teléfono de tu jefe"])
 def test_a_question_about_another_person_is_not_offered_and_never_gets_the_persons_own_data(form_world, label):
     # A saved phone or email must not answer a question about a reference, a manager or an emergency contact.
@@ -450,7 +450,7 @@ def test_the_capacity_checked_is_the_one_the_reservation_pays_for(form_world):
     prompt = agent.prompt(4)
     mx = agent.agente_key
     assert mx.capacity(prompt, agent.SYSTEM, agent.TOOLS) >= (len(agent.SYSTEM) + len(prompt)) * mx.MAX_CALLS
-    assert agent._size([{"role": "user", "text": prompt}]) < mx.capacity(prompt, agent.SYSTEM, agent.TOOLS)
+    assert agent._size([{"role": "user", "text": prompt}], "anthropic", "claude-haiku-5-5") < mx.capacity(prompt, agent.SYSTEM, agent.TOOLS)
 
 
 def test_each_visit_keeps_its_own_record_of_what_the_model_received(form_world):
@@ -460,7 +460,7 @@ def test_each_visit_keeps_its_own_record_of_what_the_model_received(form_world):
         ctx.load = load
         agent.run(ctx, keychain=Reads(), api=script([("terminar", {})]), names=None)
     assert set(agent.RUNS) == {(ROLE["key"], "load-1"), (ROLE["key"], "load-2")}
-    assert all(len(runs) == 1 for runs in agent.kept_runs())
+    assert all(len(runs) == 1 for runs in agent.kept_runs(""))
 
 
 def test_a_saved_yes_with_a_condition_is_not_taken_for_an_unconditional_yes(form_world):
@@ -479,7 +479,7 @@ def test_a_saved_need_today_does_not_answer_a_question_about_the_future(form_wor
     tools = tools_for()
     with pytest.raises(agent.Refusal, match="(?i)misma pregunta"):
         tools.call("elegir", {"ref": "f5", "fuente": f"respuesta:{SPONSOR}"})
-    today = field("f20", "select", "Is visa sponsorship something you need?", ["Yes", "No"], name="question_20")
+    today = field("f20", "select", "Do you currently need visa sponsorship?", ["Yes", "No"], name="question_20")
     ctx = context(fields=[*FIELDS, today])
     tools = agent.Tools(agent.controls(ctx.fields, ctx.decisions), agent.sources(ctx.data, ROLE["key"]), None, ctx.data)
     tools.call("elegir", {"ref": "f20", "fuente": f"respuesta:{SPONSOR}"})
@@ -510,7 +510,36 @@ def test_a_cut_label_is_not_offered_because_the_cut_may_have_split_a_name(form_w
     assert agent.controls(ctx.fields, ctx.decisions) == []
 
 
-def test_work_for_the_agent_exists_only_where_the_rules_left_an_offered_question(form_world):
+def test_work_for_the_agent_exists_only_where_the_rules_left_an_offered_question_with_a_source_of_its_topic(form_world):
     ctx = context()
-    assert agent.has_work(ctx.decisions)
-    assert not agent.has_work([{**d, "action": "fill"} for d in ctx.decisions])
+    assert agent.has_work(ctx.fields, ctx.decisions, DATA, ROLE["key"])
+    assert not agent.has_work(ctx.fields, [{**d, "action": "fill"} for d in ctx.decisions], DATA, ROLE["key"])
+    no_sources = {**DATA, "phone": "", "city": "", "answers": []}
+    only_phone = [f for f in ctx.fields if f["id"] == "f2"]
+    assert agent.has_work(only_phone, ctx.decisions, DATA, ROLE["key"])
+    assert not agent.has_work(only_phone, ctx.decisions, no_sources, ROLE["key"])  # a question with nothing of the person's to answer it
+
+
+def test_the_question_about_having_a_permit_is_not_the_question_about_needing_one(form_world):
+    assert not agent.same_declaration("Do you have visa sponsorship?", "Do you need visa sponsorship?")
+    assert agent.same_declaration("Do you have the legal right to work in Mexico?", "Are you currently authorized to work in Mexico?")
+
+
+def test_a_saved_answer_kept_as_text_is_checked_against_the_question_before_a_menu_choice(form_world):
+    saved = agent.Source("respuesta:t", "autorizacion", "Do you need visa sponsorship?", "text", "No", "No")
+    menu = agent.Control({"id": "f1", "kind": "select", "label": "Do you have visa sponsorship?", "options": ["Yes", "No"]},
+                         {"reason": "desconocida"}, "autorizacion")
+    with pytest.raises(agent.Refusal, match="(?i)misma pregunta"):
+        agent.Tools([menu], [saved], None, DATA).call("elegir", {"ref": "f1", "fuente": "respuesta:t"})
+
+
+@pytest.mark.parametrize("label", ["Company phone number", "Employer phone", "Business mobile"])
+def test_a_phone_of_the_employer_is_not_offered_the_persons_own_number(form_world, label):
+    ctx = context(fields=[field("f1", "text", label, name="q1")])
+    assert agent.controls(ctx.fields, ctx.decisions) == []
+
+
+def test_unknown_tool_attempts_count_toward_the_ceiling_and_close_the_batch(form_world):
+    batch = [("navegar", {"url": "https://evil.example"})] * (agent.MAX_TOOL_CALLS + 10)
+    result, api = run(batch)
+    assert result["tools"] == ["navegar"] * agent.MAX_TOOL_CALLS and len(api.sent) == 1

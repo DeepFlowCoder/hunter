@@ -23,7 +23,7 @@
   };
   let controls = new Map();
   let labels = new Map();
-  let ownLabeled = new Set();
+  let entries = new Map(); // the last describe(): what scopeIds judges only when the form agent asks
   let guards = 0;
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
@@ -40,7 +40,7 @@
   function quietText(node) {
     if (node.closest(PAGE_ERRORS)) return ""; // a label that is itself the page's notice carries what the person typed
     const copy = node.cloneNode(true);
-    copy.querySelectorAll(`${PAGE_ERRORS}, input, select, textarea, option, button, script, style`).forEach((n) => n.remove());
+    copy.querySelectorAll(`${PAGE_ERRORS}, input, select, textarea, option, button, script, style, [contenteditable]:not([contenteditable=false]), [role=textbox]`).forEach((n) => n.remove());
     return clean(copy.textContent);
   }
 
@@ -115,8 +115,10 @@
   }
 
   // Whether the agent may be shown this question: the text it would see is its own label, and every option is its own text.
-  function agentSafe(entry, items) {
+  function agentSafe(entry, items, typed) {
     if (!entry.label || ownLabelText(items) !== entry.label) return false;
+    // A label that repeats something typed on the page (a notice that echoes a city) is the person's text, not the question.
+    if (typed.some((text) => entry.label.toLowerCase().includes(text) || entry.options.some((o) => o.toLowerCase().includes(text)))) return false;
     if (entry.kind === "radio" || entry.kind === "checkbox") {
       return items.every((n) => n.labels && n.labels.length && ownText(n.labels[0]) && ownText(n.labels[0]) === clean(n.labels[0].textContent));
     }
@@ -186,11 +188,10 @@
       controls.set(entry.id, parent);
       out.push(entry);
     }
-    ownLabeled = new Set();
+    entries = new Map();
     for (const entry of out) {
       labels.set(entry.id, entry.label);
-      const target = controls.get(entry.id);
-      if (!(target instanceof Element && entry.kind === "buttons") && agentSafe(entry, [].concat(target))) ownLabeled.add(entry.id);
+      entries.set(entry.id, entry);
     }
     return out;
   }
@@ -749,7 +750,17 @@
     // By the form's own owner list (the form attribute counts, not the place in the tree), and only a question whose label
     // is its own: a label borrowed from the text around it or a placeholder could belong to a neighbour.
     const inForm = (n) => ("form" in n ? n.form === form : form.contains(n));
-    return [...controls].filter(([id, target]) => ownLabeled.has(id) && [].concat(target).every(inForm)).map(([id]) => id);
+    const typed = [...document.querySelectorAll("input, textarea")].filter((n) => !["radio", "checkbox", "hidden", "file", "password"].includes(n.type))
+      .map((n) => clean(n.value).toLowerCase()).filter((text) => text.length >= 3);
+    // Only a question still empty: one the person or the rules already answered has nothing for the agent to do.
+    const answered = (nodes) => nodes.some((n) => (n.matches && n.matches("input[type=radio], input[type=checkbox]") ? n.checked
+      : n instanceof HTMLSelectElement ? n.selectedIndex > 0 && clean(n.value) !== "" : "value" in n && clean(n.value) !== ""));
+    return [...controls].filter(([id, target]) => {
+      const nodes = [].concat(target);
+      const entry = entries.get(id);
+      return entry && entry.kind !== "buttons" && nodes.every((n) => n instanceof Element) && agentSafe(entry, nodes, typed)
+        && !answered(nodes) && nodes.every(inForm);
+    }).map(([id]) => id);
   }
 
   // What the form agent was asked about, by the live nodes and the form each belongs to: describe() numbers the controls anew
@@ -757,11 +768,22 @@
   function snapshot(ids) {
     return new Map(ids.filter((id) => controls.has(id)).map((id) => {
       const nodes = [].concat(controls.get(id));
-      return [id, { nodes, owners: nodes.map((n) => ("form" in n ? n.form : null)), label: labels.get(id) }];
+      return [id, { nodes, owners: nodes.map((n) => ("form" in n ? n.form : null)), label: labels.get(id), shape: shapeOf(nodes) }];
     }));
   }
 
-  const intact = (entry) => entry.nodes.every((n, i) => n.isConnected && ("form" in n ? n.form : null) === entry.owners[i]);
+  // What makes a live question the one the agent was shown: each node's type and options, its own label and the address the
+  // form sends to. A page that rewrote any of them under the same nodes is a different question.
+  function shapeOf(nodes) {
+    return JSON.stringify([ownLabelText(nodes), nodes.map((n) => [n.type || "", n.getAttribute("name") || "",
+      n instanceof HTMLSelectElement ? [...n.options].map((o) => clean(o.text)) : optionLabel(n),
+      "form" in n && n.form ? [n.form.getAttribute("action") || "", (n.form.getAttribute("method") || "").toLowerCase()] : null])]);
+  }
+
+  const intact = (entry) => applicationPage === location.href
+    && entry.nodes.every((n, i) => n.isConnected && ("form" in n ? n.form : null) === entry.owners[i]
+      && (!entry.owners[i] || ofThisVacancy(entry.owners[i])))
+    && shapeOf(entry.nodes) === entry.shape;
 
   // The numbers the same nodes carry after the last describe(), or null when any of them is gone, moved to another form or
   // asked under another label: the turn is then dropped whole.

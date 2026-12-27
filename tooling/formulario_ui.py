@@ -26,6 +26,7 @@ from tooling import rutas
 MAX_JSON = 300_000           # bytes per window request, as the extension's
 HEADER = "X-Ventana-Clave"
 AGENT_TTL = 1800             # seconds a fill's record waits for its one agent turn, as long as the pass
+MAX_VISITS = 50
 BRIDGE = Path(__file__).resolve().parent / "puente_ventana.js"
 
 
@@ -33,6 +34,7 @@ class Views:
     def routes(self):
         return [
             rutas.Route("ANY", "/llenar/ventana/", lambda h: self.api(h, h.route_path), before_session=True, prefix=True),
+            rutas.Route("GET", "/formulario/visita", self.visita),
         ]
 
     def __init__(self, app, prefill_views):
@@ -40,6 +42,18 @@ class Views:
         # (role, load) -> {"kept", "until", "used"}: the one agent turn of a load. The entry stays after its turn, so a later
         # fill of the same load (Workday's next step) cannot open a second billable turn.
         self.waiting, self.lock = {}, threading.Lock()
+        self.visits = {}  # role -> the visit of Hunter that last opened its form
+
+    def visita(self, h):
+        """The visit of Hunter that pressed «Llenar en Hunter» for a role: what the model receives for that form is shown
+        to it alone. Sent by the button just before it opens the window, which has no session of its own."""
+        q = getattr(h, "q", None) or {}
+        key = str(q.get("clave") or "")
+        with self.app.lock:
+            row = self.prefill.find_row(key)
+            if row is not None:
+                self.visits = dict(list(self.visits.items())[-MAX_VISITS:]) | {row["key"]: h.sid}
+        return h._send(204, "", "text/plain")
 
     def _json(self, h, status, **data):
         h._send(status, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8")
@@ -139,7 +153,7 @@ class Views:
         result = self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None, keep=kept)
         before = self.waiting.get((row["key"], load))
         if body.get("main") is True and kept and (before is None or not before["used"]):
-            if agent.has_work(kept["decisions"]) and agent.ready():
+            if agent.has_work(kept["fields"], kept["decisions"], kept["data"], row["key"], unlisted) and agent.ready():
                 with self.lock:
                     self.waiting = {k: v for k, v in self.waiting.items() if v["until"] > time.time()}
                     self.waiting[(row["key"], load)] = {"kept": kept, "until": time.time() + AGENT_TTL, "used": False}
@@ -175,12 +189,13 @@ class Views:
             if not fields:
                 return {"agente_error": "No pude identificar con seguridad el formulario de la solicitud: el agente no actúa."}
             decisions = [d for d in kept["decisions"] if d["id"] in ids]
-            if not agent.has_work(decisions):
+            if not agent.has_work(fields, decisions, kept["data"], row["key"], kept["system"] == prefill.ANY_SYSTEM):
                 return {"agente_error": "Las reglas ya cubrieron lo que el agente podía llenar aquí: no actúa."}
             with self.lock:
                 held["used"] = True  # spent only by a turn with a form and work to do: a first Workday step without one leaves it
             ctx = agent.Context(row, fields, decisions, kept["data"], self.prefill.today(),
-                                restricted=kept["system"] == prefill.ANY_SYSTEM, load=load)
+                                restricted=kept["system"] == prefill.ANY_SYSTEM, load=load,
+                                owner=self.visits.get(row["key"], ""))
 
         def alive():
             with self.app.lock:
@@ -196,6 +211,4 @@ class Views:
                        or self._preparing(key).get("status") != row.get("status"))
             if changed:
                 return {"agente_error": "Algo cambió mientras el agente trabajaba (el pase, tus datos o tu intervención): no apliqué nada."}
-            if run["actions"]:
-                prefill.record(row, kept["url"], kept["system"] + " (agente)", run["actions"], None, self.prefill.today(), None)
         return out

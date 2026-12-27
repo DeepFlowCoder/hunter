@@ -320,3 +320,55 @@ def test_two_workday_steps_each_get_their_turn_and_end_with_the_final_panel_in_c
             page.close()
         browser.close()
         server.shutdown()
+
+
+def scope_names(page):
+    return page.eval("(() => { const fields = MiBusquedaForm.describe(); const ids = MiBusquedaForm.scopeIds(); "
+                     "return fields.filter((f) => ids.includes(f.id)).map((f) => f.name); })()")
+
+
+def test_a_question_already_answered_or_echoing_what_was_typed_is_not_shown_to_the_agent(chrome):
+    page = bridge_page(chrome)
+    try:
+        assert "q_phone" in scope_names(page) and "q_city" in scope_names(page)
+        page.eval("document.getElementsByName('q_phone')[0].value = '5512345678'")  # answered by the person or the rules
+        assert "q_phone" not in scope_names(page) and "q_city" in scope_names(page)
+        page.eval("document.getElementsByName('q_city')[0].value = 'Guadalajara'; "
+                  "document.getElementsByName('q_phone')[0].value = ''; "
+                  "document.getElementsByName('q_phone')[0].closest('label').firstChild.textContent = 'Phone near Guadalajara '")
+        assert "q_phone" not in scope_names(page)  # its label repeats what the person typed in another field
+    finally:
+        page.close()
+
+
+def test_text_the_person_can_edit_inside_a_label_never_reaches_the_description(chrome):
+    page = bridge_page(chrome)
+    try:
+        page.eval("document.getElementsByName('q_phone')[0].closest('label').insertAdjacentHTML('afterbegin', '<span contenteditable>secret-note</span>')")
+        assert "secret-note" not in page.eval("JSON.stringify(MiBusquedaForm.describe())")
+    finally:
+        page.close()
+
+
+def test_a_form_that_changed_where_it_sends_while_the_model_worked_drops_the_whole_turn(chrome):
+    page = bridge_page(chrome)
+    try:
+        phone = phone_id(page)
+        page.eval("document.getElementsByName('q_phone')[0].form.setAttribute('action', '/somewhere/else')")
+        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}]}}; window.release()")
+        page.wait(f"({PANEL_TEXT}).includes('La página cambió')")
+        assert page.eval("document.getElementsByName('q_phone')[0].value") == ""
+    finally:
+        page.close()
+
+
+def test_a_control_the_page_renamed_under_the_same_node_drops_the_whole_turn(chrome):
+    page = bridge_page(chrome)
+    try:
+        phone = phone_id(page)
+        page.eval("document.getElementsByName('q_phone')[0].setAttribute('name', 'q_other')")
+        page.eval(f"window.agentReply = {{ok: true, helps: [], fields: [{{id: {json.dumps(phone)}, label: '', action: 'fill', value: 'agent'}}]}}; window.release()")
+        page.wait(f"({PANEL_TEXT}).includes('La página cambió')")
+        assert page.eval("document.getElementsByName('q_other')[0].value") == ""
+    finally:
+        page.close()
