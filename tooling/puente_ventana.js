@@ -42,6 +42,8 @@
   let watching = new AbortController();
   // What the panel last drew for the current step, before the late choices are applied to it.
   let base = null;
+  // Why the current step's turn stopped when the person did not act (null: they did).
+  let stopWhy = null;
 
   function ownDelivery(event) {
     const state = receiving.get(event.target);
@@ -54,15 +56,16 @@
   async function handOff(input, file, which) {
     const mark = String(++marks);
     let took = false;
-    let unsure = false;  // a same-name file arrived while the picker was Hunter's, but the page, not the person or WebKit, announced it
+    let unsure = false;  // a file is in the field that neither the person (a trusted input) nor Hunter's own picker put there
     const at = step;
     const state = { name: file.name.normalize(), manual: false, cancelled: false, started: false };
     // Read at WebKit's own change event, before the page's handlers, which may upload the file and empty the field.
     // Only a file that arrives while the window's own picker is open can be Hunter's: the same name alone proves nothing.
     const saw = (event) => {
-      if (event.target !== input) return;
-      if (!(state.started && !state.cancelled && input.files.length === 1 && input.files[0].name.normalize() === state.name)) return;
-      if (event.isTrusted) took = true; else unsure = true;
+      if (event.target !== input || input.files.length === 0) return;
+      const own = state.started && !state.cancelled && input.files.length === 1 && input.files[0].name.normalize() === state.name;
+      // A file that did not come through the picker Hunter opened (the page restored it, or it arrived before the picker) is of unknown origin.
+      if (own && event.isTrusted) took = true; else unsure = true;
     };
     let confirmed = false;  // the window said it answered the picker with its copy
     let choosing = false;   // the window said the person's own picker was open when Hunter asked
@@ -71,17 +74,20 @@
     // A file the page announced itself is attributed to nobody: it stays, and stays pending.
     const outcome = () => {
       const result = state.manual ? "manual" : state.cancelled ? "held" : took ? (confirmed ? true : "manual") : choosing || unsure ? "held" : false;
-      if (result !== true && result !== false) {
-        // Anything but Hunter's own delivery or a plain failure means the person (or the page) is at the field: the turn ends there.
+      // Anything but Hunter's own delivery or a plain failure means the person (or the page) is at the field: the turn of the step that
+      // asked ends there, never that of a later step this slow answer outlived.
+      if (result !== true && result !== false && step === at) {
+        if (result === "held" && unsure && !choosing && !state.cancelled) stopWhy = "Un archivo apareció en un campo sin que lo eligieras: el agente se detuvo y no escribió nada.";
         epoch += 1;
         stopWaiting();
       }
       if (result === "held") {
-        input.addEventListener("input", (event) => {
-          if (!event.isTrusted || input.files.length === 0 || step !== at) return;
+        // On the window in the capture phase, so the choice is read before any handler of the site that uploads the file and empties the field.
+        window.addEventListener("input", (event) => {
+          if (event.target !== input || !event.isTrusted || input.files.length === 0 || step !== at) return;
           picked.add(input);
-          if (base && form.panelOpen()) draw(base);
-        }, { signal: watching.signal });
+          if (base && form.panelOpen()) form.update(project(base));
+        }, { capture: true, signal: watching.signal });
       }
       return result;
     };
@@ -130,6 +136,7 @@
       }
       if (event.isTrusted && !ownDelivery(event) && !event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) {
         epoch += 1;
+        stopWhy = null;
         stopWaiting();
       }
     }, true);
@@ -146,6 +153,7 @@
     watching = new AbortController();
     picked = new Set();
     base = null;
+    stopWhy = null;
     const described = form.describe();
     const answer = await native.postMessage({ type: "fill", fields: described });
     if (!answer || answer.quiet) return { ok: false, quiet: true };
@@ -155,6 +163,7 @@
     }
     const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
       { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, handOff });
+    if (step !== mine) return { ok: false, quiet: true };  // another step began meanwhile: this one's summary and turn are over
     // "manual": the person put a file in that field themselves; it is neither Hunter's attachment nor a task left for them.
     const chosen = results.filter((r) => r.action === "file" && r.done === "manual");
     const filled = results.filter((r) => r.action !== "leave" && r.done && r.done !== "manual");
@@ -175,10 +184,13 @@
 
   // The panel shows the step's last state with the files the person chose in pending fields moved from «Te tocan» to what they chose:
   // nothing is written, and what the agent and the answered questions already changed on screen stays as it was.
+  function project(view) {
+    const mine = (item) => item.action === "file" && picked.has(item.target);
+    return { ...view, left: view.left.filter((item) => !mine(item)), chosen: [...view.chosen, ...view.left.filter(mine)] };
+  }
   function draw(view) {
     base = view;
-    const mine = (item) => item.action === "file" && picked.has(item.target);
-    form.panel({ ...view, left: view.left.filter((item) => !mine(item)), chosen: [...view.chosen, ...view.left.filter(mine)] });
+    form.panel(project(view));
   }
 
   // The form agent's one turn: what the plan left, answered only from the person's own data by code. Its decisions go
@@ -188,7 +200,7 @@
     const show = (extra) => { if (step === mine && form.panelOpen()) draw({ ...summary, ...extra }); };
     const stopped = (why = "Tomaste el control de la página: el agente se detuvo y no escribió nada.") =>
       show({ agent: { filled: [], helps: [why] } });
-    if (epoch !== asked) return stopped(); // the person already touched the page: no turn is started
+    if (epoch !== asked) return stopped(stopWhy || undefined); // the person already touched the page: no turn is started
     show({ working: "El agente de Hunter está revisando lo que falta…" });
     const scope = form.scopeIds();
     const snap = form.snapshot(scope);
@@ -214,7 +226,7 @@
     const answer = await native.postMessage({ type: "agent", scope })
       .finally(() => { changed.disconnect(); clearTimeout(timer); if (waiting === mine) waiting = 0; });
     if (!answer || answer.quiet) return show({});
-    if (epoch !== asked) return stopped(replaced ? changedWords : undefined);
+    if (epoch !== asked) return stopped(replaced ? changedWords : stopWhy || undefined);
     if (answer.agente_error || !answer.ok) {
       return show({ agent: { filled: [], helps: [], error: answer.agente_error || answer.error || "El agente no respondió." } });
     }

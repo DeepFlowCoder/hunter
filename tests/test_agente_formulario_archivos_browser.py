@@ -9,7 +9,7 @@ import json
 import pytest
 
 from tests.chrome_pipe import FIXTURES, needs_chrome
-from tests.support_agente_puente import BRIDGE_JS, FORM_JS, HOSTILE, OPEN_PANEL, PANEL_TEXT, STUB, press_key
+from tests.support_agente_puente import BRIDGE_JS, FORM_JS, HOSTILE, OPEN_PANEL, PANEL_TEXT, PDF_B64, STUB, press_key, workday_page
 
 pytestmark = needs_chrome
 
@@ -262,8 +262,8 @@ def test_a_picker_that_fails_to_open_lets_the_person_keep_a_same_name_file_and_o
         page.close()
 
 
-@pytest.mark.parametrize("confirms", [True, False], ids=["person-confirms-a-file-later", "person-cancels"])
-def test_a_picker_the_window_saw_open_gets_no_copy_and_the_panel_follows_what_the_person_does(bridge_chrome, tmp_path, confirms):
+@pytest.mark.parametrize("how", ["confirms", "confirms-and-the-site-empties-the-field", "leaves-it-empty"])
+def test_a_picker_the_window_saw_open_gets_no_copy_and_the_panel_follows_what_the_person_does(bridge_chrome, tmp_path, how):
     # Intent (a field the person acted on is never rewritten, the person's control ends the agent's turn, and the panel says who
     # attached what): the window answers choosing when the person's own file panel is open; the field stays pending and no
     # request reaches the agent, and a file chosen afterwards leaves «Te tocan» for «Elegiste tú» without asking again. The
@@ -279,22 +279,32 @@ def test_a_picker_the_window_saw_open_gets_no_copy_and_the_panel_follows_what_th
           const send = window.webkit.messageHandlers.hunter.postMessage;
           window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
             ? (window.sent.push(m), Promise.resolve({handed: false, choosing: true}))
-            : send(m);""")
+            : send(m);
+          // A page that uploads the chosen file and empties the field in a handler registered before Hunter's bridge exists.
+          document.querySelector('input[type=file]').addEventListener('input', (e) => { if (window.empties) e.target.value = ''; });""")
         page.eval(FORM_JS)
         page.eval(BRIDGE_JS)
         page.wait(f"({PANEL_TEXT}).includes('No pude llenarlo')")  # pending for the person, nothing attached by Hunter
         assert page.eval("document.querySelector('input[type=file]').files.length") == 0
         assert not page.eval("window.sent.some((m) => m.type === 'agent' && !m.stop)")
         page.eval("window.changes = 0; document.addEventListener('change', () => { window.changes += 1; }, true)")
+        confirms = how != "leaves-it-empty"
         if confirms:
+            page.eval("""
+              window.panelHost = document.getElementById('mi-busqueda-panel');
+              [...window.panelHost.shadowRoot.querySelectorAll('button')].find((b) => b.textContent === 'Comprobar ahora').click();
+              window.empties = %s;""" % ("true" if how == "confirms-and-the-site-empties-the-field" else "false"))
             root = page.chrome.send("DOM.getDocument", {}, page.session)["root"]["nodeId"]
             node = page.chrome.send("DOM.querySelector", {"nodeId": root, "selector": "input[type=file]"}, page.session)["nodeId"]
             page.chrome.send("DOM.setFileInputFiles", {"files": [str(mine)], "nodeId": node}, page.session)
             page.wait(f"({PANEL_TEXT}).includes('Elegiste tú el archivo')")
             assert "No pude llenarlo" not in page.eval(PANEL_TEXT)
             kept = page.eval("(async () => { const f = document.querySelector('input[type=file]').files; return [f.length, f[0] && f[0].name, f[0] && await f[0].text()]; })()", wait=True)
-            assert kept == [1, "CV.pdf", mine.read_text()]
+            assert kept == ([0, None, None] if how == "confirms-and-the-site-empties-the-field" else [1, "CV.pdf", mine.read_text()])
             assert page.eval("window.changes") == 1
+            # The panel changed in place: the same node, with the reading made before the choice still on it, marked as out of date.
+            assert page.eval("window.panelHost === document.getElementById('mi-busqueda-panel')")
+            assert "Última comprobación" in page.eval(PANEL_TEXT) and "vuelve a comprobar" in page.eval(PANEL_TEXT)
         else:
             assert "Elegiste tú" not in page.eval(PANEL_TEXT)
     finally:
@@ -336,9 +346,11 @@ def test_a_same_name_file_that_arrives_while_the_window_denies_the_hand_off_is_t
         page.close()
 
 
-def test_a_same_name_file_the_page_announces_itself_is_kept_and_attributed_to_nobody(bridge_chrome, tmp_path):
+@pytest.mark.parametrize("when", ["after-the-picker-opened", "before-the-picker-opened"])
+def test_a_same_name_file_the_page_announces_itself_is_kept_and_attributed_to_nobody(bridge_chrome, tmp_path, when):
     # Intent (the panel says «CV subido» only for a file the window delivered, and «Elegiste tú» only for one the person chose):
-    # a page that restores a same-name file and fires its own change while Hunter's picker is open, with the window denying.
+    # a page that restores a same-name file and fires its own change, before or after Hunter's picker is asked to open, with the
+    # window denying. The turn stops, and the panel does not say the person took the page.
     page = bridge_chrome.open((FIXTURES / HOSTILE).resolve().as_uri())
     try:
         page.eval(OPEN_PANEL)
@@ -348,23 +360,28 @@ def test_a_same_name_file_the_page_announces_itself_is_kept_and_attributed_to_no
           window.webkit.messageHandlers.hunter.postMessage = (m) => m.type === "attach"
             ? (window.sent.push(m), new Promise((resolve) => { window.releaseFile = (handed) => resolve({handed}); }))
             : send(m);
-          HTMLInputElement.prototype.showPicker = function () {};""")
+          HTMLInputElement.prototype.showPicker = function () {};
+          window.restore = () => {
+            const input = document.querySelector('input[type=file]');
+            const transfer = new DataTransfer();
+            transfer.items.add(new File(["%PDF-1.4 restored by the page\\n"], "CV.pdf", {type: "application/pdf"}));
+            input.files = transfer.files;
+            input.dispatchEvent(new Event("change", {bubbles: true}));
+          };""")
         page.eval(FORM_JS)
         page.eval(BRIDGE_JS)
         page.wait("window.sent.some((m) => m.type === 'attach')")
         token = page.eval("window.sent.find((m) => m.type === 'attach').token")
+        if when == "before-the-picker-opened":
+            page.eval("window.restore()")
         assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is True
-        page.eval("""(() => {
-          const input = document.querySelector('input[type=file]');
-          const transfer = new DataTransfer();
-          transfer.items.add(new File(["%PDF-1.4 restored by the page\\n"], "CV.pdf", {type: "application/pdf"}));
-          input.files = transfer.files;
-          input.dispatchEvent(new Event("change", {bubbles: true}));
-        })()""")
+        if when == "after-the-picker-opened":
+            page.eval("window.restore()")
         page.eval("window.releaseFile(false)")
         page.wait(f"({PANEL_TEXT}).includes('No pude llenarlo')")
         text = page.eval(PANEL_TEXT)
-        assert "CV subido" not in text and "Elegiste tú" not in text
+        assert "CV subido" not in text and "Elegiste tú" not in text and "Tomaste el control" not in text
+        page.wait(f"({PANEL_TEXT}).includes('sin que lo eligieras')")  # the turn stopped for a reason that is true
         kept = page.eval("(async () => { const f = document.querySelector('input[type=file]').files; return [f.length, f[0] && f[0].name, f[0] && await f[0].text()]; })()", wait=True)
         assert kept == [1, "CV.pdf", "%PDF-1.4 restored by the page\n"]
         assert not page.eval("window.sent.some((m) => m.type === 'agent' && !m.stop)")
@@ -413,3 +430,43 @@ def test_a_file_the_person_chooses_while_hunter_waits_on_the_next_field_leaves_t
         assert kept == [1, mine.read_text()]
     finally:
         page.close()
+
+
+WORKDAY_LATE = """
+window.sent = []; window.fills = 0; window.linkedin = "https://www.linkedin.com/in/ana-ficticia";
+const labelled = (label) => MiBusquedaForm.describe().filter((f) => f.label === label).map((f) => f.id);
+const action = new URL("/jobs/1234567/applications", document.baseURI).href;
+document.querySelectorAll("form").forEach((f) => { f.setAttribute("action", action); f.setAttribute("method", "post"); });
+window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
+  window.sent.push(message);
+  if (message.type === "fill") {
+    window.fills += 1;
+    const first = window.fills === 2;
+    return Promise.resolve({ok: true, company: "Example Co", title: "Role", agente: true, warnings: [], vacancy: {destinations: [action]},
+      ...(first ? {file: {name: "CV.pdf", data: "%s"}, fields: labelled("Resume/CV").map((id) => ({id, label: "", action: "file", which: "resume"}))} : {fields: []})});
+  }
+  if (message.type === "attach") return new Promise((resolve) => { window.releaseAttach = () => resolve({handed: false, choosing: true}); });
+  if (message.stop) return Promise.resolve({stopped: true});
+  if (window.fills < 4) return Promise.resolve({ok: true, helps: [], fields: []});
+  return new Promise((resolve) => { window.releaseAgent = () => resolve({ok: true, helps: [], fields: []}); });
+}}}};
+""" % PDF_B64
+
+
+def test_a_file_hand_off_that_ends_after_the_page_moved_on_does_not_stop_the_new_steps_turn(tmp_path_factory):
+    # Intent (the person's control ends the turn of the step it happened in, and nothing of an earlier step redraws or stops the
+    # current one): the CV hand-off of an earlier step is still pending with the person's picker open while the page goes to
+    # another step and back, whose agent turn is waiting for the model when the old hand-off ends.
+    show = "document.getElementById('step1').hidden = %s; document.getElementById('step2').hidden = %s;"
+    with workday_page(tmp_path_factory, WORKDAY_LATE) as page:
+        page.eval(show % ("true", "false"))  # the second step: its CV hand-off waits on the person's open picker
+        page.wait("window.sent.some((m) => m.type === 'attach')", timeout=15)
+        page.eval(show % ("false", "true"))
+        page.wait("window.fills === 3", timeout=15)
+        page.eval(show % ("true", "false"))  # and the page comes back to a step whose turn waits for the model
+        page.wait("window.fills === 4 && window.sent.filter((m) => m.type === 'agent' && !m.stop).length === 3", timeout=15)
+        page.eval("window.releaseAttach()")
+        page.eval("window.releaseAgent()")
+        page.wait(f"!({PANEL_TEXT}).includes('está revisando') && ({PANEL_TEXT}).includes('Hunter no envió')", timeout=15)
+        assert "Tomaste el control" not in page.eval(PANEL_TEXT)
+        assert not page.eval("window.sent.some((m) => m.type === 'agent' && m.stop)")

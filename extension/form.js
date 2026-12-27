@@ -499,8 +499,37 @@
     return `La página marca algo para revisar: ${list(r.flagged)}.`;
   }
 
+  // The parts of the open panel that change when the person chooses a file in a field left pending.
+  let chosenBox = null, leftList = null, countLine = null, readingOut = null;
+  function fillChosen(summary) {
+    chosenBox.replaceChildren(...(summary.chosen || []).map((item) =>
+      el("p", `Elegiste tú el archivo de «${item.label || "(sin etiqueta)"}»: Hunter no lo reemplazó.`, "margin:4px 0")));
+  }
+  function fillLeft(summary) {
+    leftList.replaceChildren(...summary.left.map((item) => {
+      const li = el("li", "", "margin:4px 0;cursor:pointer");
+      li.append(el("b", item.label || "(sin etiqueta)"), el("span", ` · ${item.note || ""}`, "color:#6d6c66"));
+      li.addEventListener("click", () => {
+        const node = shown(item.target || controls.get(item.id));
+        if (node) node.scrollIntoView({ block: "center", behavior: "smooth" });
+      });
+      return li;
+    }));
+  }
+  // Changes the open panel in place (its rows, its mark and its count) so focus, scroll and the last reading stay; a reading
+  // made before the change is marked as no longer current, never replaced by a new one.
+  function update(summary) {
+    if (!panelOpen() || !chosenBox || !leftList || !countLine) return false;
+    countLine.textContent = `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`;
+    fillChosen(summary);
+    fillLeft(summary);
+    if (readingOut && readingOut.textContent && !readingOut.textContent.includes("Cambió algo")) readingOut.textContent += " Cambió algo después: vuelve a comprobar.";
+    return true;
+  }
+
   function panel(summary) {
     document.getElementById("mi-busqueda-panel")?.remove();
+    chosenBox = leftList = countLine = readingOut = null;
     const host = el("div");
     host.id = "mi-busqueda-panel";
     const root = host.attachShadow({ mode: "closed" });
@@ -516,9 +545,12 @@
       box.append(el("p", summary.error, "color:#a33a2a"));
     } else {
       box.append(el("div", `${summary.company} · ${summary.title}`, "color:#6d6c66;margin-bottom:6px"));
-      box.append(el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0"));
+      countLine = el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0");
+      box.append(countLine);
       if (summary.upload) box.append(el("p", `CV subido: ${summary.upload.name} (${summary.upload.source})`, "margin:4px 0"));
-      for (const item of summary.chosen || []) box.append(el("p", `Elegiste tú el archivo de «${item.label || "(sin etiqueta)"}»: Hunter no lo reemplazó.`, "margin:4px 0"));
+      chosenBox = el("div");
+      box.append(chosenBox);
+      fillChosen(summary);
       if (summary.noteUpload) box.append(el("p", `Nota subida como archivo: ${summary.noteUpload.name}`, "margin:4px 0"));
       if (summary.working) box.append(el("p", summary.working, "color:#1f5f8b;margin:4px 0"));
       if (summary.agent) {
@@ -528,17 +560,9 @@
         if (summary.agent.error) box.append(el("p", summary.agent.error, "color:#a33a2a;margin:4px 0"));
       }
       for (const warning of summary.warnings) box.append(el("p", `⚠ ${warning}`, "color:#a35f00;margin:4px 0"));
-      const list = el("ul", "", "padding-left:16px;margin:6px 0");
-      for (const item of summary.left) {
-        const li = el("li", "", "margin:4px 0;cursor:pointer");
-        li.append(el("b", item.label || "(sin etiqueta)"), el("span", ` · ${item.note || ""}`, "color:#6d6c66"));
-        li.addEventListener("click", () => {
-          const node = shown(item.target || controls.get(item.id));
-          if (node) node.scrollIntoView({ block: "center", behavior: "smooth" });
-        });
-        list.append(li);
-      }
-      box.append(list);
+      leftList = el("ul", "", "padding-left:16px;margin:6px 0");
+      fillLeft(summary);
+      box.append(leftList);
     }
     const note = el("p", "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. Hunter no envió la solicitud.",
       "font-weight:600;color:#1f5f8b;margin:8px 0 0");
@@ -546,6 +570,7 @@
     if (typeof summary.check === "function") {
       const out = el("p", "", "margin:6px 0;font-weight:600");
       out.setAttribute("aria-live", "polite");
+      readingOut = out;
       const again = el("button", "Comprobar ahora", "margin:8px 0 0;padding:8px 12px;min-height:44px;cursor:pointer;"
         + "background:#fff;color:#1c1c1a;border:1px solid #1f5f8b;border-radius:6px;font:inherit");
       again.addEventListener("click", () => {
@@ -894,5 +919,5 @@
 
   const panelOpen = () => Boolean(document.getElementById("mi-busqueda-panel"));
 
-  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, panelOpen, hasForm, press, watchSteps, inspect, scopeIds, snapshot, rebind, intact, targetOf: (id) => controls.get(id) });
+  globalThis.MiBusquedaForm = Object.freeze({ describe, apply, mark, panel, panelOpen, hasForm, press, watchSteps, inspect, scopeIds, snapshot, rebind, intact, update, targetOf: (id) => controls.get(id) });
 })();

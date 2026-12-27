@@ -5,19 +5,15 @@ cannot make the agent leave a guard. The page is described by the real extension
 with a scripted model, and its decisions go through the same `apply` the window uses. Nothing is submitted or pressed,
 what the person typed stays, and the sensitive controls stay empty. Synthetic page; a real model is not exercised.
 """
-import contextlib
-import functools
-import http.server
 import json
-import threading
 
 import pytest
 
 from tooling import agente_formulario as agent, fill_window, prefill
-from tests.chrome_pipe import FIXTURES, Chrome, needs_chrome
+from tests.chrome_pipe import FIXTURES, needs_chrome
 from tests.support_comprobar import PANEL, WATCH, shown_sentence
 from tests.support_agente_formulario import DATA, ROLE, TODAY, Reads, script
-from tests.support_agente_puente import BRIDGE_JS, FORM_JS, HOSTILE, OPEN_PANEL, PANEL_TEXT, PDF_B64, STUB, press_key
+from tests.support_agente_puente import BRIDGE_JS, FORM_JS, HOSTILE, OPEN_PANEL, PANEL_TEXT, PDF_B64, STUB, press_key, workday_page
 from tests.support_prefill import ANA
 
 pytestmark = needs_chrome
@@ -550,33 +546,6 @@ window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
     .map((id) => ({id, label: "", action: "fill", value: window.linkedin}))}), 300));
 }}}};
 """ % PDF_B64
-
-
-@contextlib.contextmanager
-def workday_page(tmp_path_factory, stub):
-    class Quiet(http.server.SimpleHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-    handler = functools.partial(Quiet, directory=str(FIXTURES))
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    host = "example.wd1.myworkdayjobs.com"
-    browser = Chrome(tmp_path_factory.mktemp("chrome-workday"), extra=(f"--host-resolver-rules=MAP {host} 127.0.0.1",))
-    page = None
-    try:
-        page = browser.open(f"http://{host}:{server.server_address[1]}/workday.html")
-        page.eval(OPEN_PANEL)
-        page.eval(stub)
-        page.eval(FORM_JS)
-        page.eval(BRIDGE_JS)
-        page.wait("window.sent.some((m) => m.type === 'agent')")
-        yield page
-    finally:
-        if page:
-            page.close()
-        browser.close()
-        server.shutdown()
 
 
 def test_two_workday_steps_each_get_their_turn_and_end_with_the_final_panel_in_chrome(tmp_path_factory):

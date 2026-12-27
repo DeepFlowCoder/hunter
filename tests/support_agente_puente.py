@@ -4,11 +4,15 @@ Intent: the bridge tests of two modules run the same real extension code and bri
 so the stand-in and the readers of the panel live once.
 """
 import base64
+import contextlib
+import functools
+import http.server
+import threading
 from pathlib import Path
 
 import pytest
 
-from tests.chrome_pipe import EXTENSION, Chrome
+from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome
 
 FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")
 HOSTILE = "../formulario/hostil.html"
@@ -50,3 +54,31 @@ def bridge_chrome(tmp_path_factory):
     browser = Chrome(tmp_path_factory.mktemp("chrome-profile"))
     yield browser
     browser.close()
+
+
+@contextlib.contextmanager
+def workday_page(tmp_path_factory, stub, before="", ready="window.sent.some((m) => m.type === 'agent')"):
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+    handler = functools.partial(Quiet, directory=str(FIXTURES))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    host = "example.wd1.myworkdayjobs.com"
+    browser = Chrome(tmp_path_factory.mktemp("chrome-workday"), extra=(f"--host-resolver-rules=MAP {host} 127.0.0.1",))
+    page = None
+    try:
+        page = browser.open(f"http://{host}:{server.server_address[1]}/workday.html")
+        page.eval(before or "0")
+        page.eval(OPEN_PANEL)
+        page.eval(stub)
+        page.eval(FORM_JS)
+        page.eval(BRIDGE_JS)
+        page.wait(ready)
+        yield page
+    finally:
+        if page:
+            page.close()
+        browser.close()
+        server.shutdown()
