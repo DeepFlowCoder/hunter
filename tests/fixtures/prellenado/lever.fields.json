@@ -5,8 +5,7 @@
   "type": "file",
   "name": "resume",
   "label": "Resume/CV✱ ATTACH RESUME/CV",
-  "options": [],
-  "required": true
+  "options": []
  },
  {
   "id": "f1",
@@ -14,8 +13,7 @@
   "type": "text",
   "name": "name",
   "label": "Full name✱",
-  "options": [],
-  "required": true
+  "options": []
  },
  {
   "id": "f2",
@@ -23,8 +21,7 @@
   "type": "email",
   "name": "email",
   "label": "Email✱",
-  "options": [],
-  "required": true
+  "options": []
  },
  {
   "id": "f3",
@@ -102,8 +99,7 @@
   "options": [
    "Yes",
    "No"
-  ],
-  "required": true
+  ]
  },
  {
   "id": "f12",

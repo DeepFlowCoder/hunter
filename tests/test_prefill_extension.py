@@ -56,7 +56,8 @@ def test_describe_reads_labels_and_options_never_values(chrome, system):
     page, context = load(chrome, system, "content-script")
     try:
         recorded = json.loads((FIXTURES / f"{system}.fields.json").read_text(encoding="utf-8"))
-        assert page.eval("MiBusquedaForm.describe()", context) == recorded
+        # greenhouse-reglas is the window's reading, which also records which questions the page marks required
+        assert page.eval("MiBusquedaForm.describe(%s)" % ("{windowOnly: true}" if system == "greenhouse-reglas" else ""), context) == recorded
         names = {f["name"] for f in recorded}
         assert not names & {"g-recaptcha-response", "h-captcha-response", "linkedInData"}
     finally:

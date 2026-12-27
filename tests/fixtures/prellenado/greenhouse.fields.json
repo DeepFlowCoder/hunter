@@ -5,8 +5,7 @@
   "type": "text",
   "name": "first_name",
   "label": "First Name*",
-  "options": [],
-  "required": true
+  "options": []
  },
  {
   "id": "f1",
@@ -14,8 +13,7 @@
   "type": "text",
   "name": "last_name",
   "label": "Last Name*",
-  "options": [],
-  "required": true
+  "options": []
  },
  {
   "id": "f2",
@@ -31,8 +29,7 @@
   "type": "email",
   "name": "email",
   "label": "Email*",
-  "options": [],
-  "required": true
+  "options": []
  },
  {
   "id": "f4",
@@ -56,8 +53,7 @@
   "type": "file",
   "name": "resume",
   "label": "Resume/CV*",
-  "options": [],
-  "required": true
+  "options": []
  },
  {
   "id": "f7",
@@ -92,8 +88,7 @@
   "options": [
    "Yes",
    "No"
-  ],
-  "required": true
+  ]
  },
  {
   "id": "f11",

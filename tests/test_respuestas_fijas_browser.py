@@ -32,6 +32,9 @@ OPEN_PANEL = """(() => { const real = Element.prototype.attachShadow; window.pan
   Element.prototype.attachShadow = function (init) { const root = real.call(this, {...init, mode: "open"}); window.panels.push(root); return root; };
 })()"""
 LOADS = iter(range(1000))
+VACANCY = json.dumps({"destinations": [FORM_URL]})  # what the door sends with its answer for this vacancy
+# The vacancy's application form posts to the application address the app builds for it: the one positive sign of which form it is.
+APPLICATION_FORM = "document.querySelectorAll('form').forEach((f) => {{ f.setAttribute('method', 'post'); f.setAttribute('action', {url}); }})"
 
 
 @pytest.fixture(scope="module")
@@ -41,13 +44,14 @@ def chrome(tmp_path_factory):
     browser.close()
 
 
-def run_bridge(chrome, running, role, fixture="greenhouse-reglas", saved=None, before="", at_answer="", url=FORM_URL):
+def run_bridge(chrome, running, role, fixture="greenhouse-reglas", saved=None, before="", at_answer="", url=FORM_URL, action=None):
     """Saves the rules and opens the fixture. The bridge's own native message is read, its fields go to the real door and
     the door's answer is what the bridge gets back; `at_answer` runs just before, as a page changing under the person would."""
     b = running.browser
     scope = {"salary_scope": role} if (saved or ALL).get("salary") else {}
     assert b.post(BASE, {"csrf": b.csrf(), **(saved or ALL), **scope})[0] == 303
     page = chrome.open((FIXTURES / f"{fixture}.html").as_uri())
+    page.eval(APPLICATION_FORM.format(url=json.dumps(action or url)))
     context = page.isolated()
     page.eval(OPEN_PANEL, context)
     page.eval(FORM_JS, context)
@@ -118,15 +122,15 @@ def test_a_box_the_person_unticks_is_not_ticked_again_by_a_later_step_even_when_
     try:
         page.eval("""(() => { const old = document.getElementById('terms'); const label = old.closest('label');
           const fresh = old.cloneNode(true); fresh.checked = false; old.replaceWith(fresh); })()""")
-        raw = page.eval("MiBusquedaForm.describe()", context)
+        raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
         assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
         status, answer = win(running.app, "/llenar/ventana/llenar",
                              {"key": role, "load": "again", "url": FORM_URL, "main": True, "fields": raw}, cred=credential(running))
-        page.eval("MiBusquedaForm.describe().length", context)
+        page.eval("MiBusquedaForm.describe({windowOnly: true}).length", context)
         assert status == 200 and [d["label"] for d in answer["fields"] if d["action"] == "tick" and d.get("origin") == "regla"] \
             == ["I agree to the Terms of Use and the Privacy Policy*", "I certify that the information in this application is true and complete",
                 "Send me the marketing newsletter"]
-        page.eval(f"MiBusquedaForm.apply({json.dumps(answer['fields'])}, {{}}, {{onlyEmpty: true, windowOnly: true}})", context, wait=True)
+        page.eval(f"MiBusquedaForm.apply({json.dumps(answer['fields'])}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert checked(page, "terms") is False  # the person's untick stands though the node was replaced
     finally:
         page.close()
@@ -136,12 +140,12 @@ def test_a_ticked_box_found_at_a_later_step_against_a_saved_no_is_reported_not_s
     page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "no"})
     try:
         page.eval("document.getElementById('newsletter').checked = true")
-        raw = page.eval("MiBusquedaForm.describe()", context)
+        raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
         assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
         status, answer = win(running.app, "/llenar/ventana/llenar",
                              {"key": role, "load": "later", "url": FORM_URL, "main": True, "fields": raw}, cred=credential(running))
-        page.eval("MiBusquedaForm.describe().length", context)
-        results = page.eval(f"MiBusquedaForm.apply({json.dumps(answer['fields'])}, {{}}, {{onlyEmpty: true, windowOnly: true}})",
+        page.eval("MiBusquedaForm.describe({windowOnly: true}).length", context)
+        results = page.eval(f"MiBusquedaForm.apply({json.dumps(answer['fields'])}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})",
                             context, wait=True)
         by = {r["label"]: r for r in results if r["action"] == "off"}
         assert by["Send me the marketing newsletter"]["done"] is False and checked(page, "newsletter") is True
@@ -166,16 +170,16 @@ def test_nothing_is_written_when_the_page_changes_while_the_door_answers(chrome,
 def test_the_extension_world_never_ticks_a_box_even_when_told_to(chrome, running, role):
     page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "no"})
     try:
-        terms = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["name"] == "terms")
+        terms = next(f for f in page.eval("MiBusquedaForm.describe({windowOnly: true})", context) if f["name"] == "terms")
         tick = json.dumps({"id": terms["id"], "label": terms["label"], "action": "tick", "origin": "regla", "category": "consent_required"})
         extension = page.eval(f"MiBusquedaForm.apply([{tick}], {{}})", context, wait=True)[0]
         assert extension["done"] is False and checked(page, "terms") is False
-        pay = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["label"] == "What is your expected salary range?")
+        pay = next(f for f in page.eval("MiBusquedaForm.describe({windowOnly: true})", context) if f["label"] == "What is your expected salary range?")
         fill = json.dumps({"id": pay["id"], "label": pay["label"], "action": "fill", "value": "MXN 90,000 per month", "origin": "regla",
                            "category": "sueldo"})
         assert page.eval(f"MiBusquedaForm.apply([{fill}], {{}})", context, wait=True)[0]["done"] is False
         assert page.eval("document.getElementById('question_15').value") == ""  # a menu is as closed to the extension as a box
-        window = page.eval(f"MiBusquedaForm.apply([{tick}], {{}}, {{windowOnly: true}})", context, wait=True)[0]
+        window = page.eval(f"MiBusquedaForm.apply([{tick}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)[0]
         assert window["done"] is True and checked(page, "terms") is True  # the same valid decision: only windowOnly differs
     finally:
         page.close()
@@ -215,13 +219,13 @@ def test_a_salary_the_person_clears_is_not_filled_again_at_the_next_step(chrome,
     try:
         assert page.eval("document.getElementById('question_15').value") == "2"
         page.eval("document.getElementById('question_15').value = ''")
-        raw = page.eval("MiBusquedaForm.describe()", context)
+        raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
         assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
         status, answer = win(running.app, "/llenar/ventana/llenar",
                              {"key": role, "load": "step2", "url": FORM_URL, "main": True, "fields": raw}, cred=credential(running))
         assert status == 200 and any(d["label"] == "What is your expected salary range?" and d["action"] == "fill" for d in answer["fields"])
-        page.eval("MiBusquedaForm.describe().length", context)
-        page.eval(f"MiBusquedaForm.apply({json.dumps(answer['fields'])}, {{}}, {{onlyEmpty: true, windowOnly: true}})", context, wait=True)
+        page.eval("MiBusquedaForm.describe({windowOnly: true}).length", context)
+        page.eval(f"MiBusquedaForm.apply({json.dumps(answer['fields'])}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
         assert page.eval("document.getElementById('question_15').value") == ""
     finally:
         page.close()
@@ -264,19 +268,20 @@ def test_a_consent_that_stopped_being_required_is_not_written(chrome, running, r
 
 def test_a_group_disabled_option_is_neither_described_nor_chosen_and_a_required_radio_group_says_so(chrome):
     page = chrome.open((FIXTURES / "greenhouse-reglas.html").as_uri())
+    page.eval(APPLICATION_FORM.format(url=json.dumps(FORM_URL)))
     context = page.isolated()
     try:
         page.eval(FORM_JS, context)
-        page.eval("""document.body.insertAdjacentHTML('beforeend', `
+        page.eval("""document.getElementById('application-form').insertAdjacentHTML('beforeend', `
           <select id=grouped><option value=''>Select</option><optgroup label=g disabled><option value=1>Woman</option></optgroup>
             <option value=2>Man</option></select>
           <fieldset><legend>Do you accept the data processing terms?</legend>
             <label><input type=radio name=dp value=y required> Yes</label><label><input type=radio name=dp value=n required> No</label></fieldset>`)""")
-        select = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["options"] == ["Man"])
-        chosen = page.eval(f"MiBusquedaForm.apply([{json.dumps({'id': select['id'], 'action': 'fill', 'value': 'Woman', 'label': select['label']})}], {{}})",
-                           context, wait=True)[0]
+        select = next(f for f in page.eval("MiBusquedaForm.describe({windowOnly: true})", context) if f["options"] == ["Man"])
+        rule = {"id": select["id"], "action": "fill", "value": "Woman", "label": select["label"], "origin": "regla", "category": "demografica"}
+        chosen = page.eval(f"MiBusquedaForm.apply([{json.dumps(rule)}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)[0]
         assert chosen["done"] is False and page.eval("document.getElementById('grouped').value") == ""
-        radios = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["kind"] == "radio" and f["name"] == "dp")
+        radios = next(f for f in page.eval("MiBusquedaForm.describe({windowOnly: true})", context) if f["kind"] == "radio" and f["name"] == "dp")
         assert radios.get("required") is True
     finally:
         page.close()
@@ -329,13 +334,17 @@ def test_only_the_questions_own_marks_make_it_required(chrome):
             <label><input type=radio name=plain value=y> Yes</label><label><input type=radio name=plain value=n> No</label></div>
           <fieldset><legend>Your consents *</legend>
             <div><label><input type=radio name=r1 value=y> Yes</label><label><input type=radio name=r1 value=n> No</label></div>
-            <div><label><input type=radio name=r2 value=y> Yes</label><label><input type=radio name=r2 value=n> No</label></div></fieldset>`)""")
-        described = page.eval("MiBusquedaForm.describe()", context)
+            <div><label><input type=radio name=r2 value=y> Yes</label><label><input type=radio name=r2 value=n> No</label></div></fieldset>
+          <div role=group aria-label="Marketing consents *"><label><input type=radio name=s1 value=y> Yes</label><label><input type=radio name=s1 value=n> No</label>
+            <label><input type=radio name=s2 value=y> Yes</label><label><input type=radio name=s2 value=n> No</label></div>`)""")
+        described = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
         found = {f["name"]: f.get("required", False) for f in described}
         assert all("Your consents" not in f["label"] for f in described if f["name"] in {"r1", "r2"})  # a legend over two questions names neither
         assert found["r1"] is False and found["r2"] is False
         assert found["shared1"] is False and found["shared2"] is False  # a legend over two questions marks neither
         assert found["grp"] is True and found["plain"] is False
+        assert found["s1"] is False and found["s2"] is False  # a group name over two questions marks neither
+        assert all("Marketing consents" not in f["label"] for f in described if f["name"] in {"s1", "s2"})
     finally:
         page.close()
 
@@ -353,49 +362,62 @@ def workday_chrome(tmp_path_factory):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     port = server.server_address[1]
     browser = Chrome(tmp_path_factory.mktemp("workday-profile"), extra=(
-        f"--host-resolver-rules=MAP tenant.wd5.myworkdayjobs.com 127.0.0.1:{port}",))
+        f"--host-resolver-rules=MAP example.wd1.myworkdayjobs.com 127.0.0.1:{port}",))
     yield browser, port
     browser.close()
     server.shutdown()
 
 
-def answer_next(page, context, running, role, seen, load):
-    """Answers the bridge's next native message through the real door, as the macOS window program would."""
+WORKDAY = "https://example.wd1.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Engineer_JR0001"
+
+
+def answer_next(page, context, running, role, seen):
+    """Answers the bridge's next native message through the real door with the one load the window opened, as the macOS
+    window program would."""
     page.wait(f"window.sent.length > {seen}", context=context)
     sent = page.eval(f"window.sent[{seen}].fields", context)
-    assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
     status, answer = win(running.app, "/llenar/ventana/llenar",
-                         {"key": role, "load": load, "url": FORM_URL, "main": True, "fields": sent}, cred=credential(running))
+                         {"key": role, "load": "wd-load", "url": WORKDAY, "main": True, "fields": sent}, cred=credential(running))
     assert status == 200
     page.eval(f"window.sent[{seen}].resolve({json.dumps({'ok': True, **answer})})", context)
     return answer
 
 
-def test_a_correction_survives_the_next_workday_step_the_bridges_own_watcher_runs(workday_chrome, running, role):
+def test_a_correction_survives_the_next_workday_step_the_person_opens_with_their_own_click(workday_chrome, running, role):
+    """Intent (the approved plan, «a person's own untick is never undone by a later step»): on a real Workday vacancy, with
+    one «Llenar en Hunter» and one page load, the person unticks a consent and presses Save and Continue; the page shows its
+    next question, the bridge's own step watcher asks the door again and the correction stands. Nothing is sent."""
     chrome, port = workday_chrome
     b = running.browser
-    assert b.post(BASE, {"csrf": b.csrf(), "consent_consent_required": "yes", "consent_marketing": "no"})[0] == 303
-    page = chrome.open(f"http://tenant.wd5.myworkdayjobs.com:{port}/workday-reglas.html")
+    assert b.post(BASE, {"csrf": b.csrf(), "consent_consent_required": "yes", "consent_certify_truth": "yes", "consent_marketing": "no"})[0] == 303
+    sqlite3.connect(running.db).execute("UPDATE opportunities SET url=? WHERE key=?", (WORKDAY, role)).connection.commit()
+    assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200  # the only opening
+    page = chrome.open(f"http://example.wd1.myworkdayjobs.com:{port}/workday-reglas.html")
     context = page.isolated()
     try:
+        page.eval(APPLICATION_FORM.format(url=json.dumps(WORKDAY)))
         page.eval(OPEN_PANEL, context)
         page.eval(FORM_JS, context)
         page.eval("""globalThis.webkit = {messageHandlers: {hunter: {postMessage: (m) => new Promise((resolve) => {
           (window.sent = window.sent || []).push({fields: m.fields, resolve}); })}}};""", context)
         page.eval(BRIDGE_JS, context)
-        first = answer_next(page, context, running, role, 0, "wd1")
+        first = answer_next(page, context, running, role, 0)
         assert any(d["action"] == "tick" and d["label"].startswith("I agree to the Terms") for d in first["fields"])
         page.wait("window.panels && window.panels.length", context=context)
         assert checked(page, "terms") is True  # the saved yes was written at the first step
         page.eval("document.getElementById('terms').click()")  # the person unticks it, as with any consent they changed their mind on
         assert checked(page, "terms") is False
-        page.eval("document.getElementById('follow').hidden = false")  # the page shows its next question: the watcher fills again
-        answer = answer_next(page, context, running, role, 1, "wd2")
+        page.eval("document.getElementById('save-continue').click()")  # the person's own press: the page shows its next question
+        answer = answer_next(page, context, running, role, 1)
         assert any(d["action"] == "tick" and d["label"].startswith("I agree to the Terms") for d in answer["fields"])  # the door asks again
         page.wait("window.panels.length >= 2", context=context)
         assert checked(page, "terms") is False  # the correction stands after the second pass
-        assert checked(page, "newsletter") is False and page.eval("window.sent.length", context) == 2
-        assert page.eval("window.submitted") == 0 and page.eval("window.clicked") == 0  # no button pressed
+        assert checked(page, "truth") is True and checked(page, "newsletter") is False and page.eval("window.sent.length", context) == 2
+        # the rule that still stands stays in the panel of the new step; the one the person corrected is theirs now
+        assert "I certify that the information in this application is true and complete" in rows(page, context)
+        assert not any(row.startswith("I agree to the Terms") for row in rows(page, context))
+        assert page.eval("window.submitted") == 0
+        assert page.eval("window.clicked") == 1  # Hunter pressed no button: the one is the person's Save and Continue
     finally:
         page.close()
 
@@ -417,11 +439,163 @@ def test_an_ordinary_chrome_fill_still_accepts_a_menu_the_form_rebuilds_but_a_ru
     try:
         page.eval("""(() => { const s = document.getElementById('question_15'); s.value = '';
           s.addEventListener('change', () => { const v = s.value; s.innerHTML = s.innerHTML; s.value = v; }); })()""")  # the form rebuilds its options on change
-        menu = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["label"] == "What is your expected salary range?")
+        menu = next(f for f in page.eval("MiBusquedaForm.describe({windowOnly: true})", context) if f["label"] == "What is your expected salary range?")
         decision = {"id": menu["id"], "label": menu["label"], "action": "fill", "value": "MXN 90,000 per month"}
         assert page.eval(f"MiBusquedaForm.apply([{json.dumps(decision)}], {{}})", context, wait=True)[0]["done"] is True  # as it always was
         page.eval("document.getElementById('question_15').value = ''")
         rule = json.dumps({**decision, "origin": "regla", "category": "sueldo"})
-        assert page.eval(f"MiBusquedaForm.apply([{rule}], {{}}, {{windowOnly: true}})", context, wait=True)[0]["done"] is False
+        assert page.eval(f"MiBusquedaForm.apply([{rule}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)[0]["done"] is False
+    finally:
+        page.close()
+
+
+REGLAS = json.loads((FIXTURES / "greenhouse-reglas.fields.json").read_text(encoding="utf-8"))
+GREENHOUSE = json.loads((FIXTURES / "greenhouse.fields.json").read_text(encoding="utf-8"))
+SALARY = "What is your expected salary range?"
+SPONSORSHIP = "Will you now or in the future require visa sponsorship to work in the United States?*"
+PRESS = """((label, typed) => {
+  const button = [...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === label);
+  if (button.length !== 1) throw new Error(`${button.length} buttons say ${label}`);
+  const form = button[0].form;
+  if (!form) throw new Error(`${label} belongs to no form`);
+  for (const [name, value] of Object.entries(typed)) {
+    const field = form.elements[name];
+    if (!field || field.disabled) throw new Error(`no field ${name} beside ${label}`);
+    field.value = value;
+  }
+  let sent;
+  document.addEventListener('submit', (event) => { event.preventDefault(); sent = {action: event.target.getAttribute('action'),
+    fields: [...new FormData(event.target, event.submitter)]}; }, true);
+  button[0].click();
+  return sent;
+})"""
+
+
+def press_button(chrome, tmp_path, html, label, **typed):
+    """Opens the screen in Chrome, fills what the person typed into the fields beside the button and presses the real
+    button: the form data is what the browser itself would send (a form the page's markup nested is not one of them)."""
+    path = tmp_path / f"screen-{next(LOADS)}.html"
+    path.write_text(html, encoding="utf-8")
+    page = chrome.open(path.as_uri())
+    try:
+        sent = page.eval(f"{PRESS}({json.dumps(label)}, {json.dumps(typed)})")
+    finally:
+        page.close()
+    assert sent, f"pressing {label} sent nothing"
+    return sent["action"], dict(sent["fields"])
+
+
+def door(running, role, raw, load):
+    assert win(running.app, "/llenar/ventana/abrir", {"key": role}, cred=credential(running))[0] == 200
+    status, answer = win(running.app, "/llenar/ventana/llenar", {"key": role, "load": load, "url": FORM_URL, "main": True, "fields": raw},
+                         cred=credential(running))
+    assert status == 200
+    return {d["label"]: d for d in answer["fields"]}
+
+
+def test_save_edit_and_delete_a_salary_and_an_eligibility_rule_with_the_real_buttons_and_see_the_window_follow(chrome, running, role, tmp_path):
+    """Intent (the approved plan: the person can save, change and undo a rule): each step presses the screen's own button in
+    Chrome and the next fill at the real door follows it."""
+    b = running.browser
+
+    def press(html, label, **typed):
+        action, fields = press_button(chrome, tmp_path, html, label, **typed)
+        assert b.post(action, fields)[0] == 303
+
+    press(b.get(BASE)[2], "Guardar mis respuestas", salary=PAY, salary_scope=role)
+    assert PAY in b.get(BASE)[2]
+    got = door(running, role, REGLAS, "l2")
+    assert (got[SALARY]["action"], got[SALARY]["value"]) == ("fill", PAY)
+    press(b.get(BASE)[2], "Guardar mis respuestas", salary="MXN 100,000 per month", salary_scope=role)  # the edit
+    assert door(running, role, REGLAS, "l3")[SALARY]["value"] == "MXN 100,000 per month"
+    press(b.get(BASE)[2], "Borrar")  # the saved salary's own button
+    assert "MXN 100,000" not in b.get(BASE)[2]
+    got = door(running, role, REGLAS, "l4")
+    assert got[SALARY]["action"] == "leave" and "value" not in got[SALARY]  # revoked: the window leaves it to the person
+    press(b.get(BASE)[2], "Guardar respuesta", pregunta=SPONSORSHIP.rstrip("*"), respuesta="No")
+    got = door(running, role, GREENHOUSE, "l5")
+    assert (got[SPONSORSHIP]["action"], got[SPONSORSHIP]["value"], got[SPONSORSHIP]["origin"]) == ("fill", "No", "regla")
+    press(b.get("/prellenado")[2], "Borrar")
+    assert door(running, role, GREENHOUSE, "l6")[SPONSORSHIP]["action"] == "leave"  # revoked from Mis datos, and the window stops applying it
+
+
+def test_a_lone_form_that_posts_somewhere_else_gets_no_rule(chrome, running, role):
+    """Intent (the approved plan: rules apply to the vacancy's own application form): an alerts form alone on the right page
+    still has no saved answer written, whatever its address was from the start."""
+    page, context = run_bridge(chrome, running, role, action="https://alerts.example.test/subscribe")
+    try:
+        assert checked(page, "terms") is False and checked(page, "truth") is False and checked(page, "newsletter") is False
+        assert page.eval("document.getElementById('question_15').value") == ""
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("late, ticked", [("", True), ("""document.getElementById('application-form').insertAdjacentHTML('beforeend',
+    '<label><input type=radio name=dp value=again> Yes</label>')""", False)])
+def test_a_radio_added_to_the_group_after_it_was_read_leaves_the_question_to_the_person(chrome, running, role, late, ticked):
+    """Intent (plan: a rule needs exactly one equivalent option): a third option equal to the planned one, added to the same
+    group in the same form outside its container before the answer arrives, makes the saved answer ambiguous; without it the
+    same question is answered, which shows the question is a real rule."""
+    page, context = run_bridge(chrome, running, role, before="""document.getElementById('application-form').insertAdjacentHTML('beforeend',
+      `<div id=dpbox><fieldset><legend>I accept the data processing terms*</legend>
+       <label><input type=radio name=dp value=y> Yes</label><label><input type=radio name=dp value=n> No</label></fieldset></div>`)""",
+                               at_answer=late)
+    try:
+        assert page.eval("[...document.getElementsByName('dp')].some((r) => r.checked)") is ticked
+        assert checked(page, "truth") is True  # an unrelated question still gets its saved yes
+    finally:
+        page.close()
+
+
+def test_an_edit_before_the_next_reading_is_kept_even_if_the_page_replaced_the_control(chrome, running, role):
+    """Intent (plan: a person's correction is never undone): the person ticks a consent no rule covered yet and the page swaps
+    the node; a rule saved afterwards, read at the next step, finds a new node, yet the question is still the person's."""
+    page, context = run_bridge(chrome, running, role, saved={"consent_marketing": "no"})
+    try:
+        page.eval("""(() => { const old = document.getElementById('terms'); old.click(); const fresh = old.cloneNode(true);
+          fresh.checked = false; old.replaceWith(fresh); })()""")
+        b = running.browser
+        assert b.post(BASE, {"csrf": b.csrf(), "consent_consent_required": "yes", "consent_marketing": "no"})[0] == 303
+        raw = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
+        fields = door(running, role, raw, "again")
+        assert fields["I agree to the Terms of Use and the Privacy Policy*"]["action"] == "tick"  # the door asks for it now
+        page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
+        assert checked(page, "terms") is False
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("pressed, done", [(None, True), (1, False)])
+def test_a_yes_no_button_the_person_pressed_that_only_changes_its_class_stops_the_rule(chrome, running, role, pressed, done):
+    """Intent (plan: a person's correction is never undone): such a button sends no input or change event, so the click itself
+    is the edit; without it the same rule presses Yes, which shows the question is a real rule."""
+    page, context = run_bridge(chrome, running, role)
+    try:
+        page.eval("""document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div id=ash><label>Are you a veteran?</label>
+          <button type=button class=opt>Yes</button><button type=button class=opt>No</button></div>`);
+          for (const b of document.querySelectorAll('#ash button')) b.addEventListener('click', () => { for (const o of document.querySelectorAll('#ash button')) o.classList.toggle('on', o === b); });""")
+        question = next(f for f in page.eval("MiBusquedaForm.describe({windowOnly: true})", context) if f["kind"] == "buttons")
+        if pressed is not None:
+            page.eval(f"document.querySelectorAll('#ash button')[{pressed}].click()")  # the person picks No
+        rule = {"id": question["id"], "label": question["label"], "action": "fill", "value": "Yes", "origin": "regla", "category": "demografica"}
+        assert page.eval(f"MiBusquedaForm.apply([{json.dumps(rule)}], {{}}, {{windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)[0]["done"] is done
+        assert page.eval("document.querySelector('#ash button.on').textContent") == ("Yes" if done else "No")
+    finally:
+        page.close()
+
+
+def test_the_extensions_reading_keeps_a_legend_over_a_field_that_is_not_a_choice_and_never_marks_required(chrome):
+    """Intent (plan: the extension's path is unchanged): only the window's reading is strict about what a legend names."""
+    page = chrome.open((FIXTURES / "greenhouse-reglas.html").as_uri())
+    context = page.isolated()
+    try:
+        page.eval(FORM_JS, context)
+        page.eval("""document.body.insertAdjacentHTML('beforeend', `<fieldset><legend>Work authorization</legend>
+          <label><input type=radio name=wa value=y required> Yes</label><label><input type=radio name=wa value=n required> No</label>
+          <label>Details <input type=text name=wa_details></label></fieldset>`)""")
+        ordinary = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["name"] == "wa")
+        assert ordinary["label"] == "Work authorization" and "required" not in ordinary
+        strict = next(f for f in page.eval("MiBusquedaForm.describe({windowOnly: true})", context) if f["name"] == "wa")
+        assert strict["label"] != "Work authorization" and strict["required"] is True
     finally:
         page.close()

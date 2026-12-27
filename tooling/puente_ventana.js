@@ -156,19 +156,7 @@
 
   async function fill(onlyEmpty = false) {
     const page = location.href;
-    epoch += 1;
-    step += 1;
-    stopWaiting();
-    const asked = epoch;
-    const mine = step;
-    watching.abort();
-    watching = new AbortController();
-    picked = new Set();
-    foreign = new Set();
-    base = null;
-    stopWhy = null;
-    const described = form.describe();
-    const answer = await native.postMessage({ type: "fill", fields: described });
+    const answer = await native.postMessage({ type: "fill", fields: form.describe({ windowOnly: true }) });
     if (!answer || answer.quiet) return { ok: false, quiet: true };
     if (!answer.ok) {
       form.panel({ error: answer.error || "Hunter no respondió." });

@@ -437,16 +437,19 @@ passes `standing=True` for a known system's main frame; `fill_plan` then applies
 - **What never converts.** «¿Usaste IA?» and any label that mentions AI use; a legal text outside the saved types
   (arbitration, background check, non-compete, confidentiality, waivers), in any category; a consent no saved type names; the
   accommodations question when you saved a disability answer; and any page outside the known systems.
-- **In the window.** `form.js` writes a rule only when `puente_ventana.js` passes `windowOnly` (the extension never does), and
-  only into the question `describe()` read: the same page, label and options the plan judged, with every real control of the
-  question (each radio, each Yes/No button) inside the page's one form. If the described controls sit in no form or in more
-  than one (an alerts form beside the application), or the form's destination changed since, nothing is written: the door
-  already checked the page is the vacancy's, and nothing finer says which form is the application. The control and its
-  option group are enabled, the person never edited it (an edit that was put back counts, and is kept for later steps), the
-  consent is still marked required by its own control or group, and the planned option is still enabled. A box is only
-  ticked, never unticked, and one you unticked is remembered by question, so a replaced node changes nothing. A field filled
-  from your rule is outlined dashed green; the panel adds a «Con tu regla (n)» list with their labels. Hunter still never
-  presses Enviar.
+- **In the window.** `form.js` writes a rule only when `puente_ventana.js` passes `windowOnly` to `describe()` and `apply()` (the
+  extension never does, and its reading, its labels and its menu choice stay as they were), and only into the question
+  `describe()` read: the same page, label and options the plan judged, with every real control of the question (each radio,
+  each Yes/No button) inside the page's one form. The form must also be the vacancy's own application form: it posts to the
+  application address the door sent for that vacancy, by the same rule «Comprobar» uses, so a lone alerts form on the right
+  page gets nothing. If the described controls sit in no form or in more than one, or the form's destination changed since,
+  nothing is written. A group's legend or name counts only when the group holds this question's controls and no others, and a
+  radio or checkbox added to its group after the reading (in any form) leaves the question to you. The control and its option
+  group are enabled, you never edited it (any edit event or click on its controls, put back or not, remembered by question
+  so a replaced node changes nothing, apart from Hunter's own writes to that same question), the consent is still marked
+  required by its own control or group, and the planned option is still enabled. A box is only ticked, never unticked. A
+  field filled from your rule is outlined dashed green; the panel adds a «Con tu regla (n)» list with their labels, and a
+  later step's panel keeps the rules that still stand. Hunter still never presses Enviar.
 - **The receipt.** `.prellenado.json` keeps, as always, labels and never values, and adds `rules`: each question or consent
   text a rule *proposed*, exactly as the page asked it, with its type (`consent_required`, `certify_truth`, `sms`, `marketing`,
   `talent_pool`, `demografica`, `sueldo`, `elegibilidad`), «keep it off» included. It is a proposal, not a result: only the

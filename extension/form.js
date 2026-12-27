@@ -26,11 +26,13 @@
   let keys = new Map();  // id -> the question's identity across steps (label, name, form), for corrections the person made
   let boxes = new Map();  // id -> {owner, label} of each lone checkbox as describe() read it
   let choices = new Map();  // id -> the options a choice offered when describe() read it (what the plan's «exactly one» was judged on)
+  let peers = new Map();  // id -> every radio or checkbox of the same name and type as describe() read it: a late addition changes the group
   let appForm;  // the one form that holds every described control; null when they sit in none or in several
   let appAction;  // that form's destination then
   const touched = new WeakSet();  // controls the person edited, for any answer, at any time: a rule never writes there
-  let writing = false;  // true while this script itself writes, whose events are not the person's
-  const handled = new Set();  // questions a standing answer already settled: a later step never undoes the person's correction, even if the page replaces the node
+  let writingNow = [];  // the real controls of the question this script is writing: only their events are its own
+  const handled = new Set();  // questions the person corrected after a rule, by identity so a page that replaces the node cannot lose it
+  const applied = new Map();  // question identity -> the rule answer this script put there, kept in the panel while it stands
   let guards = 0;
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
@@ -102,15 +104,18 @@
       || nearby(el.parentElement, [el]) || clean(el.getAttribute("placeholder")) || clean(el.getAttribute("title"));
   }
 
-  // Whether a container holds no controls but the question's own: a legend or group name over several questions names none.
-  const alone = (box, items) => Boolean(box) && [...box.querySelectorAll("input:not([type=hidden]), select, textarea")].every((n) => items.includes(n));
+  // Whether a container holds all of the question's controls and no others: a legend or group name over several questions
+  // names none of them.
+  const alone = (box, items) => Boolean(box) && items.every((n) => box.contains(n))
+    && [...box.querySelectorAll("input:not([type=hidden]), select, textarea")].every((n) => items.includes(n));
 
-  function groupLabel(items) {
+  // strict: the window's reading, which takes a legend or group name only from a container holding just this question.
+  function groupLabel(items, strict = false) {
     const fieldset = items[0].closest("fieldset");
-    const legend = fieldset && alone(fieldset, items) && fieldset.querySelector("legend");
+    const legend = fieldset && (strict ? alone(fieldset, items) : items.every((el) => fieldset.contains(el))) && fieldset.querySelector("legend");
     if (legend && ownText(legend)) return ownText(legend);
     const group = items[0].closest("[role=radiogroup], [role=group]");
-    const named = group && (byIds(group.getAttribute("aria-labelledby")) || clean(group.getAttribute("aria-label")));
+    const named = group && (!strict || alone(group, items)) && (byIds(group.getAttribute("aria-labelledby")) || clean(group.getAttribute("aria-label")));
     return named || nearby(common(items), items);
   }
 
@@ -153,13 +158,17 @@
     return "text";
   }
 
-  function describe() {
+  // windowOnly: the form window's reading, which also records what the standing answers are judged on and watches the
+  // person's edits; the extension's reading is the one it always was.
+  function describe({ windowOnly = false } = {}) {
     controls = new Map();
     labels = new Map();
     boxes = new Map();
     keys = new Map();
     choices = new Map();
-    watchEdits();
+    peers = new Map();
+    appForm = null;
+    if (windowOnly) watchEdits();
     const out = [];
     const groups = new Map();
     for (const el of document.querySelectorAll("input, select, textarea")) {
@@ -180,19 +189,19 @@
         continue;
       }
       const entry = { id: `f${out.length}`, kind: kindOf(el, type), type, name, label: labelOf(el), options: [] };
-      if (ownRequired([el], entry.label)) entry.required = true;
+      if (windowOnly && ownRequired([el], entry.label)) entry.required = true;
       if (el instanceof HTMLSelectElement) {
-        entry.options = [...el.options].filter((o) => o.value !== "" && !o.matches(":disabled")).map((o) => clean(o.text));
+        entry.options = [...el.options].filter((o) => o.value !== "" && !(windowOnly ? o.matches(":disabled") : o.disabled)).map((o) => clean(o.text));
       }
       controls.set(entry.id, el);
-      if (type === "checkbox") boxes.set(entry.id, { owner: el.closest("label") || el.parentElement, label: entry.label });
+      if (windowOnly && type === "checkbox") boxes.set(entry.id, { owner: el.closest("label") || el.parentElement, label: entry.label });
       out.push(entry);
     }
     for (const entry of groups.values()) {
       const items = controls.get(entry.id);
-      entry.label = groupLabel(items);
+      entry.label = groupLabel(items, windowOnly);
       entry.options = items.map(optionLabel);
-      if (ownRequired(items, entry.label)) entry.required = true;
+      if (windowOnly && ownRequired(items, entry.label)) entry.required = true;
     }
     // Yes/No questions built from plain buttons (Ashby): chosen only through
     // press(), and only when the app has a saved answer for that same question.
@@ -208,11 +217,13 @@
       controls.set(entry.id, parent);
       out.push(entry);
     }
+    for (const entry of out) labels.set(entry.id, entry.label);
+    if (!windowOnly) return out;
     for (const entry of out) {
-      labels.set(entry.id, entry.label);
       const first = [controls.get(entry.id)].flat()[0];
       const form = first && first.form;
       choices.set(entry.id, optionsOf(controls.get(entry.id)));
+      if (Array.isArray(controls.get(entry.id))) peers.set(entry.id, peersOf(first));
       // The question as the vacancy's form asks it: its text, its field name and which form of the page it sits in.
       keys.set(entry.id, `${entry.label}\n${entry.name}\n${[...document.forms].indexOf(form)}`);
     }
@@ -223,6 +234,9 @@
     appAction = appForm && appForm.getAttribute("action");
     return out;
   }
+
+  // Every radio or checkbox the page has under the group's name and type, in any form: the group as the browser sees it.
+  const peersOf = (first) => (first.name ? [...document.getElementsByName(first.name)].filter((el) => el.type === first.type) : [first]);
 
   // The real controls behind a question: its radios, its Yes/No buttons, or the control itself.
   function realControls(target) {
@@ -239,15 +253,27 @@
     return target instanceof HTMLElement && !(target instanceof HTMLInputElement) ? [...target.querySelectorAll("button")].map((b) => clean(b.textContent)) : [];
   }
 
-  // A control the person touched, even if they put it back as it was, is theirs: every edit event marks it, apart from this
-  // script's own writes. Only the element is kept, never what it holds.
+  // A control the person touched, even if they put it back as it was, is theirs: every edit event marks it and its question,
+  // apart from this script's own writes to that question. A Yes/No button that only changes its class sends no input or
+  // change event, so a click counts too. Only the element and the question's identity are kept, never what it holds.
+  function edited(event) {
+    const hit = event.target;
+    if (!(hit instanceof Element) || writingNow.some((el) => el === hit || el.contains(hit))) return;
+    for (const [id, target] of controls) {
+      for (const el of realControls(target)) {
+        if (el === hit || el.contains(hit)) {
+          touched.add(el);
+          handled.add(keys.get(id));
+        }
+      }
+    }
+  }
+
   let watching = false;
   function watchEdits() {
     if (watching) return;
     watching = true;
-    for (const type of ["input", "change"]) {
-      document.addEventListener(type, (event) => { if (!writing && event.target instanceof Element) touched.add(event.target); }, true);
-    }
+    for (const type of ["input", "change", "click"]) document.addEventListener(type, edited, true);
   }
 
   function notify(el) {
@@ -314,14 +340,23 @@
   }
 
   // A rule's write is only for the question describe() read: the same page and label, every real control of the question in
-  // the application form with the destination it had, the same required mark, enabled, never edited by the person, and for a
+  // the application form with the destination it had, the group as it was, the same required mark, enabled, never edited by the person, and for a
   // choice the very options the plan judged and the one planned still enabled. Anything else is left to the person.
-  function current(d, target, page) {
+  function current(d, target, page, given) {
     const label = labels.get(d.id);
     const items = realControls(target);
     if (page !== location.href || label !== d.label || !items.length || !items.every((el) => el && el.isConnected)) return false;
-    if ((Array.isArray(target) ? groupLabel(target) : labelOf(target)) !== label) return false;
+    // The question's text as describe() read it: a group's, a Yes/No pair's own container's, or the control's own label.
+    const now = Array.isArray(target) ? groupLabel(target, true) : items[0] === target ? labelOf(target) : nearby(target, items);
+    if (now !== label) return false;
     if (!appForm || appForm.getAttribute("action") !== appAction || !items.every((el) => el.form === appForm)) return false;
+    // The vacancy's own application form, by the one rule «Comprobar» uses: a lone form that posts elsewhere is not it.
+    if (!isApplicationRoute(appAction, appForm, given)) return false;
+    if (Array.isArray(target)) {
+      const was = peers.get(d.id);
+      const now = peersOf(target[0]);
+      if (!was || was.length !== now.length || now.some((el, i) => el !== was[i])) return false;
+    }
     // Chrome also counts the options of a disabled menu as :disabled; the spec, and so WebKit, may not.
     if (target instanceof HTMLSelectElement && target.matches(":disabled")) return false;
     if (items.some((el) => touched.has(el)) || (d.action === "fill" && answered(target))) return false;
@@ -438,7 +473,7 @@
       return chooseButton(target, value, label);
     }
     if (target instanceof HTMLSelectElement) {
-      const option = [...target.options].find((o) => o.value !== "" && !o.matches(":disabled") && clean(o.text) === value);
+      const option = [...target.options].find((o) => o.value !== "" && !(rule ? o.matches(":disabled") : o.disabled) && clean(o.text) === value);
       if (!option) return false;
       // A rule's choice must be that very option: another one sharing its value would be taken instead.
       if (rule && [...target.options].filter((o) => o.value === option.value).length > 1) return false;
@@ -495,6 +530,9 @@
   // file was pending ends the reading.
   // onlyEmpty (a step that appeared later): controls already answered are skipped
   // and not reported, so the person's own edits and the CV already attached stay.
+  const stillApplied = (d, target) => Boolean(target && realControls(target).every((el) => el.isConnected))
+    && (d.action === "tick" ? target.checked : d.action === "fill" && answered(target));
+
   async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, handOff } = {}) {
     const results = [];
     const attached = new Map();
@@ -503,14 +541,23 @@
       for (const d of decisions) {
         if (stop(d)) break; // the person took the page back, or the control is no longer the one asked about: not one more write
         const target = controls.get(d.id);
-        if (onlyEmpty && d.action !== "off" && ((d.origin === "regla" && handled.has(keys.get(d.id))) || answered(target))) continue;
+        const key = keys.get(d.id);
+        if (onlyEmpty && d.action !== "off") {
+          // A question a rule already settled is never written again: if the person corrected it, or it no longer holds what
+          // the rule put there, it is theirs now. One that still stands stays in the panel, so the next step does not drop it.
+          if (d.origin === "regla" && (handled.has(key) || applied.has(key))) {
+            if (!handled.has(key) && applied.get(key) === `${d.action}\n${d.value}` && stillApplied(d, target)) results.push({ ...d, done: true });
+            continue;
+          }
+          if (answered(target)) continue;
+        }
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
         const rule = d.origin === "regla";
         // A control the person edited is theirs for every later step too, even after they put it back as it was.
-        if (rule && d.action !== "off" && target && realControls(target).some((el) => touched.has(el))) handled.add(keys.get(d.id));
-        const stale = rule && !(windowOnly && current(d, target, page));  // a rule never writes into a question that changed
-        writing = true;  // this script's own events are not the person's edits
+        if (rule && d.action !== "off" && target && realControls(target).some((el) => touched.has(el))) handled.add(key);
+        const stale = rule && !(windowOnly && current(d, target, page, given));  // a rule never writes into a question that changed
+        writingNow = target ? realControls(target) : [];  // this script's own events for this question are not the person's edits
         let done;
         try {
           done = stale ? false : d.action === "fill" ? await fill(target, d.value, labels.get(d.id), rule)
@@ -518,9 +565,9 @@
             : d.action === "off" ? windowOnly && stayOff(d.id, target)
             : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
         } finally {
-          writing = false;
+          writingNow = [];
         }
-        if (done && d.origin === "regla") handled.add(keys.get(d.id));
+        if (done && d.origin === "regla") applied.set(key, `${d.action}\n${d.value}`);
         results.push({ ...d, done });
         if (candidate && done === true && owner) attached.set(target, owner);
       }
@@ -793,14 +840,14 @@
   // action's query), to the same scheme, host and path (letter case counts) with the same query pairs compared as data
   // (name, value), no more and no fewer. A GET only opens the posting with the form's fields in its address and a dialog
   // form only closes the dialog, so neither presents the application: the person is asked. Nothing of the form is read.
-  function isApplicationRoute(address, form) {
-    if (!vacancy || !Array.isArray(vacancy.destinations) || !address || /^\s*(#|javascript:)/i.test(address)) return false;
+  function isApplicationRoute(address, form, from = vacancy) {
+    if (!from || !Array.isArray(from.destinations) || !address || /^\s*(#|javascript:)/i.test(address)) return false;
     if ((form.getAttribute("method") || "").toLowerCase() !== "post") return false;
     const place = (url) => `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
     const pairs = (url) => JSON.stringify([...url.searchParams].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0)));
     let url;
     try { url = new URL(address, document.baseURI); } catch { return false; }
-    return vacancy.destinations.some((known) => {
+    return from.destinations.some((known) => {
       let wanted;
       try { wanted = new URL(known); } catch { return false; }
       return place(wanted) === place(url) && pairs(wanted) === pairs(url);
