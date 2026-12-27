@@ -388,11 +388,11 @@ globalThis.MiBusquedaWindow = (k) => {
     const now = sentSnapshot() || [];
     const opaque = owner && owner.isConnected ? [...owner.querySelectorAll(OPAQUE)].filter((n) => !n.matches("input, select, textarea")).length
       + [...owner.querySelectorAll("button")].filter((b) => YES_NO.test(clean(b.textContent))).length : 0;
-    // A required answer that carries no name is not sent: it cannot be vouched for, k.decided or not.
+    // A required answer that carries no name is not sent: it cannot be vouched for, decided or not.
     const unsent = owner && owner.isConnected ? [...ownerList.call(owner)].filter((el) => (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)
       && !el.name && !UNLISTED.has((el.type || "").toLowerCase()) && !el.matches(":disabled") && isRequired([el], k.labelOf(el))
       && (el.type === "checkbox" || el.type === "radio" ? el.checked : valueOf(el, (el.type || "").toLowerCase()) !== "")).length : 0;
-    // Answers the receipt cannot record, k.decided from names and kinds only (a hidden field's value is never read): a hidden
+    // Answers the receipt cannot record, decided from names and kinds only (a hidden field's value is never read): a hidden
     // field of the form (the owner's own list, so `form=` attributes count) unless its name is of a known technical kind,
     // and a send button (or image submitter) that carries a name (an image submitter sends its coordinates under it).
     // form.elements leaves image submitters out of its list, so they are asked of the document by their owner.
@@ -403,14 +403,14 @@ globalThis.MiBusquedaWindow = (k) => {
     const submits = (el) => el === send || (el.type === "image" && visible(el));
     const unrecorded = members.filter((el) => (el.type === "hidden" && !TECHNICAL.test(el.name)) || submits(el)).length;
     const unexplained = now.filter((e) => e.value !== "" && !k.decided.has(e.el)).length + opaque + unsent + unrecorded;
-    // `moved` counts the answers whose control is no longer the question, name, kind or option Hunter k.decided (the page
+    // `moved` counts the answers whose control is no longer the question, name, kind or option Hunter decided (the page
     // restructured it): a corrected value is only `changed`, and may still be kept; a moved control is never vouched for.
     let moved = 0;
     const structural = () => { moved += 1; return true; };
     const changed = [...k.decided].filter(([el, d]) => {
       // An answer that would not be sent (no name, disabled) is not one Hunter can vouch for either.
       if (!el.isConnected || !owner || el.form !== owner || !el.name || el.name !== d.name || el.matches(":disabled")) return structural();
-      if (d.question && clean(k.labelOf(el)) !== d.question) return structural(); // the question it answers is no longer the one k.decided
+      if (d.question && clean(k.labelOf(el)) !== d.question) return structural(); // the question it answers is no longer the one decided
       const type = (el.type || "").toLowerCase();
       if (type === "hidden" || type === "password") return structural(); // a control turned secret since the fill: its value is never read
       if (d.kind && type !== d.kind) return structural(); // a text answer that became a checked box (or any other kind) sends another answer

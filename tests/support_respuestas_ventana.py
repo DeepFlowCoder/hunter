@@ -54,6 +54,7 @@ def run_bridge(window_chrome, running, role, fixture="greenhouse-reglas", saved=
     page.eval("""globalThis.webkit = {messageHandlers: {hunter: {postMessage: (m) => new Promise((resolve) => {
       if (m.type === "attach") return resolve({handed: false});  // no native file chooser here: form.js makes the file itself
       if (m.type === "agent") return m.stop ? resolve({stopped: true}) : (window.release = () => resolve(window.agentReply));
+      if (["enviar", "medida", "resultado"].includes(m.type)) return resolve({quiet: true});  // the sending questions are not the fill
       window.sent = m; window.reply = resolve; })}}};""", context)
     page.eval(BRIDGE_JS, context)
     page.wait("window.sent", context=context)
