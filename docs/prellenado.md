@@ -328,6 +328,15 @@ Enviar, and no model reads the page.
   «lista». If the reading itself fails, the old answer is replaced by «No pude comprobar esta página». While the fill
   still blocks submit events (1.5 s after its last write) it says Hunter is still filling. No receipt, measure or history of
   what you sent is kept; the advance buttons and the final click are not observed.
+- **The CV in the page's file field.** The window hands each PDF the plan attaches through WebKit's own file chooser: the
+  bridge marks the field, the window calls into that frame as a user gesture so WebKit asks for the field's files
+  (`showPicker`), and `VentanaFormulario` answers that one request, with no panel, with a copy of the PDF Hunter's server
+  sent for this page load. The field then holds a file with a path, so WebKit paints its name beside the button (for a file
+  a page script makes, macOS 15's WebKit paints `com.apple.WebKit.WebContent.xpc` instead), and WebKit itself tells the
+  page with `input` and `change`, as for a file you pick. WebKit reads a chosen file when the page sends it, so the copies
+  stay in a private folder of your temporary folder (`hunter-formulario-<process>-…`, 0700, each copy 0600) until the
+  window closes or Hunter quits; a folder whose Hunter ended without closing its windows (a crash) goes the next time a
+  copy is made. When the hand-off does not take, `form.js` makes the file in the page, as the extension does.
 - **Closing.** Closing the window shows the role's «¿La enviaste?» step in the main window; it changes no stage.
 - **Credentials.** The window's own credential is minted by the server with each entry link and written beside it
   (`entrada-ventana`); `app.sh` adds it to the link as `&v=` only when the Hunter window launched it (`BUSQUEDA_VENTANA`), so a
@@ -346,14 +355,17 @@ Enviar, and no model reads the page.
 Tests: `tests/test_comprobar.py` (the check on request, in Chrome), `tests/test_formulario_ui.py` (door, pass, receipt, Workday), `tests/test_formulario_ventana.py` (the real window,
 `tests/ventana_harness` scenarios `formulario-*` on `tests/fixtures/prellenado` pages: fills with a pass and not without, one
 fill per load, no submit and no click outside `press()`, page world without the bridge, refused links, the off-site
-question answered yes and no through the `confirmarSitio` recorder, the question's own buttons with Return on «No llenar»),
+question answered yes and no through the `confirmarSitio` recorder, the question's own buttons with Return on «No llenar»,
+the CV field's painted name read back from a picture of it with macOS's text recognition, and the copy's permissions and
+removal on close and on quit in `formulario-cv` and `formulario-cv-salir`),
 `test_the_form_windows_door_is_pinned` in `tests/test_app_routes.py`, and `tests/test_launcher.py` for `&v=`.
 
 In the code: the window is `VentanaFormulario` (`tooling/ventana/Formulario.swift`), and `DestinoFormulario.permite`
 judges every frame's address. `App.mint_entry` writes `entrada-ventana` before the entry link, and the window's
 `ServidorDeVentana` keeps the credential in native code. The harness gives the window a `nonPersistent()` store, and its
-`urlDelFormulario`, `direccionAlServidor` and `permitir` seams map a loopback fixture onto the employer's address, and
-`confirmarSitio` answers the off-site question.
+`urlDelFormulario`, `direccionAlServidor` and `permitir` seams map a loopback fixture onto the employer's address,
+`confirmarSitio` answers the off-site question, `temporal` puts the copies in the scenario's folder and `elegirArchivos`
+records any panel the person would have seen.
 
 ## Fases siguientes (no incluidas)
 
