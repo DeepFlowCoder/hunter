@@ -180,7 +180,7 @@ def load_data(path=None):
     out: dict[str, Any] = {key: str(data.get(key) or "").strip() for key, _, _ in FIELDS}
     out["answers"] = [x for x in data.get("answers") or [] if isinstance(x, dict) and x.get("question")]
     if "standing" in data and data["standing"] not in (None, {}):
-        out["standing"] = data["standing"]  # tooling/respuestas_fijas.py owns its shape; an empty list is damage, not absence
+        out["standing"] = data["standing"]  # tooling/respuestas_datos.py owns its shape; an empty list is damage, not absence
     return out
 
 

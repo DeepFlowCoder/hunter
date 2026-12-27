@@ -51,8 +51,12 @@ NEGATED = _rx(r"do not", r"don't", r"dont", r"not", r"never", r"no", r"opt out",
 CERTIFY = _rx(r"certif\w*", r"declar\w*", r"attest\w*", r"affirm\w*", r"warrant\w*", r"represent\w*", r"swear")
 # A consent states an act of agreeing, receiving or being kept: a question about marketing experience is not one.
 CONSENT_ACT = _rx(r"agree\w*", r"accept\w*", r"consent\w*", r"acknowledg\w*", r"authori[sz]\w*", r"allow\w*", r"permit\w*",
-                  r"opt in", r"receiv\w*", r"subscrib\w*", r"keep me", r"send me", r"contact me", r"notify me", r"would you like",
+                  r"opt in", r"receiv\w*", r"subscrib\w*", r"keep me", r"send me", r"contact me", r"notify me",
                   r"acepto", r"autorizo", r"recibir", r"suscrib\w*", r"deseo")
+# An opt-in is the act of receiving, subscribing or being kept informed: agreeing to something else is not an opt-in, and
+# «would you like to be in marketing» asks about a career, not about messages.
+OPTIN_ACT = _rx(r"receiv\w*", r"subscrib\w*", r"suscrib\w*", r"recibir", r"opt in", r"keep me", r"send me", r"contact me",
+                r"notify me", r"be contacted", r"stay in touch")
 # Every word of a required consent's own statement: anything else in the label is a further obligation the person decides.
 CONSENT_WORDS = _rx(r"i", r"we", r"have", r"read", r"and", r"accept", r"agree", r"acknowledge", r"consent", r"to", r"the", r"of",
                     r"use", r"my", r"our", r"that", r"understand", r"policy", r"policies", r"notice", r"statement", r"conditions",
@@ -70,7 +74,7 @@ SALARY_WORDS = _rx(r"what", r"is", r"are", r"your", r"you", r"the", r"a", r"an",
                    r"job", r"cual", r"es", r"tu", r"rango", r"mensual", r"anual", r"bruto", r"neto", r"net")
 # The rest of an opt-in's own statement («I would like to receive marketing emails from you»): anything outside these words
 # and the type's own terms is another question or another obligation, which the person decides.
-OPTIN_WORDS = _rx(r"would", r"will", r"you", r"your", r"keep", r"application", r"applications", r"status", r"like", r"me", r"us", r"from", r"about", r"by", r"via", r"on", r"in", r"for", r"with", r"be",
+OPTIN_WORDS = _rx(r"would", r"will", r"you", r"your", r"keep", r"application", r"applications", r"status", r"like", r"me", r"us", r"from", r"about", r"by", r"via", r"on", r"in", r"for", r"with", r"be", r"keep",
                   r"may", r"can", r"also", r"yes", r"please", r"emails?", r"e mails?", r"mail", r"updates?", r"news", r"offers?",
                   r"messages?", r"texts?", r"calls?", r"our", r"company", r"new", r"other", r"related", r"stay", r"touch",
                   r"informed", r"notified", r"opportunities", r"jobs?", r"roles?", r"openings?", r"positions?", r"future",
@@ -185,7 +189,9 @@ def consent_kind(label, *, required=True):
     kind = next(iter(kinds)) if len(kinds) == 1 else None
     if kind and not CONSENT_ACT.search(text):
         return None
-    sender = re.sub(r"\b(?:from|by|with|at) (?:(?!\b(?:and|or|also|that)\b).)*$", " ", text)  # who sends: a company name
+    if kind and kind != "consent_required" and not OPTIN_ACT.search(text):
+        return None
+    sender = re.sub(r"\bfrom (?:\w+ ){0,3}\w+$", " ", text)  # who sends: a company name, a few words at the end
     if kind and kind != "consent_required" and not _only(sender, CONSENT_ACT, CONSENT_WORDS, OPTIN_WORDS, *(rx for _, rx in CONSENT_TYPES)):
         return None
     if kind == "consent_required" and not (required and _only(text, CONSENT_WORDS)):

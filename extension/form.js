@@ -25,9 +25,11 @@
   let labels = new Map();
   let keys = new Map();  // id -> the question's identity across steps (label, name, form), for corrections the person made
   let boxes = new Map();  // id -> {owner, label} of each lone checkbox as describe() read it
-  let owners = new Map();  // id -> the form element the control sat in when describe() read it
-  let states = new Map();  // id -> what the control held then (stateOf)
-  let appForm;  // the page's application form (an element), null when it has no form at all, undefined when unclear
+  let choices = new Map();  // id -> the options a choice offered when describe() read it (what the plan's «exactly one» was judged on)
+  let appForm;  // the one form that holds every described control; null when they sit in none or in several
+  let appAction;  // that form's destination then
+  const touched = new WeakSet();  // controls the person edited, for any answer, at any time: a rule never writes there
+  let writing = false;  // true while this script itself writes, whose events are not the person's
   const handled = new Set();  // questions a standing answer already settled: a later step never undoes the person's correction, even if the page replaces the node
   let guards = 0;
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
@@ -100,9 +102,12 @@
       || nearby(el.parentElement, [el]) || clean(el.getAttribute("placeholder")) || clean(el.getAttribute("title"));
   }
 
+  // Whether a container holds no controls but the question's own: a legend or group name over several questions names none.
+  const alone = (box, items) => Boolean(box) && [...box.querySelectorAll("input:not([type=hidden]), select, textarea")].every((n) => items.includes(n));
+
   function groupLabel(items) {
     const fieldset = items[0].closest("fieldset");
-    const legend = fieldset && items.every((el) => fieldset.contains(el)) && fieldset.querySelector("legend");
+    const legend = fieldset && alone(fieldset, items) && fieldset.querySelector("legend");
     if (legend && ownText(legend)) return ownText(legend);
     const group = items[0].closest("[role=radiogroup], [role=group]");
     const named = group && (byIds(group.getAttribute("aria-labelledby")) || clean(group.getAttribute("aria-label")));
@@ -153,8 +158,8 @@
     labels = new Map();
     boxes = new Map();
     keys = new Map();
-    owners = new Map();
-    states = new Map();
+    choices = new Map();
+    watchEdits();
     const out = [];
     const groups = new Map();
     for (const el of document.querySelectorAll("input, select, textarea")) {
@@ -203,30 +208,46 @@
       controls.set(entry.id, parent);
       out.push(entry);
     }
-    const perForm = new Map();
     for (const entry of out) {
       labels.set(entry.id, entry.label);
       const first = [controls.get(entry.id)].flat()[0];
       const form = first && first.form;
-      owners.set(entry.id, form || null);
-      states.set(entry.id, stateOf(controls.get(entry.id)));
-      perForm.set(form || null, (perForm.get(form || null) || 0) + 1);
+      choices.set(entry.id, optionsOf(controls.get(entry.id)));
       // The question as the vacancy's form asks it: its text, its field name and which form of the page it sits in.
       keys.set(entry.id, `${entry.label}\n${entry.name}\n${[...document.forms].indexOf(form)}`);
     }
-    // The application form is the one form holding clearly more questions than any other; a page with no such form (an
-    // alerts form beside the application, two of the same size) has none, and the window's rules then write nothing.
-    const sizes = [...perForm].filter(([form]) => form).sort((a, b) => b[1] - a[1]);
-    appForm = sizes.length === 0 ? null : sizes.length === 1 || sizes[0][1] > sizes[1][1] ? sizes[0][0] : undefined;
+    // A rule needs the page's application form to be certain: every described control sits in one and the same form, so the
+    // address the door checked is that form's. Two forms (an alerts form beside it) or controls in none: nothing is written.
+    const forms = new Set(out.flatMap((entry) => realControls(controls.get(entry.id)).map((el) => el.form)));
+    appForm = forms.size === 1 && !forms.has(null) ? [...forms][0] : null;
+    appAction = appForm && appForm.getAttribute("action");
     return out;
   }
 
-  // What a control held when describe() read it: a rule never overwrites an answer the person gave while Hunter answered.
-  function stateOf(target) {
-    if (Array.isArray(target)) return target.map((el) => (el.checked ? "1" : "0")).join("");
-    if (target instanceof HTMLInputElement && target.type === "checkbox") return target.checked ? "1" : "0";
-    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return target.value;
-    return target ? [...target.querySelectorAll("button")].map(pressedState).join("|") : "";
+  // The real controls behind a question: its radios, its Yes/No buttons, or the control itself.
+  function realControls(target) {
+    if (Array.isArray(target)) return target;
+    if (target instanceof HTMLElement && !(target instanceof HTMLInputElement || target instanceof HTMLSelectElement
+        || target instanceof HTMLTextAreaElement)) return [...target.querySelectorAll("button")];
+    return [target];
+  }
+
+  // The options a choice offers: a menu's enabled ones, all of a radio group's, a Yes/No pair's buttons.
+  function optionsOf(target) {
+    if (target instanceof HTMLSelectElement) return [...target.options].filter((o) => o.value !== "" && !o.matches(":disabled")).map((o) => clean(o.text));
+    if (Array.isArray(target)) return target.map(optionLabel);
+    return target instanceof HTMLElement && !(target instanceof HTMLInputElement) ? [...target.querySelectorAll("button")].map((b) => clean(b.textContent)) : [];
+  }
+
+  // A control the person touched, even if they put it back as it was, is theirs: every edit event marks it, apart from this
+  // script's own writes. Only the element is kept, never what it holds.
+  let watching = false;
+  function watchEdits() {
+    if (watching) return;
+    watching = true;
+    for (const type of ["input", "change"]) {
+      document.addEventListener(type, (event) => { if (!writing && event.target instanceof Element) touched.add(event.target); }, true);
+    }
   }
 
   function notify(el) {
@@ -292,36 +313,23 @@
     return boxIsUsable(id, box) && !box.checked;
   }
 
-  // A rule's write is only for the question describe() read: the same page, label, the application form itself (by identity),
-  // the same required mark, an enabled control, nothing answered since, and for a choice still exactly one selectable option
-  // equal to the value planned. Anything else is left to the person.
+  // A rule's write is only for the question describe() read: the same page and label, every real control of the question in
+  // the application form with the destination it had, the same required mark, enabled, never edited by the person, and for a
+  // choice the very options the plan judged and the one planned still enabled. Anything else is left to the person.
   function current(d, target, page) {
     const label = labels.get(d.id);
-    const items = Array.isArray(target) ? target : [target];
+    const items = realControls(target);
     if (page !== location.href || label !== d.label || !items.length || !items.every((el) => el && el.isConnected)) return false;
     if ((Array.isArray(target) ? groupLabel(target) : labelOf(target)) !== label) return false;
-    const form = items[0].form;
-    if (form !== owners.get(d.id) || form !== appForm || (appForm === null && document.forms.length)) return false;
+    if (!appForm || appForm.getAttribute("action") !== appAction || !items.every((el) => el.form === appForm)) return false;
     // Chrome also counts the options of a disabled menu as :disabled; the spec, and so WebKit, may not.
-    if (!Array.isArray(target) && target.matches(":disabled")) return false;
-    if (stateOf(target) !== states.get(d.id)) return false;
+    if (target instanceof HTMLSelectElement && target.matches(":disabled")) return false;
+    if (items.some((el) => touched.has(el)) || (d.action === "fill" && answered(target))) return false;
     if (d.category === "consent_required" && !ownRequired(items, label)) return false;
     if (d.action !== "fill") return true;
-    return selectable(target, d.value).length === 1;
-  }
-
-  // The enabled options of a question whose text is the value planned; for a menu, two sharing one value attribute count
-  // as ambiguous, since choosing by value could not tell them apart.
-  function selectable(target, value) {
-    if (target instanceof HTMLSelectElement) {
-      const same = [...target.options].filter((o) => o.value !== "" && !o.matches(":disabled") && norm(o.text) === norm(value));
-      const exact = same.filter((o) => clean(o.text) === value);
-      const shared = exact.length === 1 && [...target.options].filter((o) => o.value === exact[0].value).length > 1;
-      return same.length === 1 && exact.length === 1 && !shared ? exact : [];
-    }
-    const texts = Array.isArray(target) ? target.filter((el) => !el.matches(":disabled")).map(optionLabel)
-      : [...target.querySelectorAll("button:not(:disabled)")].map((b) => clean(b.textContent));
-    return texts.filter((t) => t === value).length === 1 && texts.filter((t) => norm(t) === norm(value)).length === 1 ? [value] : [];
+    const chosen = Array.isArray(target) ? target.find((el) => optionLabel(el) === d.value) : null;
+    return JSON.stringify(optionsOf(target)) === JSON.stringify(choices.get(d.id)) && (!chosen || !chosen.matches(":disabled"))
+      && (target instanceof HTMLSelectElement || Array.isArray(target) || items.some((b) => clean(b.textContent) === d.value && !b.matches(":disabled")));
   }
 
   function pressedState(button) {
@@ -419,7 +427,7 @@
     return Boolean(target && target.querySelector("button[aria-pressed=true], button[aria-checked=true]"));
   }
 
-  async function fill(target, value, label, stop = () => false, strict = false) {
+  async function fill(target, value, label, rule = false) {
     if (Array.isArray(target)) return chooseRadio(target, value, label);
     if (!target || !target.isConnected) return false;
     if (target instanceof HTMLInputElement && target.getAttribute("role") === "combobox" && kindOf(target, "text") === "menu") {
@@ -432,9 +440,11 @@
     if (target instanceof HTMLSelectElement) {
       const option = [...target.options].find((o) => o.value !== "" && !o.matches(":disabled") && clean(o.text) === value);
       if (!option) return false;
+      // A rule's choice must be that very option: another one sharing its value would be taken instead.
+      if (rule && [...target.options].filter((o) => o.value === option.value).length > 1) return false;
       native.select.call(target, option.value);
       notify(target);
-      return target.selectedOptions[0] === option;
+      return rule ? target.selectedOptions[0] === option : target.value === option.value;
     }
     if (target instanceof HTMLTextAreaElement) {
       native.textarea.call(target, value);
@@ -496,11 +506,20 @@
         if (onlyEmpty && d.action !== "off" && ((d.origin === "regla" && handled.has(keys.get(d.id))) || answered(target))) continue;
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
-        const stale = d.origin === "regla" && !(windowOnly && current(d, target, page));  // a rule never writes into a question that changed
-        const done = stale ? false : d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
-          : d.action === "tick" ? windowOnly && tick(d.id, target)
-          : d.action === "off" ? windowOnly && stayOff(d.id, target)
-          : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
+        const rule = d.origin === "regla";
+        // A control the person edited is theirs for every later step too, even after they put it back as it was.
+        if (rule && d.action !== "off" && target && realControls(target).some((el) => touched.has(el))) handled.add(keys.get(d.id));
+        const stale = rule && !(windowOnly && current(d, target, page));  // a rule never writes into a question that changed
+        writing = true;  // this script's own events are not the person's edits
+        let done;
+        try {
+          done = stale ? false : d.action === "fill" ? await fill(target, d.value, labels.get(d.id), rule)
+            : d.action === "tick" ? windowOnly && tick(d.id, target)
+            : d.action === "off" ? windowOnly && stayOff(d.id, target)
+            : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
+        } finally {
+          writing = false;
+        }
         if (done && d.origin === "regla") handled.add(keys.get(d.id));
         results.push({ ...d, done });
         if (candidate && done === true && owner) attached.set(target, owner);
@@ -933,14 +952,13 @@
   // nothing about this one, so those count only when the fieldset or group holds no controls but these.
   function ownRequired(items, label) {
     const el = items[0];
-    const alone = (box) => box && [...box.querySelectorAll("input:not([type=hidden]), select, textarea")].every((n) => items.includes(n));
     const fieldset = el.closest("fieldset");
     const group = el.closest("[role=radiogroup], [role=group]");
-    const legend = alone(fieldset) && fieldset.querySelector("legend");
+    const legend = alone(fieldset, items) && fieldset.querySelector("legend");
     const marks = [label, ...items.map((n) => n.getAttribute("aria-label")), ...items.flatMap((n) => (n.labels ? [...n.labels].map(quietText) : [])),
-      legend && quietText(legend), alone(group) && group.getAttribute("aria-label")];
+      legend && quietText(legend), alone(group, items) && group.getAttribute("aria-label")];
     return items.some((n) => n.required === true || n.getAttribute("aria-required") === "true")
-      || Boolean(group && alone(group) && group.getAttribute("aria-required") === "true") || /[*\u2731]/.test(marks.join(" "));
+      || Boolean(alone(group, items) && group.getAttribute("aria-required") === "true") || /[*\u2731]/.test(marks.join(" "));
   }
 
   function hasForm() {
