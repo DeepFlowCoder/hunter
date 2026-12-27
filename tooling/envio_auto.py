@@ -215,9 +215,26 @@ def confirm_application(key, load, now):
         return True
 
 
+def mark_unknown(key, load, now):
+    """A later page of another load, within an hour of the person's click, looks like a thank-you, but nothing ties it to
+    that click: the click stays on record as an uncertain send (never credited, never repeated). True if it was noted."""
+    with LOCK:
+        items = registro()
+        entry = next((x for x in items if x["key"] == key), None)
+        if not entry or entry["confirmed"] or entry["load"] == str(load) or now - entry["at"] > 3600:
+            return False
+        entry["unknown"] = True
+        _write("registro.json", items)
+        return True
+
+
+def uncertain(key):
+    return any(x["key"] == key and x.get("unknown") and not x.get("confirmed") for x in registro())
+
+
 def applied(key):
-    """The person already sent this role's application themselves (confirmed by a later page): Hunter never sends it again."""
-    return any(x["key"] == key and x.get("confirmed") for x in registro())
+    """The person already sent this role's application themselves, confirmed or left uncertain by a later page: Hunter never sends it again."""
+    return any(x["key"] == key and (x.get("confirmed") or x.get("unknown")) for x in registro())
 
 
 def _streak(items):

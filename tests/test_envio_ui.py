@@ -20,6 +20,7 @@ from tests.support_prefill import FIXTURES, FORM_URL
 RAW = json.loads((FIXTURES / "greenhouse.fields.json").read_text(encoding="utf-8"))
 PDF_NAME = "Program-Regulated.pdf"
 UPLOAD_NAME = "CV_Ana_Ficticia.pdf"  # what the fill names the upload: the person's name, never the PDF's file name
+DIGEST = hashlib.sha256(PDF).hexdigest()
 FILE = f"{UPLOAD_NAME}|{len(PDF)}|{hashlib.sha256(PDF).hexdigest()}"  # name, size and the digest of the bytes the window read
 
 
@@ -170,9 +171,9 @@ def test_a_failed_condition_answers_one_line_writes_no_attempt_and_keeps_the_per
     (dict(forbids=True), "prohibido"),
     (dict(drift=1), "cambio"),
     (dict(prefilled=1), "cambio"),
-    (dict(sent=[{"label": "CV", "name": "cv", "type": "file", "value": f"other.pdf|{len(PDF)}"}]), "archivo"),
-    (dict(sent=[{"label": "CV", "name": "cv", "type": "file", "value": f"{UPLOAD_NAME}|{len(PDF) + 1}"}]), "archivo"),
-    (dict(sent=[{"label": "CV", "name": "cv", "type": "file", "value": f"{PDF_NAME}|{len(PDF)}"}]), "archivo"),
+    (dict(sent=[{"label": "CV", "name": "cv", "type": "file", "value": f"other.pdf|{len(PDF)}|{DIGEST}"}]), "archivo"),
+    (dict(sent=[{"label": "CV", "name": "cv", "type": "file", "value": f"{UPLOAD_NAME}|{len(PDF) + 1}|{DIGEST}"}]), "archivo"),
+    (dict(sent=[{"label": "CV", "name": "cv", "type": "file", "value": f"{PDF_NAME}|{len(PDF)}|{DIGEST}"}]), "archivo"),
 ])
 def test_what_is_on_the_page_now_must_be_what_hunter_filled_and_the_cv_that_was_shown(running, role, change, code):
     earn()
@@ -299,8 +300,11 @@ def test_the_persons_own_click_is_never_credited_by_a_later_page_that_may_be_an_
     assert [(x["system"], x["by"], x["changed"], x["confirmed"]) for x in ea.registro()] == [("greenhouse", "persona", 2, False)]
     assert ea.unlock_progress("greenhouse") == (0, 0)  # a click the site may have refused earns nothing yet
     assert door(running, "resultado", key=role, load="load-2", confirmed=True)[1]["outcome"] == "desconocida"
-    assert [x["confirmed"] for x in ea.registro()] == [False]  # not credited, and the vacancy is not marked as sent
-    assert not ea.applied(role) and ea.unlock_progress("greenhouse") == (0, 0)
+    assert [(x["confirmed"], x.get("unknown")) for x in ea.registro()] == [(False, True)]  # not credited, but kept as an uncertain send
+    assert ea.unlock_progress("greenhouse") == (0, 0) and ea.uncertain(role)
+    assert envio_ui.Views(running.app, None, lambda: []).state_of({"key": role}) == "desconocida"
+    with pytest.raises(ValueError, match="intento"):
+        ea.grant(role, ea.case_hashes(PDF, "", {}), time.time())  # an uncertain click is never a ground for sending it again
     assert door(running, "medida", key=role, changed=-1)[0] == 422
     assert door(running, "medida", key=role, changed=True)[0] == 422
     assert door(running, "medida", key=role, changed=0, url="https://careers.fictional.example/jobs/1")[1]["recorded"] is False
@@ -449,7 +453,7 @@ def test_the_permit_screen_offers_the_exact_pdf_and_says_what_it_checks(running,
     version = re.search(r"/envio/pdf\?k=[^&\"]*&(?:amp;)?v=([0-9a-f]{64})", page).group(1)
     assert version == hashlib.sha256(PDF).hexdigest()
     status, headers, body = running.browser.get(f"/envio/pdf?k={role}&v={version}")
-    assert status == 200 and bytes(body[:4] if isinstance(body, (bytes, bytearray)) else body[:4].encode()) == b"%PDF"
+    assert status == 200 and (bytes(body) if isinstance(body, (bytes, bytearray)) else body.encode("latin-1")) == PDF
 
 
 def started(running, role):
@@ -579,3 +583,11 @@ def test_a_question_the_person_always_answers_that_shows_up_before_the_click_or_
     body = {} if fields is None else {"fields": fields}
     answer = door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=False, **body)[1]
     assert answer == {"ok": False, "reason": ea.VERDICTS["restriccion"]} and ea.attempt_of(role) is None
+
+
+def test_while_the_click_is_the_persons_the_screen_offers_to_keep_the_permit_and_promises_no_send(running, role, monkeypatch):
+    """Intent: «dejarme el clic hasta garantizar la retirada»: nothing on the screen promises a send that this build never starts."""
+    monkeypatch.setattr(ea, "WITHDRAWAL_PROVEN", False)
+    page, _ = shown(running, role)
+    assert "Guardar el permiso (enviar sigue siendo tu clic por ahora)" in page and "Permitir que Hunter envíe" not in page
+    assert "pulsa Enviar una sola vez" not in page

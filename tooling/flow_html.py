@@ -122,7 +122,7 @@ def apply_steps_html(row, res, csrf, step="1", nonce=None):
         if href:
             out.append(f'<p><a class="btn p" data-secundario-en-ventana href="{_e(href)}" target=_blank rel="noopener noreferrer">Abrir página oficial ↗</a></p>'
                        '<p data-solo-navegador>En la página de la empresa, el icono Hunter de Chrome puede llenar tus datos y tu CV.</p>'
-                       '<p>Revisa todo y pulsa Enviar cuando estés listo. Hunter solo la envía si le das permiso para esta vacante.</p>'
+                       '<p>Revisa todo y pulsa Enviar cuando estés listo. Por ahora el clic de Enviar es siempre tuyo; el permiso de la ventana de Hunter solo deja lista la página.</p>'
                        '<p><a href=/prellenado>Revisar mis datos</a></p>')
         else:
             out.append('<p class=warn>No hay un enlace oficial verificado. Abre la página de la empresa en tu navegador.</p>')

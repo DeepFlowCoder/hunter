@@ -286,3 +286,14 @@ def test_an_answer_the_receipt_cannot_record_leaves_the_click_to_the_person(chro
         assert page.eval("MiBusquedaForm.verify().unexplained", context) == count
     finally:
         page.close()
+
+
+def test_a_hidden_field_that_belongs_to_the_form_through_its_form_attribute_leaves_the_click_to_the_person(chrome):
+    """Intent: the person's choice «dejarme ese clic» when a portal sends a response Hunter cannot record; the owner's own list decides."""
+    page, context = ready_window(chrome)
+    try:
+        page.eval("const f = document.querySelector('input[name=email]').form; f.id = 'application'; "
+                  "document.body.insertAdjacentHTML('beforeend', '<input type=hidden name=shift value=night form=application>')")
+        assert page.eval("MiBusquedaForm.verify().unexplained", context) == 1
+    finally:
+        page.close()

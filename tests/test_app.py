@@ -33,7 +33,7 @@ def test_outreach_preview_confirmation_and_referral_response(running):
     assert b.get(preview, cookie=False)[0] == 403
     page = b.get(preview)[2]
     assert "Copiar y abrir LinkedIn" in page and "¿lo enviaste?" in page
-    assert "Hunter solo envía una vacante con tu permiso" in page
+    assert "El clic de Enviar es tuyo" in page
     assert _db(running, "SELECT * FROM outreach") == []
     form = dict(k=key, tipo="referral", actual="", desde="", accion="sent")
     assert b.post("/mensaje/confirmar", form)[0] == 403
@@ -846,7 +846,7 @@ def test_postular_prepares_a_private_packet_and_opens_only_the_official_page(run
     assert "Descargar CV" in page and "Listo, abrir la vacante" in page
     assert "value=Applied" not in page
     page = b.get("/vacante?k=" + urllib.parse.quote(k, safe="") + "&paso=2")[2]
-    assert "Abrir página oficial" in page and "Hunter solo la envía si le das permiso" in page
+    assert "Abrir página oficial" in page and "el clic de Enviar es siempre tuyo" in page
     # Window text: the Chrome sentence is browser-only, and the official link yields the filled button to «Llenar en Hunter».
     assert "<p data-solo-navegador>En la página de la empresa, el icono Hunter de Chrome" in page
     assert 'class="btn p" data-secundario-en-ventana' in page

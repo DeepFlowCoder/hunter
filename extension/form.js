@@ -38,6 +38,7 @@
     question: clean(question || ""),
     wrote: d.action === "file" ? null : String(d.value ?? ""), name: nameBefore ?? (el.name || ""),
     option: el instanceof HTMLSelectElement ? (was && was.option !== undefined ? was.option : [...el.selectedOptions].map((o) => o.value).join(",")) : null,
+    text: el instanceof HTMLSelectElement ? (was && was.text !== undefined ? was.text : [...el.selectedOptions].map((o) => clean(o.text)).join(",")) : null,
     file: d.action === "file" ? (was && was.file) || null : null });
   const edited = new Set();  // decided controls the person typed in afterwards, even if they put the old value back
   const digests = new WeakMap(); // File -> SHA-256 of its bytes, read by `hashFiles`
@@ -299,7 +300,7 @@
       const option = [...target.options].find((o) => o.value !== "" && !o.disabled && clean(o.text) === value);
       if (!option) return false;
       native.select.call(target, option.value);
-      written = { option: option.value };
+      written = { option: option.value, text: clean(option.text) };
       notify(target);
       return target.value === option.value;
     }
@@ -778,10 +779,14 @@
     const unsent = owner && owner.isConnected ? [...ownerList.call(owner)].filter((el) => (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)
       && !el.name && !UNLISTED.has((el.type || "").toLowerCase()) && !el.matches(":disabled") && isRequired([el], labelOf(el))
       && (el.type === "checkbox" || el.type === "radio" ? el.checked : valueOf(el, (el.type || "").toLowerCase()) !== "")).length : 0;
-    // Answers the receipt cannot record: a send button that carries a name and value, or a hidden field named like an answer.
-    // Only hidden fields of a known technical kind are let through; any other one may carry an answer and its value is never read.
-    const carriers = owner && owner.isConnected ? [...owner.querySelectorAll("input[type=hidden][name], input[type=image][name], button[name], input[type=submit][name]")] : [];
-    const unrecorded = carriers.filter((el) => !el.matches(":disabled") && el.value !== "" && !(el.type === "hidden" && TECHNICAL.test(el.name))).length;
+    // Answers the receipt cannot record, decided from names and kinds only (a hidden field's value is never read): a hidden
+    // field of the form (the owner's own list, so `form=` attributes count) unless its name is of a known technical kind,
+    // and a send button (or image submitter) that carries a name (an image submitter sends its coordinates under it).
+    // form.elements leaves image submitters out of its list, so they are asked of the document by their owner.
+    const members = owner && owner.isConnected ? [...ownerList.call(owner), ...document.querySelectorAll("input[type=image]")]
+      .filter((el) => el.form === owner && el.name && !el.matches(":disabled")) : [];
+    const submits = (el) => el.type === "image" || (el.type === "submit" && SENDS.test(textOf(el)));
+    const unrecorded = members.filter((el) => (el.type === "hidden" && !TECHNICAL.test(el.name)) || submits(el)).length;
     const unexplained = now.filter((e) => e.value !== "" && !decided.has(e.el)).length + opaque + unsent + unrecorded;
     const changed = [...decided].filter(([el, d]) => {
       // An answer that would not be sent (no name, disabled) is not one Hunter can vouch for either.
@@ -791,7 +796,8 @@
       const value = valueOf(el, type);
       if (type === "file") return !d.file || (el.files || [])[0] !== d.file || el.files.length !== 1; // still the file Hunter attached
       if (d.wrote === null || type === "checkbox" || type === "radio") return value === ""; // a choice: still there
-      if (el instanceof HTMLSelectElement) return value !== d.option; // the option value chosen then, not a label that may repeat
+      // The option value chosen then and what it said: a page that keeps the value and rewrites the text changed the answer.
+      if (el instanceof HTMLSelectElement) return value !== d.option || [...el.selectedOptions].map((o) => clean(o.text)).join(",") !== d.text;
       return value !== d.wrote;
     }).length;
     return { unexplained, changed, decided: decided.size };

@@ -294,7 +294,7 @@ class Views:
                 f'<form method=post action=/mensaje/confirmar class=box>{_hidden(h.sess["csrf"], k=r["key"], tipo=kind, actual=stage, desde=since, huella=huella, correo=mail["id"] if mail else "", volver=back)}'
                 '<h3>Al volver: ¿lo enviaste?</h3><div class=row><button class=p name=accion value=sent>Sí, lo envié</button>'
                 f'<a class=btn href="{_e(back)}">Todavía no</a></div>'
-                '<p class=hint>Copiar o abrir no registra ningún envío. Hunter solo envía una vacante con tu permiso, dado en su pantalla de permiso.</p></form>')
+                '<p class=hint>Copiar o abrir no registra ningún envío. El clic de Enviar es tuyo; el permiso de su pantalla por ahora solo deja la página lista.</p></form>')
         h.page("/en-curso", "Mensaje", body)
 
     def confirmar_mensaje(self, h, form):

@@ -111,6 +111,8 @@ class Views:
             if earlier["outcome"]:
                 return envio_auto.outcome_of(earlier)
             return "enviando" if now - earlier["at"] <= IN_PROGRESS else "desconocida"  # a press that never reported is not «now»
+        if envio_auto.uncertain(row["key"]):
+            return "desconocida"
         if envio_auto.applied(row["key"]):
             return "confirmada"
         if self._earlier(row):
@@ -141,8 +143,8 @@ class Views:
         state = self.state_of(row, now)
         earlier = state not in ("ninguno", "activo", "cambio")
         out = [f"<h1>Permiso para enviar · {_e(row.get('company'))} — {_e(row.get('title'))}</h1>",
-               "<p class=sub>Hunter llena la página de la empresa y, si todo se cumple, pulsa Enviar una sola vez. "
-               "El permiso es de esta vacante, se usa una vez y vence en 24 horas. Lo quitas con un clic hasta el instante de enviar.</p>"
+               "<p class=sub>Hunter llena la página de la empresa y la deja lista. El permiso, cuando Hunter pueda usarlo para enviar, es de esta "
+               "vacante, se usa una vez y vence en 24 horas; lo quitas con un clic.</p>"
                + ("" if envio_auto.WITHDRAWAL_PROVEN else "<p class=hint>Por ahora Hunter solo llena y deja lista la página: "
                   "el clic de enviar sigue siendo tuyo hasta que pueda retirar el permiso hasta el último instante.</p>"),
                "<div class=box><h3>Lo que saldría</h3><ul>"
@@ -188,7 +190,7 @@ class Views:
         if not earlier:
             ok = bool(files["pdf"]) and system in envio_auto.SYSTEMS
             out.append(f"<form method=post action=/envio/permitir>{hidden(h, k=row['key'], vista=self.view_of(hashes))}"
-                       f"<button class=p{'' if ok else ' disabled'}>Permitir que Hunter envíe esta vacante</button></form>")
+                       f"<button class=p{'' if ok else ' disabled'}>{'Permitir que Hunter envíe esta vacante' if envio_auto.WITHDRAWAL_PROVEN else 'Guardar el permiso (enviar sigue siendo tu clic por ahora)'}</button></form>")
         out.append(f"<form method=post action=/envio/tope class=row>{hidden(h, k=row['key'])}"
                    f"<label>Tope de envíos por día <input type=number name=tope min=1 max={envio_auto.MAX_CAP} "
                    f"value={envio_auto.cap()}></label><button>Guardar tope</button></form>"
@@ -415,10 +417,9 @@ class Views:
         elif isinstance(confirmed, bool) and confirmed and entry and entry["outcome"] is None and entry["armed"] \
                 and load != entry["load"] and now - entry["at"] <= 3600 and self._attributable(row, body):
             outcome = "desconocida"  # a thank-you of a later load may be an old one: only the page that stayed proves its own press
-        elif isinstance(confirmed, bool) and confirmed and self._attributable(row, body) and any(
-                x["key"] == row["key"] and not x.get("confirmed") for x in envio_auto.registro()):
+        elif isinstance(confirmed, bool) and confirmed and self._attributable(row, body) and envio_auto.mark_unknown(row["key"], load, now):
             # A thank-you of a later load may be an old one and nothing ties it to the click: the sample is neither credited
-            # nor does it mark the vacancy as sent.
+            # nor counted as delivered, but the click stays on record so nothing sends this vacancy again.
             return {"ok": True, "outcome": "desconocida"}
         else:
             raise PermissionError("Nada que resolver.")
