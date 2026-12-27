@@ -177,6 +177,9 @@ def _only(text, *vocab):
 
 
 SELF_SENDERS = {"us", "them", "our company", "the company", "this company", "our team"}
+# A name never holds a pronoun or a function word: «Us For A Fee» is capitalised words, not a company.
+NOT_A_NAME = _rx(r"us", r"we", r"you", r"your", r"my", r"our", r"them", r"for", r"a", r"an", r"to", r"of", r"in", r"on", r"at", r"by",
+                 r"and", r"or", r"plus", r"with", r"fee", r"free", r"charge", r"cost", r"paid")
 
 
 def _sender(label, tail):
@@ -184,7 +187,20 @@ def _sender(label, tail):
     if tail in SELF_SENDERS:
         return True
     named = re.search(r"\bfrom\s+((?:[A-Z][\w&.'-]*\s+){0,3}[A-Z][\w&.'-]*)[\s*\u2731.!?:]*$", str(label))
-    return bool(named) and _N(named.group(1)) == tail
+    return bool(named) and _N(named.group(1)) == tail and not NOT_A_NAME.search(tail)
+
+
+# The verbs of agreeing, apart from the act of receiving: an opt-in states at most one, before what it receives.
+AGREE_VERBS = _rx(r"agree\w*", r"accept\w*", r"consent\w*", r"acknowledg\w*", r"authori[sz]\w*", r"allow\w*", r"permit\w*",
+                  r"acepto", r"autorizo", r"deseo")
+
+
+def _one_statement(sender):
+    """An opt-in is one sentence: «agree to receive …». A second agreement («… and allow you to keep my application») or one
+    after the receiving is another permission."""
+    agrees = [m.start() for m in AGREE_VERBS.finditer(sender)]
+    receiving = OPTIN_ACT.search(sender)
+    return len(agrees) <= 1 and (not agrees or not receiving or agrees[0] < receiving.start())
 
 
 def consent_kind(label, *, required=True):
@@ -215,7 +231,7 @@ def consent_kind(label, *, required=True):
     kind = next(iter(kinds)) if len(kinds) == 1 else None
     if kind and not CONSENT_ACT.search(text):
         return None
-    if kind and kind != "consent_required" and not OPTIN_ACT.search(text):
+    if kind and kind != "consent_required" and not (OPTIN_ACT.search(text) and _one_statement(sender)):
         return None
     if kind and kind != "consent_required" and not _only(sender, CONSENT_ACT, CONSENT_WORDS, OPTIN_WORDS, *(rx for _, rx in CONSENT_TYPES)):
         return None

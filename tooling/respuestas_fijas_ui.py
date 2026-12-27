@@ -9,6 +9,13 @@ from tooling import bank_ui as ui, prefill, respuestas_fijas as fijas, rutas
 
 e, hidden = ui.e, ui.hidden
 BASE = "/prellenado/respuestas"
+# A demographic answer's text is sent only while «Esta respuesta» is chosen: a disabled field is never part of the form, so the
+# text typed earlier cannot be refused or dropped when the person switches to another choice.
+TEXT_ONLY_WITH_ITS_CHOICE = """for (const s of document.querySelectorAll('select[name^=demo_]')) {
+  const t = document.querySelector('input[name="' + s.name + '_text"]');
+  const sync = () => { t.disabled = s.value !== 'text'; };
+  s.addEventListener('change', sync); sync();
+}"""
 
 
 class Views:
@@ -53,7 +60,8 @@ class Views:
                         + self._select(f"demo_{key}", kind, [
                             ("", "Sin decidir: la decido yo"), (fijas.PREFER_NOT, "Prefiero no decir"), ("text", "Esta respuesta:")],
                             f"d-{key}")
-                        + f'<input name=demo_{key}_text value="{e(text)}" maxlength={fijas.MAX_TEXT} placeholder="Solo con «Esta respuesta»" aria-label="Respuesta de {e(label)}"></div>')
+                        + f'<input name=demo_{key}_text value="{e(text)}" maxlength={fijas.MAX_TEXT} placeholder="Solo con «Esta respuesta»" '
+                        f'aria-label="Respuesta de {e(label)}"{"" if kind == "text" else " disabled"}></div>')
         roles = self._roles()
         names = {r["key"]: f'{r["company"] or r["key"]} · {r["title"]}' for r in roles}
         salary = "".join(
@@ -77,6 +85,7 @@ class Views:
             + '<div class=row>' + self._select("salary_scope", "", options)
             + f'<input name=salary maxlength={fijas.MAX_TEXT} placeholder="Sueldo esperado" aria-label="Sueldo esperado"></div>'
             '<div class=row><button class=p>Guardar mis respuestas</button></div></div></form>'
+            f'<script nonce="{h.nonce}">{TEXT_ONLY_WITH_ITS_CHOICE}</script>'
             '<div class=box><h3>Sueldos guardados</h3>' + salary + '</div>'
             f'<form method=post action={BASE}/elegibilidad class=box>{hidden(h)}<h3>Elegibilidad</h3>'
             '<p class=hint>Una pregunta Sí/No (autorización de trabajo, patrocinio…) con tu respuesta, para todas las vacantes. '

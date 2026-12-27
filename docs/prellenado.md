@@ -418,7 +418,7 @@ passes `standing=True` for a known system's main frame; `fill_plan` then applies
 - **What you can save.** Required consents (terms, privacy, data processing) and the truth certification: Sí or No.
   Marketing, SMS/WhatsApp and talent-pool opt-ins: No unless you say otherwise. Each demographic question (gender,
   Hispanic or Latino, race or ethnicity, veteran, disability, sexual orientation, pronouns): «Prefiero no decir» or your own
-  wording. Expected salary: for **one role** only, deleted with its own Borrar button; a salary for all roles is refused, and a
+  wording (its text box is enabled only beside «Esta respuesta», so switching choice never discards or refuses typed text). Expected salary: for **one role** only, deleted with its own Borrar button; a salary for all roles is refused, and a
   hand-edited file cannot widen it. A damaged `standing` block is never overwritten: the screen and the fill say so.
   Eligibility questions (work authorization, sponsorship) go through `prefill.save_answer` for all roles, stored with
   `origin: regla` (a separate answer id, so it never replaces a plain answer to the same question). `prefill.plan`, drafting and the
@@ -461,7 +461,7 @@ passes `standing=True` for a known system's main frame; `fill_plan` then applies
 
 Tests: `tests/test_respuestas_fijas.py` (each category on the Greenhouse and Lever fixtures and `greenhouse-reglas`: an unknown
 consent stays left, AI use never fills, salary for all roles refused), `tests/test_respuestas_fijas_ui.py` (the screen, the
-window's door, the receipt, the extension's door unchanged) and `tests/test_respuestas_fijas_browser.py` (the shipped
+window's door, the receipt, the extension's door unchanged) and `tests/test_respuestas_fijas_browser.py` and `tests/test_respuestas_fijas_window_browser.py` (the shipped
 `form.js` and `puente_ventana.js` in Chrome).
 
 ## Fases siguientes (no incluidas)

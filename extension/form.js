@@ -228,7 +228,7 @@
       owner: first && first.type === "checkbox" ? first.closest("label") || first.parentElement : null,
       required: ownRequired(items, label),
       // What the person sees of the question: the first visible node at or above it, so hiding the question changes it.
-      shown: shown(target),
+      shown: shown(target, true),
       // Whether no button of the form sends it elsewhere than the vacancy's route, as «Comprobar» judges it; asked only with the
       // vacancy of the answer being applied, because the description alone never uses it.
       sends: given ? Boolean(form) && !buttonsOf(form, given).some((b) => b.elsewhere) : null };
@@ -301,11 +301,9 @@
     el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   }
 
-  // The one place the extension clicks. ctx: {kind: "option" | "open", owner: the
-  // question's own element, listbox: its menu when drawn elsewhere, label: its
-  // question}. It presses an option (an ARIA option, a radio, or a Yes/No
-  // button) of a labelled question, or opens that question's own menu, and
-  // nothing else: never a submit button and never anything outside the question.
+  // The one place the extension clicks. ctx: {kind: "option" | "open", owner: the question's own element, listbox: its menu
+  // when drawn elsewhere, label: its question}. It presses an option (ARIA option, radio, Yes/No button) of a labelled
+  // question, or opens that question's own menu, and nothing else: never a submit button or anything outside the question.
   function press(target, ctx) {
     if (!(target instanceof Element) || !ctx || !(ctx.owner instanceof Element) || !clean(ctx.label)) return false;
     // A button's type property, not its attribute: a typeless button in a form is a submit button.
@@ -353,16 +351,10 @@
     return box.checked;
   }
 
-  // «Keep it off»: true only while the box is still unticked; a box the page already ticked is a conflict for the person.
-  function stayOff(id, box) {
-    return boxIsUsable(id, box) && !box.checked;
-  }
-
   // A rule's write is only for the question describe() read: read() again must give the same question (text, field, form,
   // destination, group, options the plan judged and the usable ones), the form must be the vacancy's own application form by
   // the rule «Comprobar» uses, with no button sending elsewhere, and the control enabled and never edited by the person. One
   // definition of «the same question» serves both the write and the mark; anything else is left to the person.
-  // The question, its form and its destination as describe() read them, with every member in the vacancy's application form.
   function sameQuestion(d, target, page, given) {
     const was = readings.get(d.id);
     const items = realControls(target);
@@ -372,9 +364,17 @@
     if (JSON.stringify(now.usable) !== JSON.stringify(was.usable) || JSON.stringify(now.options) !== JSON.stringify(was.options)) return false;
     if (!appForm || now.form !== appForm || now.action !== appAction || !now.sends || !items.every((el) => el.form === appForm)) return false;
     if (d.category === "consent_required" && !now.required) return false;
-    if (now.shown !== was.shown) return false; // the form hid the question while Hunter waited: nothing is written or marked
+    // The form hid the question, or the very option the rule would choose, while Hunter waited: nothing is written or marked.
+    if (!now.shown || now.shown !== was.shown || (d.action === "fill" && !optionSeen(d, target))) return false;
     // The vacancy as this reading's answer named it, never one remembered from an earlier pass.
     return Boolean(given) && isApplicationRoute(appAction, appForm, given);
+  }
+
+  // Whether the option a rule would choose is on screen: a radio or button, or the label of a radio the page styles away.
+  function optionSeen(d, target) {
+    const options = Array.isArray(target) ? target : realControls(target).filter((el) => el instanceof HTMLButtonElement);
+    const one = options.find((el) => (Array.isArray(target) ? optionLabel(el) : clean(el.textContent)) === d.value);
+    return !one || visible(one) || Boolean(one.labels && [...one.labels].some(visible));
   }
 
   function current(d, target, page, given) {
@@ -551,10 +551,8 @@
   // document, the only place a check is offered; the CV field filled there remembers its form as the candidate for the
   // application (a cover letter never stands for it, and the label that picked the CV field identifies nothing by itself), and nothing is read for it elsewhere.
   // vacancy: the application addresses the app knows for the chosen vacancy, the only thing a form's route is compared with.
-  // page: the document address when the plan was asked for, so a navigation inside the document while the answer or the
-  // file was pending ends the reading.
-  // onlyEmpty (a step that appeared later): controls already answered are skipped
-  // and not reported, so the person's own edits and the CV already attached stay.
+  // page: the document address when the plan was asked for: a navigation inside the document while the answer or file was pending ends the reading.
+  // onlyEmpty (a step that appeared later): controls already answered are skipped and not reported.
   // What a question shows as chosen, for judging that a rule's answer is still the one standing.
   function shownAnswer(target) {
     if (target instanceof HTMLSelectElement) return target.selectedOptions[0] ? clean(target.selectedOptions[0].text) : "";
@@ -573,14 +571,12 @@
     || target instanceof HTMLTextAreaElement) && Boolean(target.querySelector("button[aria-pressed], button[aria-checked]"));
   const readable = (target) => target instanceof HTMLSelectElement || Array.isArray(target) || stateful(target)
     || (target instanceof HTMLInputElement && kindOf(target, "text") === "text");
-  // A control the browser would not send (disabled itself, by its fieldset or by a group) is no longer an answer.
-  // The reading it was decided on must still hold, by the same check as before a write: the same question, members, form
-  // and destination (a control moved to another form keeps its value but no longer answers this one), and a chosen option the
-  // page still offers (an option in a disabled group counts as disabled).
+  // The rule's answer still stands: a control the browser would send, the same question by the check made before the write, and
+  // the chosen option still offered (an option in a disabled group counts as disabled).
   const stillApplied = (d, target, page, given) => Boolean(target && realControls(target).every((el) => el.isConnected && !el.matches(":disabled")))
     && sameQuestion(d, target, page, given)
     && !(target instanceof HTMLSelectElement && target.selectedOptions[0] && target.selectedOptions[0].matches(":disabled"))
-    && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && (readable(target) ? shownAnswer(target) === d.value : answered(target)));
+    && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && readable(target) && shownAnswer(target) === d.value);
 
   // The mark of an answer that stopped being the rule's (the person changed it) goes with it.
   function unmark(target) {
@@ -624,17 +620,11 @@
         try {
           done = stale ? false : d.action === "fill" ? await fill(target, d.value, labels.get(d.id), rule)
             : d.action === "tick" ? windowOnly && tick(d.id, target)
-            : d.action === "off" ? windowOnly && stayOff(d.id, target)
+            : d.action === "off" ? windowOnly && boxIsUsable(d.id, target) && !target.checked  // «keep it off»: a box the page already ticked is the person's to settle
             : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
         } finally {
           writingNow = [];
         }
-        // Only an answer that still shows the rule's value is marked as the rule's.
-        if (done && rule && d.action !== "off" && readable(target) && !stillApplied(d, target, page, given)) {
-          done = false;
-          unmark(target);
-        }
-        if (done && rule) applied.set(key, `${d.action}\n${d.value}`);
         results.push({ ...d, done });
         if (candidate && done === true && owner) attached.set(target, owner);
       }
@@ -651,10 +641,12 @@
         applicationPage = unsure ? undefined : page;
       }
     }
-    // A later write may have changed an earlier answer of this pass: what no longer shows the rule's option is not listed as done.
+    // Only an answer that still shows the rule's option, after every write of this pass, is listed as done and kept as the rule's.
     for (const r of results) {
       const target = controls.get(r.id);
-      if (windowOnly && r.origin === "regla" && r.done && (r.action === "tick" || r.action === "off" || (r.action === "fill" && readable(target))) && !stillApplied(r, target, page, given)) {
+      if (!(windowOnly && r.origin === "regla" && r.done)) continue;
+      if (stillApplied(r, target, page, given)) applied.set((readings.get(r.id) || {}).key, `${r.action}\n${r.value}`);
+      else {
         r.done = false;
         unmark(target);
       }
@@ -691,7 +683,12 @@
     return () => observer.disconnect();
   }
 
-  function shown(target) {
+  function shown(target, strict = false) {
+    // A menu or field that is itself hidden has nothing to outline: its visible ancestor holds other questions.
+    if (strict && (target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement
+        || (target instanceof HTMLInputElement && !["checkbox", "radio"].includes(target.type)))) {
+      return visible(target) ? target : null;
+    }
     let node = Array.isArray(target) ? common(target) : target;
     while (node && node !== document.body && !visible(node)) node = node.parentElement;
     return node && node !== document.body ? node : null;
@@ -699,7 +696,7 @@
 
   // A field Hunter filled from one of the person's own standing answers is outlined in dashed green, to review apart.
   function mark(id, ok, origin) {
-    const node = shown(controls.get(id));
+    const node = shown(controls.get(id), origin === "regla");
     if (!node) return;
     const own = ok && origin === "regla";
     node.style.setProperty("outline", `3px ${own ? "dashed" : "solid"} ${ok ? "#1a7f37" : "#c47f00"}`, "important");
