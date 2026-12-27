@@ -914,20 +914,34 @@ def press_arrow_down(page):
 
 
 def test_the_note_names_who_made_the_last_change_when_the_person_and_then_the_page_change_the_answer(window_chrome, running, role):
-    """Intent (plan: «resaltado para revisar»): the person picks another salary with the keyboard and the row says they did;
-    when the page then moves the selection by itself, the next step's note no longer says the person did it."""
+    """Intent (plan: «resaltado para revisar»): the person picks another salary with the keyboard and the panel row says they
+    did; when the page then moves the selection to a different option by itself, the same row says the page did."""
     page, context = run_bridge(window_chrome, running, role)
+    row = "[...window.panels.at(-1).querySelectorAll('li')].find((li) => li.textContent.includes('expected salary range')).textContent"
     try:
+        start = page.eval("document.getElementById('question_15').selectedIndex")
         page.eval("document.getElementById('question_15').focus()")
         press_arrow_down(page)
-        assert page.eval("document.getElementById('question_15').selectedIndex") > 0
-        row = page.eval("[...window.panels.at(-1).querySelectorAll('li')].find((li) => li.textContent.includes('expected salary range')).textContent", context)
-        assert "Lo cambiaste tú" in row
+        by_key = page.eval("document.getElementById('question_15').selectedIndex")
+        assert by_key == start + 1
+        assert "Lo cambiaste tú" in page.eval(row, context)
 
-        page.eval("(() => { const s = document.getElementById('question_15'); s.selectedIndex = s.options.length - 1; s.dispatchEvent(new Event('change', {bubbles: true})); })()")
-        fields = door(running, role, page.eval("MiBusquedaForm.describe({windowOnly: true})", context), "who-last")
-        results = page.eval(f"MiBusquedaForm.apply({json.dumps(list(fields.values()))}, {{}}, {{onlyEmpty: true, windowOnly: true, vacancy: {VACANCY}}})", context, wait=True)
-        note = next(r["note"] for r in results if r["label"] == "What is your expected salary range?")
-        assert "La página cambió esta respuesta" in note and "Lo cambiaste tú" not in note
+        page.eval("(() => { const s = document.getElementById('question_15'); s.selectedIndex = 1; s.dispatchEvent(new Event('change', {bubbles: true})); })()")
+        assert page.eval("document.getElementById('question_15').selectedIndex") == 1 != by_key
+        text = page.eval(row, context)
+        assert "La página cambió esta respuesta" in text and "Lo cambiaste tú" not in text
+        assert page.eval("[...window.panels.at(-1).querySelectorAll('li')].filter((li) => li.textContent.includes('expected salary range')).length", context) == 1
+    finally:
+        page.close()
+
+
+def test_a_warning_the_page_drew_in_the_look_of_the_mark_before_the_fill_comes_back_once_when_the_mark_goes(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): the page's own outline on the salary menu, drawn before Hunter's fill and
+    identical in look to the rule's mark, is saved with the mark and is what the menu shows after the person changes the answer."""
+    look = "3px dashed rgb(26, 127, 55)"
+    page, context = run_bridge(window_chrome, running, role, before=f"document.getElementById('question_15').style.setProperty('outline', '{look}', 'important')")
+    try:
+        page.eval(CHANGE)
+        assert page.eval("document.getElementById('question_15').style.outline") == look
     finally:
         page.close()

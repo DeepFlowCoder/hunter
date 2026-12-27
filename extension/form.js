@@ -264,7 +264,7 @@
           handled.add(key);
           byPerson[event.isTrusted ? "add" : "delete"](key);  // the last known change tells who: a script's event shows the answer moved, not who moved it
           // A step with no later review (a single-page form) must not keep calling the person's own change the rule's.
-          if (applied.delete(key)) correct(key, target);
+          if (applied.delete(key) || drawn?.left.some((item) => item.key === key)) correct(key, target);
         }
       }
     }
@@ -277,8 +277,9 @@
     unmark(target, key);
     if (!drawn || !document.getElementById("mi-busqueda-panel")) return;
     const row = drawn.filled.find((item) => item.key === key);
-    if (!row) return;
-    panel({ ...drawn, filled: drawn.filled.filter((item) => item !== row), left: [...drawn.left, { ...row, note: whose(key) }] });
+    if (!row && !drawn.left.some((item) => item.key === key)) return;
+    // A row already left for the person keeps one entry, and its note names whoever made the latest change.
+    panel({ ...drawn, filled: drawn.filled.filter((item) => item !== row), left: [...drawn.left.filter((item) => item.key !== key), { ...(row || drawn.left.find((item) => item.key === key)), note: whose(key) }] });
   }
 
   function watchEdits() {
@@ -564,7 +565,7 @@
   const [priorStyle, markedAt, NONE, PROPS, markedKeys] = [new WeakMap(), new WeakMap(), [["", ""], ["", ""]], ["outline", "outline-offset"], new Set()];
   const holds = (node, i) => (i === 0 ? ours(node) : node.style.getPropertyValue("outline-offset") === "2px" && node.style.getPropertyPriority("outline-offset") === "important");
   function unmark(target, key) {
-    for (const node of [markedAt.get(target), shown(target, true), Array.isArray(target) ? common(target) : target]) {
+    for (const node of new Set([markedAt.get(target), shown(target, true), Array.isArray(target) ? common(target) : target])) {
       const prior = node && (priorStyle.get(node) || (markedKeys.has(key) && ours(node) ? NONE : null));  // only a copy of a mark Hunter drew on this question (a rebuilt node) has no page style under it; the same look elsewhere is the page's own
       if (!prior) continue;
       PROPS.forEach((name, i) => { if (holds(node, i)) node.style.setProperty(name, prior[i][0], prior[i][1]); });

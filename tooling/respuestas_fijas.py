@@ -242,6 +242,8 @@ def consent_kind(label, *, required=True):
         return None  # a second sentence is a second statement, and the saved yes covers one
     if re.search(r"\b(?:keep|use|share|retain|store|reuse|forward|consider)\s+(?:\w+\s+){0,2}applications?\b", sender):
         return None  # doing something with the application is not receiving: «keep my application to receive marketing emails»
+    if kind != "consent_required" and kind and (re.search(r"[()\[\]]", text) or re.search(r"\b(?:use|share|sell|disclose|process)\s+(?:\w+\s+){0,2}(?:information|data|details|profile|cv|resume)\b", sender)):
+        return None  # an aside or a use of the person's data is a second permission
     if kind and not CONSENT_ACT.search(text):
         return None
     # What follows «and» is only another thing to receive; a second clause («and use my application for other jobs») is another permission.
