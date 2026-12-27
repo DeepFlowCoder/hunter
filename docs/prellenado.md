@@ -96,7 +96,7 @@ vuelve a pulsar el icono.
 | **Te deja** | Consentimientos de marketing, SMS, WhatsApp, privacidad o términos | Siempre |
 | **Te deja** | «¿Usaste IA?» | Siempre; respóndela tú, con honestidad |
 | **Te deja** | Preguntas Sí/No de elegibilidad nuevas (visa, patrocinio, autorización, años de experiencia…) | Hasta que guardes tu respuesta para esa misma pregunta |
-| **Te deja** | Otros archivos, captchas, y las listas o botones Sí/No de demografía, sueldo, consentimientos, «¿Usaste IA?» y elegibilidad sin respuesta guardada | Siempre |
+| **Te deja** | Other files, captchas, and the Yes/No lists or buttons for demographics, salary, consents, «¿Usaste IA?» and eligibility without a saved answer | Always in the extension; the window fills only what you saved in Mis respuestas fijas |
 | **Nunca toca** | Los botones Enviar, Apply, Next, Continue, Save (y sus versiones en español), «Apply with LinkedIn», linkedin.com | La extensión no corre en linkedin.com; el único código que pulsa algo es `press()` y la prueba revisa que lo rechaza |
 
 Las respuestas de motivación («¿por qué quieres trabajar aquí?») se guardan
@@ -106,7 +106,7 @@ solo para esa vacante; nunca se reutilizan entre empresas.
 
 | Dónde | Qué guarda | Quién lo ve |
 |---|---|---|
-| `data/postular.yaml` | Mis datos (también los que Hunter pone en tus CV al imprimirlos, ver `docs/opportunity-folder.md`) y tus respuestas guardadas. Archivo `0600`, ignorado por git. | Solo tu Mac |
+| `data/postular.yaml` | Mis datos (also the ones Hunter puts in your CVs when printing them, see `docs/opportunity-folder.md`), your saved answers and your standing answers (consents, demographics and per-role salary, window only). File `0600`, ignored by git. | Only your Mac |
 | `data/prellenado/navegador.json` | El origen de la extensión (`chrome-extension://…`) y la **huella SHA-256** de su clave; **nunca la clave** | Solo tu Mac |
 | `data/prellenado/preguntas.json` | Las preguntas que te tocan: texto y opciones del formulario, empresa y fecha | Solo tu Mac |
 | `Opportunities/<vacante>/.prellenado.json` | Un recibo por cada llenado: fecha, dirección del formulario, sistema y **etiquetas** de los campos llenados y dejados (nunca los valores). También el nombre, la huella SHA-256 y el origen del PDF subido. La primera vez de cada día deja una línea en la bitácora del README. | Solo tu Mac |
@@ -281,7 +281,8 @@ From a role you are preparing, the role page (step 2, «Abre y llena») and Por 
 inside Hunter's own window (the button is hidden until the window's own message handler answers, so a browser or the phone
 never shows it). It opens the role's application page in a second Hunter window (WebKit, its own title bar with Back,
 Forward and **Abrir en Chrome**, which hands the page on screen to the default browser) and fills it on load with the same
-`extension/form.js` the extension uses. **Submit, captchas and every field prefill leaves stay yours**; Hunter presses
+`extension/form.js` the extension uses. **Submit, captchas and every field prefill leaves stay yours**, except the consents, demographics, salary and eligibility
+you saved once under «Mis respuestas fijas» (below, marked as your rule); Hunter presses
 Enviar only for a role you gave a permit (see «Permiso para enviar» below), and with the rules alone no model reads the page;
 only if the person switched on the form agent (below) does a model they chose receive the questions the rules left, never the
 values of Mis datos. The extension never sends anything to a model.
@@ -313,7 +314,7 @@ values of Mis datos. The extension never sends anything to a model.
   documents are still filled but get no button, and the extension's panel has none either). Nothing runs on a timer or by
   itself: Hunter reads the page when you press it, shows one sentence headed «Última comprobación» and ending «Si cambias
   algo, vuelve a comprobar», and **presses nothing, writes nothing and sends nothing**; you press Siguiente and Enviar
-  yourself. `form.inspect` (`extension/form.js`) is code, no model, and returns labels and booleans, never a value or page
+  yourself. `form.inspect` (`extension/form_window.js`) is code, no model, and returns labels and booleans, never a value or page
   text. It first identifies the application: the form that owns the CV field the fill attached (a CV, never a cover letter) that is also the application form of the chosen vacancy, which only the form's own `action` can show: when the window's address is the chosen role's own posting or application page (a page of another saved role is refused before the pass is spent; a recognised page that matches no saved role, or another page of this role such as a contact path, may still fill as before but identifies nothing and never enables the reading), the app sends the application address it builds for that role (`prefill.vacancy`, from `apply_url`), and the request the form would make must be exactly that address: same scheme, host and path (letter case counts) and the same query pairs compared as (name, value) data, no more and no fewer, so a value holding `&` or `=` is never two pairs. Only a POST is certified, and it keeps its action's query; it must also be encoded as `multipart/form-data`, the only encoding in which a chosen file's bytes leave with the request (any other holds the file's name alone), so a form with another encoding, or a site that uploads the file when it is chosen, gets help ("No puedo comprobar que el CV salga con la solicitud") before anything is read, and Hunter never sends anything to find out. The same help appears when the CV field is disabled (its fieldset too) or has no `name` after the fill, because the browser leaves such a control out of the send even though the PDF stays selected; nothing is read, uploaded or observed to learn this, and a receipt is not promised. A GET only opens the posting with the form's fields in its address, and a `method=dialog` form only closes a dialog, so neither presents the application: both get help before anything of the form is read (a hidden field is never counted). The document's address is the one it had when the plan was asked for (before the app answered), and the app names an address only for a page whose host, path and whole query are the role's own, never for a saved link that is not the exact posting or application page of a system whose whole path shape is known (a Greenhouse, BambooHR, Lever or Workday contact sub-page keeps the job number but is not where the application goes; an unrecognised address grants nothing), and the page the window shows must have that exact shape too, not just equal the saved link or that repeats a query name (two job tokens); if the page changes its address inside the same document the reading ends. If the role's own file cannot be read after the plan was saved, the plan stands and only the address is withheld. Any other path of the same site, a contact form, a longer or shorter id, a form that sends nowhere, an unlisted page or a page with no recognised address gets help, and no number or word is searched anywhere. The label of a CV field may decide which file is attached, but a label alone never identifies the vacancy's application form. A send button whose `formaction` is not that address, that sets `formmethod`, `formtarget`, `formenctype` or `formnovalidate`, that sits in a `method=dialog` form, or that the mouse cannot press (no box, pointer events off, or a pressable child that is hidden or has no surface), also gets help without pressing anything. The form is fixed when the CV is attached, before the page hears of the file, and the check abstains if the field has moved since. It holds only while that field still sits in that form and holds the file and no other shown form has a file field of its own (that rival is looked for before the file is read); the window remembers this only in its main document (`track`; nothing is remembered in Chrome or a frame), and a second form that took a CV stays ambiguous for the rest of the page. With none, two or one the page emptied, or one that is not tied to the vacancy, it asks for help and reads no control, notice, label or file of any form. The reference to that form is weak: nothing of the page is kept. From that form's
   own owner list (`form.elements` of the prototype, so a `form=` control counts, a disabled fieldset does not and a
   control named `elements` hides nothing) it says **Lista para tu clic** only when every required control (natively,
@@ -350,7 +351,7 @@ values of Mis datos. The extension never sends anything to a model.
   browser never gets it. The window keeps it in native code and sends it as `X-Ventana-Clave` from `URLSession`; the door
   refuses any request that has an `Origin` (a web page), a foreign Host or a missing/wrong credential. The extension's token and
   the session cookie open nothing here.
-- **Isolation.** `form.js` and `tooling/puente_ventana.js` run in the named WebKit content world `hunter-llenado`, all frames;
+- **Isolation.** `form_window.js` (the window's reading and the form agent's scope, which the extension never loads), `form.js` and `tooling/puente_ventana.js` run in the named WebKit content world `hunter-llenado`, all frames;
   the message handler exists only in that world, so the page sees no `webkit` object and cannot ask. Hunter's server is told the
   address WebKit reports for the frame, never one the page gave.
 - **After the fill.** The receipt `.prellenado.json`, the offer to keep the uploaded PDF as the sent copy and «¿La enviaste?»
@@ -407,6 +408,63 @@ judges every frame's address. `App.mint_entry` writes `entrada-ventana` before t
 `urlDelFormulario`, `direccionAlServidor` and `permitir` seams map a loopback fixture onto the employer's address,
 `confirmarSitio` answers the off-site question, `temporal` puts the copies in the scenario's folder and `elegirArchivos`
 records any panel the person would have seen.
+
+## Mis respuestas fijas (the form window only)
+
+Some questions `prefill.plan` always leaves to you: consents, voluntary demographics and expected salary. Under
+Mis datos → **Mis respuestas fijas** (`/prellenado/respuestas`, `tooling/respuestas_fijas_ui.py`) you decide once, by type,
+what the form window puts there. Nothing is saved for a type you leave on «Sin decidir», and nothing changes for the
+extension: `/llenar/valores` never applies them (`fill_plan(standing=False)` is its default; only `formulario_ui.llenar`
+passes `standing=True` for a known system's main frame; `fill_plan` then applies them only when `prefill.vacancy` says the page is the role's own posting or application page, the same strict check that gives the window its vacancy).
+
+- **What you can save.** Required consents (terms, privacy, data processing) and the truth certification: Sí or No.
+  Marketing, SMS/WhatsApp and talent-pool opt-ins: No unless you say otherwise. An opt-in is recognised only as one whole statement: an optional lead («I agree to»), the act of receiving, subscribing or joining, what is received (marketing messages, SMS updates about your application, the talent community or job alerts) and at most «from us» or from the vacancy's own company; a question about the past, a second statement, another channel, a job offer inside a marketing or SMS permission, or a partner or affiliate as sender stays for you. A required consent needs the act of accepting besides the policy it names. Each demographic question (gender,
+  Hispanic or Latino, race or ethnicity, veteran, disability, sexual orientation, pronouns): «Prefiero no decir» or your own
+  wording (its text box is enabled only beside «Esta respuesta», so switching choice never discards or refuses typed text). Expected salary: for **one role** only, deleted with its own Borrar button; a salary for all roles is refused, and a
+  hand-edited file cannot widen it. A damaged `standing` block is never overwritten: the screen and the fill say so.
+  Eligibility questions (work authorization, sponsorship) go through `prefill.save_answer` for all roles, stored with
+  `origin: regla` (a separate answer id, so it never replaces a plain answer to the same question). `prefill.plan`, drafting and the
+  LinkedIn copy never read them; the post-pass applies one to the page's same question when exactly one option equals it, and
+  Mis datos shows it as «tu regla, solo la ventana».
+- **How a leave becomes a fill.** `respuestas_fijas.apply` runs after `prefill.plan` and, for a field left with reason
+  `consentimiento`, `demografica` or `sueldo` (or `desconocida` for the truth certification), converts it only when the
+  whole label states one saved type (a required consent must be nothing but its own consent words and the control must be
+  required: its `required` or `aria-required` attribute, or a trailing `*`; negated, combined, certifying or legal sentences, and a
+  demographic or salary question that asks about anything else, stay yours) and the saved answer **equals exactly one of the page's own options** after normalising case, accents and spacing
+  («Prefiero no decir» matches the page's own decline option). A salary is chosen only from a menu or radio group's options
+  that ask for the expected pay (never «current salary», never typed into free text). A label or option list the page cut
+  (500 characters, 100 options of 200) is never converted. Menus (react-select) list their options only when opened, so they stay yours.
+- **Checkboxes.** A lone checkbox gets `action: tick` for a saved Sí and `action: off` for a saved No (kept off; a box already
+  ticked is reported as yours to fix).
+- **What never converts.** «¿Usaste IA?» and any label that mentions AI use; a legal text outside the saved types
+  (arbitration, background check, non-compete, confidentiality, waivers), in any category; a consent no saved type names; the
+  accommodations question when you saved a disability answer; and any page outside the known systems.
+- **In the window.** `form.js` writes a rule only when `puente_ventana.js` passes `windowOnly` to `describe()` and `apply()` (the
+  extension never does, and its reading, its labels and its menu choice stay as they were), and only into the question
+  `describe()` read: the same page, label and options the plan judged, with every real control of the question (each radio,
+  each Yes/No button) inside the page's one form. The form must also be the vacancy's own application form: it posts to the
+  application address the door sent for that vacancy, by the same rule «Comprobar» uses, so a lone alerts form on the right
+  page gets nothing. If the described controls sit in no form or in more than one, or the form's destination changed since,
+  nothing is written. One reading of the question (`read()` in `form.js`) serves the decision, the check right before each
+  write and the question's identity across steps (its text, field name and the form's destination, never its position); a
+  button that sends the form elsewhere, or an option that became usable, ends the rule for that question. A group's legend or name counts only when the group holds this question's controls and no others, and a
+  radio or checkbox added to its group after the reading (in any form) leaves the question to you. The control and its option
+  group are enabled, you never edited it (a change of value on a native menu, box or field, or a press on a Yes/No button after which the pair shows another choice than before (including none), or on a pair that shows no readable choice; merely opening a menu, pressing the radio already chosen, or a press the page ignores or that leaves the same Yes/No choice shown, is no edit, and the rule's mark stays only while that choice is really shown, including when the page itself switches a Yes/No pair after the pass (the window watches only that pair's selection, takes the mark and row off and notes that the page changed it, and never answers again); remembered by question
+  so a replaced node changes nothing, apart from Hunter's own writes to that same question), the consent is still marked
+  required by its own control or group, the question is still visible to you, and the planned option is still offered (enabled, and not hidden by the page in a menu, by attribute or style), compared by the label the menu shows (its label attribute when it has one). A Yes/No pair that shows its choice only by a class cannot be read back, so it stays with you. A box is only ticked, never unticked. A
+  field filled from your rule is outlined dashed green, on the question or its own visible label only (never on a page area that holds other questions), and when a rule's mark goes the page's own outline on that node is untouched; the panel adds a «Con tu regla (n)» list with their labels, and a
+  later step's panel keeps the rules that still show the saved option, and an answer that changed loses the outline and is listed among what is left for you, saying you changed it only when the change was a real action of yours (a change a page script made says so instead); the rule's mark is an attribute drawn by one style rule of the window script, never an inline style, so taking it off (including the copy a rebuilt node carries) removes only that attribute and every outline the page drew stays as it set it; the attribute is what is kept or removed, not always what is seen: while the node carries the attribute, an inline `!important` outline of the page still wins on screen, and Hunter never overrides it. Every mark the window draws (the rule's dashed green, solid green for an ordinary fill, amber for what is left to you) is that same attribute with its own look, so a later mark replaces an earlier one and Hunter never writes or removes an inline style of the page; ordinary Chrome keeps its inline marks. A row says «ya no es tu regla» only for an answer a rule actually put there. Hunter still never presses Enviar.
+- **The receipt.** `.prellenado.json` keeps, as always, labels and never values, and adds `rules`: each question or consent
+  text a rule *proposed*, exactly as the page asked it, with its type (`consent_required`, `certify_truth`, `sms`, `marketing`,
+  `talent_pool`, `demografica`, `sueldo`, `elegibilidad`), «keep it off» included. It is a proposal, not a result: only the
+  window's panel knows which were written, so Por enviar says «propuestas por comprobar» and never counts them as filled. The
+  answer itself, the salary included, is not in the receipt.
+- **Where it lives.** A `standing` block of `data/postular.yaml` (its shape and `clean` are in `tooling/respuestas_datos.py`, which `prefill` imports to refuse writing a damaged block; the rules are in `tooling/respuestas_fijas.py`) (so Tus datos exports it with the rest of Mis datos).
+
+Tests: `tests/test_respuestas_fijas.py` (each category on the Greenhouse and Lever fixtures and `greenhouse-reglas`: an unknown
+consent stays left, AI use never fills, salary for all roles refused), `tests/test_respuestas_fijas_ui.py` (the screen, the
+window's door, the receipt, the extension's door unchanged) and `tests/test_respuestas_fijas_browser.py`, `tests/test_respuestas_fijas_window_browser.py` and `tests/test_respuestas_fijas_marcas_browser.py` (the shipped
+`form.js` and `puente_ventana.js` in Chrome).
 
 ## Fases siguientes (no incluidas)
 

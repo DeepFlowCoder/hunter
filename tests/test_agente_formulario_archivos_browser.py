@@ -14,9 +14,11 @@ from tests.support_agente_puente import BRIDGE_JS, FORM_JS, HOSTILE, OPEN_PANEL,
 pytestmark = needs_chrome
 
 # The file field's own inline outline, and its priority: Hunter's pending mark is orange and important.
-FILE_OUTLINE = "(s => s.getPropertyValue('outline') + '|' + s.getPropertyPriority('outline'))(document.querySelector('input[type=file]').style)"
-PENDING_OUTLINE = "3px solid rgb(196, 127, 0)|important"
-PAGE_OUTLINE = "1px dotted rgb(0, 0, 255)|"
+# The outline a person sees (computed): the window draws its marks from a style rule of its own, which wins over the page's inline outline
+# while the mark stands and leaves that outline as it was once the mark is taken off.
+FILE_OUTLINE = "(s => [s.outlineStyle, s.outlineWidth, s.outlineColor].join(' '))(getComputedStyle(document.querySelector('input[type=file]')))"
+PENDING_OUTLINE = "solid 3px rgb(196, 127, 0)"
+PAGE_OUTLINE = "dotted 1px rgb(0, 0, 255)"
 
 
 @pytest.mark.parametrize("who", ["window", "window-site-empties", "key", "other-file", "dropped"],
@@ -500,8 +502,8 @@ def test_a_file_the_person_chooses_while_hunter_waits_on_the_next_field_leaves_t
         kept = page.eval("(async () => { const f = document.querySelector('input[name=resume]').files; return [f.length, f[0] && await f[0].text()]; })()", wait=True)
         assert kept == [1, mine.read_text()]
         # Chosen before the summary was drawn: the CV field carries no pending outline of Hunter's, the letter Hunter's filled one.
-        assert page.eval(FILE_OUTLINE.replace("input[type=file]", "input[name=resume]")) == "|"
-        assert page.eval(FILE_OUTLINE.replace("input[type=file]", "input[name=cover_letter]")) == "3px solid rgb(26, 127, 55)|important"
+        assert page.eval(FILE_OUTLINE.replace("input[type=file]", "input[name=resume]")).startswith("none")
+        assert page.eval(FILE_OUTLINE.replace("input[type=file]", "input[name=cover_letter]")) == "solid 3px rgb(26, 127, 55)"
     finally:
         page.close()
 

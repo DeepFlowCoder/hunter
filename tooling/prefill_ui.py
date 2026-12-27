@@ -20,7 +20,7 @@ import urllib.parse
 from tooling import ui_text
 
 from tooling import app_core as core, applications, bank_ui as ui, capture, datos, decision, discover, documents, fit_ui, grouping
-from tooling import linkedin_alerts as li, paquete, prefill, second_reader, triage, uploads
+from tooling import linkedin_alerts as li, paquete, prefill, respuestas_fijas, second_reader, triage, uploads
 
 from tooling import rutas
 
@@ -359,7 +359,7 @@ class Views:
         pdf, pdf_reason = prefill.choose_pdf(row, variant)
         note, note_reason = prefill.approved_note(row, result)
         data = prefill.load_data()
-        answers = [x for x in data["answers"] if x.get("scope") in {"all", row["key"]}]
+        answers = [x for x in data["answers"] if x.get("scope") in {"all", row["key"]} and not x.get("origin")]  # Chrome never gets a window-only rule
         if copy == "cv":
             if not pdf:
                 raise ValueError(pdf_reason)
@@ -449,12 +449,13 @@ class Views:
                     raise
         return self.fill_plan(path, row, system, url, body, version)
 
-    def fill_plan(self, path, row, system, url, body, version="", keep=None, read=None):
+    def fill_plan(self, path, row, system, url, body, version="", keep=None, read=None, standing=False):
         """What the extension and the form window both get for one page of one role: the values the plan allows
         and the files to upload, with the receipt written. `version` is the extension's own; the window passes None.
         `keep`, when given, receives what the form agent needs to continue from this plan and never leaves the server:
         the descriptors, the decisions and Mis datos.
-        `read`, when given, receives the exact inputs this plan was made from, so a send is bound to them and not to a second reading."""
+        `read`, when given, receives the exact inputs this plan was made from, so a send is bound to them and not to a second reading.
+        `standing` is the form window's alone: the person's saved answers by type (respuestas_fijas) fill what the plan left."""
         result = self.score(row)
         saved = applications.packet(row)
         variant = saved[1]["variant"] if saved else applications.variant(row, result)
@@ -489,6 +490,15 @@ class Views:
                                  pdf=bool(pdf), pdf_reason=pdf_reason, note_pdf=bool(note_file))
         if system == prefill.ANY_SYSTEM:
             decisions = prefill.restrict(fields, decisions)
+        elif standing and prefill.vacancy(row, url):  # only the role's own application page, by the strict check
+            try:
+                rules = [x for x in data["answers"] if x.get("origin") and x.get("scope") in {"all", row["key"]}]
+                for label in respuestas_fijas.conflicts(fields, decisions, rules):
+                    warnings.append(f"Guardaste dos respuestas distintas para «{label[:80]}»: usé la normal, no tu regla de la ventana. "
+                                    "Borra una en Mis datos.")
+                decisions = respuestas_fijas.apply(fields, decisions, data.get("standing"), row["key"], rules, row.get("company") or "")
+            except ValueError as exc:  # a damaged block: the form fills without it and the panel says why
+                warnings.append(str(exc))
         upload = note_upload = None
         if note_file and any(d["action"] == "file" and d.get("which") == "note" for d in decisions):
             name, raw = note_file
@@ -537,7 +547,7 @@ class Views:
                    'va en cada una; Hunter pone el valor. Al modelo solo van esas preguntas y los nombres de tus datos, no su valor; la solicitud no la envía nadie más que tú.</p><div class=row><a class="btn t" href=/formulario/activar>'
                    'Revisar el agente del formulario</a></div></div>')
         out.append(self.questions_html(h))
-        out.append('<div class=box><h3>Qué nunca llena</h3><ul>'
+        out.append('<div class=box><h3>Qué nunca llena la extensión de Chrome</h3><ul>'
                    '<li>Preguntas demográficas voluntarias (género, etnia, discapacidad, veterano, pronombres).</li>'
                    '<li>Sueldo esperado: es una jugada de negociación.</li>'
                    '<li>Consentimientos de marketing, SMS, WhatsApp o términos.</li>'
@@ -644,12 +654,14 @@ class Views:
         out.append('<h3>Respuestas guardadas</h3>')
         for a in data["answers"]:
             scope = "todas las vacantes" if a.get("scope") == "all" else "una vacante"
+            by = " · tu regla, solo la ventana" if a.get("origin") else ""
             out.append(f'<form method=post action=/prellenado/respuesta/borrar class=row>{hidden(h, aid=prefill.answer_id(a))}'
-                       f'<span><b>{e(a["question"])}</b> → {e(a["answer"])} <span class=hint>({e(scope)})</span></span>'
+                       f'<span><b>{e(a["question"])}</b> → {e(a["answer"])} <span class=hint>({e(scope)}{by})</span></span>'
                        '<button>Borrar</button></form>')
         if not data["answers"]:
             out.append('<p class=hint>Todavía ninguna.</p>')
-        out.append('</div>')
+        out.append('<p class=hint>Para los consentimientos, las preguntas demográficas, el sueldo por vacante y la elegibilidad de la '
+                   'ventana «Llenar en Hunter»: <a href=/prellenado/respuestas>Mis respuestas fijas</a>.</p></div>')
         return "".join(out)
 
     def _done(self, h, kind, text, back="/prellenado"):

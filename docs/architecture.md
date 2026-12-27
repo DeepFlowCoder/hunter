@@ -24,7 +24,7 @@ labels, CSS, navigation tables and presentation-only wording behind them.
 `intake_assets`, `intake_ui`, `library_css`, `memoria_css`, `memoria_ui`,
 `oferta_ui`, `panels_html`, `perfil_publico_ui`, `phone_guide_ui`, `phone_ui`,
 `por_enviar_ui`, `prefill_ui`, `prep_ui`, `proceso_ui`, `profile_summary_ui`,
-`profile_ui`, `recordings_ui`, `referrals_ui`, `settings_ui`, `sources_css`,
+`profile_ui`, `recordings_ui`, `referrals_ui`, `respuestas_fijas_ui`, `settings_ui`, `sources_css`,
 `sources_rows_ui`, `sources_ui`, `survey_ui`, `ui_base`, `ui_text`, `vacante_ui`,
 `vistas`, `voz_ui`, `week_css`.
 
@@ -66,7 +66,7 @@ retrospective checks.
 `applications`, `daily_notice`, `daily_schedule`, `funnel_metrics`, `interviews`,
 `negociacion`, `negociacion_ai`, `ofertas`, `outreach`, `referrals`, `report`, `retro_watch`, `scheduled_daily`, `workflow`.
 
-### Documents, CV and preparation (18)
+### Documents, CV and preparation (20)
 
 CV generation and profiles, drafts and claim tracing, printing and `Mis datos`
 markers, the interview bank and preparation, spoken practice, recordings, a role's prepared
@@ -74,7 +74,7 @@ case, and the form-prefill rules.
 
 `bank`, `caso`, `caso_auto`, `claims`, `cv_gen`, `cv_master`, `cv_profile`, `datos`,
 `documents`, `drafting`, `ensayo`, `interview_coach`, `prep`, `prep_llm`,
-`prep_sources`, `prefill`, `recordings`, `role_render`.
+`prep_sources`, `prefill`, `recordings`, `respuestas_datos`, `respuestas_fijas`, `role_render`.
 
 ### Copilot, memory and profile (15)
 

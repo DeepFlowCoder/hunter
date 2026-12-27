@@ -6,8 +6,8 @@ or the phone has none. «Llenar en Hunter» (`abrir`) grants a pass, and `llenar
 same stage rules and `prefill.plan` as the extension's /llenar/valores, with `prefill.restrict` on a page outside
 the known systems. Such a page takes the pass only on the site of the role's own posting (`prefill.sites`); any other
 host answers 409 naming it, and the window fills there only after the person says yes to that host in a native dialog
-the page cannot press (`confirm`). Nothing here submits a form or reads one; the three doors about sending (`enviar`, `medida`,
-`resultado`) belong to `envio_ui`, which this module only hands the window's checked request.
+the page cannot press (`confirm`). The person's standing answers (`respuestas_fijas`) apply only here, never to the extension. Nothing here submits a form or reads one;
+the three doors about sending (`enviar`, `medida`, `resultado`) belong to `envio_ui`, which this module only hands the window's checked request.
 
 `agente` is the form agent's turn (`agente_formulario`): once per load, only after that load's own fill and only while its
 pass lasts, for the main frame. The model runs outside the app lock; what comes back are decisions the page applies onto
@@ -122,7 +122,9 @@ class Views:
         url = prefill.apply_url(row)
         if not url:
             raise ValueError("No sé qué página abre el formulario de esta vacante: ábrelo tú desde su enlace.")
-        scripts = [(prefill.EXTENSION_DIR / "form.js").read_text(encoding="utf-8"), BRIDGE.read_text(encoding="utf-8")]
+        # form_window.js goes first: form.js reads it while it loads (the extension never has it).
+        scripts = [(prefill.EXTENSION_DIR / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js")]
+        scripts.append(BRIDGE.read_text(encoding="utf-8"))
         self.app.passes.grant(row["key"])
         # The window names the press it opened for; without a valid one nobody reads the form's receipts.
         with self.lock:
@@ -171,7 +173,8 @@ class Views:
             raise PermissionError("No hay un pase de Hunter para llenar esta página: pulsa «Llenar en Hunter» en la vacante.")
         kept = {} if body.get("main") is True and agent.ready() else None  # nothing is kept for an agent that cannot act
         read: dict = {}
-        result = self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None, keep=kept, read=read)
+        result = self.prefill.fill_plan("/llenar/valores", row, system, url, {"fields": body.get("fields")}, None, keep=kept, read=read,
+                                       standing=system != prefill.ANY_SYSTEM and body.get("main") is True)
         if self.sending:
             self.sending.filled(row, load, read)  # a later send of this load is only of the case this fill was made from
         before = self.waiting.get((row["key"], load))

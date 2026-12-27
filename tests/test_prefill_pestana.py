@@ -249,6 +249,7 @@ def test_a_prepared_linkedin_role_offers_its_cv_note_data_and_answers_only_to_co
     assert b.post("/prellenado/datos", {"csrf": b.csrf(), **ANA})[0] == 303
     key = linkedin_role(running, token)
     prefill.save_answer("Why this company?", "Because of the regulated programs.", key, "text")
+    prefill.save_answer("Are you legally authorized to work in Mexico?", "Yes", "all", "choice", origin="regla")  # the window's alone
     status, panel = ext(a, "/llenar/pestana", {"url": LINKEDIN}, token=token)
     assert status == 200 and panel["kind"] == "linkedin" and panel["match"]["key"] == key
     easy = panel["easy"]

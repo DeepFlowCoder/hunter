@@ -121,6 +121,8 @@ GET_EXPECTED = {
     '/envio?k': (404, 'No lo encuentro'),
     '/envio/pdf': (404, 'No lo encuentro'),
     '/envio/pdf?k': (404, 'No lo encuentro'),
+    '/prellenado/respuestas': (200, 'Mis respuestas fijas'),
+    '/prellenado/respuestas?k': (200, 'Mis respuestas fijas'),
     '/oferta': (404, 'No lo encuentro'),
     '/oferta?k': (200, 'Oferta · Example Co'),
     '/preparar': (404, 'No lo encuentro'),
