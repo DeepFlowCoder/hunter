@@ -73,7 +73,9 @@ addEventListener('click', e => { window.clicked++; window.clickLog.push(e.target
 addEventListener('change', e => { if (e.target.type === 'file') window.uploads.push(e.target.files.length); });
 addEventListener('submit', () => { sessionStorage.observed = JSON.stringify([++window.submitted, window.clickLog, typeof HunterEnviar]); });
 </script>"""
-PAGES = {"/silenciosa.html": QUIET, "/enlaces.html": LINKS, "/marcos.html": frames_page(True), "/marcos-vacia.html": frames_page(False), "/widget.html": WIDGET, "/tarde.html": LATE}
+# A form that posts into another frame keeps the original page available for resume and a real GET reload.
+MANUAL = QUIET.replace('<form method=', '<iframe hidden name="answer"></iframe><form target="answer" method=')
+PAGES = {"/manual.html": MANUAL, "/silenciosa.html": QUIET, "/enlaces.html": LINKS, "/marcos.html": frames_page(True), "/marcos-vacia.html": frames_page(False), "/widget.html": WIDGET, "/tarde.html": LATE}
 
 
 class Receiver:
@@ -307,13 +309,36 @@ def test_closing_the_window_never_drops_text_typed_and_not_saved_in_the_main_win
     assert got["ventanas"] == 0 and got["despues"][0] == got["antes"], got  # the page stayed where it was
 
 
-def test_the_pass_is_spent_by_one_page_load_and_a_reload_fills_nothing(harness, running, role, employer, tmp_path, monkeypatch):
-    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-recarga")
+def test_reload_neither_refills_before_a_click_nor_retries_after_manual_submit(harness, running, role, employer, receiver, tmp_path, monkeypatch):
+    with monkeypatch.context() as local:
+        got, calls = window(harness, running, role, employer, tmp_path, local, "formulario-recarga")
     assert got["alCargarPanel"] and got["cargaNueva"], got
     values, _ = page_state(got, "trasRecargar")
     assert not got["trasRecargarPanel"] and all(v == "" for v in values.values()), got  # the reloaded page is as the employer sent it
     assert len(calls) == 1 and len(prefill.receipts(app_core.find_row(role, running.targets))) == 1
     assert running.app.passes.expires(role) is None
+
+    monkeypatch.setattr(envio_auto, "DIR", tmp_path / "envio")
+    assert not envio_auto.WITHDRAWAL_PROVEN and envio_auto.live(role, time.time()) is None
+    got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "envio-manual", "manual.html", receiver=receiver)
+    assert got.get("newLoad") and calls == [(role, "greenhouse", FORM_URL)], got
+    assert json.loads(got["manualSubmit"]) == [1, ["Submit application"], "undefined"], got
+    for stage, words in (("afterClick", "Resultado desconocido"), ("afterResume", "Ya pulsaste Enviar"), ("afterReload", "Ya pulsaste Enviar")):
+        text = got[stage]
+        assert words in text and "No lo repitas" in text, text
+        assert all(invite not in text for invite in ("No se envió nada", "pulsa Enviar", "lista para tu clic")), text
+    travelled = received_fields(got, receiver)
+    assert not receiver.others and not envio_auto.attempts() and envio_auto.live(role, time.time()) is None
+    entry, = envio_auto.registro()
+    assert entry["key"] == role and entry["by"] == "persona" and entry["sent_click"] == entry["click"]
+    assert entry["unknown"] and not entry["confirmed"] and envio_auto.unlock_progress("greenhouse") == (0, 0)
+    assert [(field["name"], field["value"]) for field in envio_auto.receipt_of(role)] == travelled
+    status, _, page = running.browser.get(f"/envio?k={role}")
+    assert status == 200 and "No pude saber si llegó" in page and "/envio/permitir" not in page
+    _, _, shown = page.partition("Lo que el formulario tenía al preparar tu envío")
+    name, size, digest = travelled[-1][1].split("|")
+    assert all(value in shown for value in ("First Name: Ana", "Email: ana@example.com", f"{name} · {size} bytes · {digest[:12]}"))
+    assert app_core.find_row(role, running.targets)["status"] == "To Apply"
 
 
 def test_the_page_cannot_reach_the_bridge_or_the_fill_scripts(harness, running, role, employer, tmp_path, monkeypatch):
@@ -395,16 +420,20 @@ def grant(running, role):
     return headers["Location"]
 
 
-def assert_sent_once(got, receiver, role):
-    """One POST reached the receiver, from the press of the one final button alone, with the answers of the form."""
+def received_fields(got, receiver):
     assert len(receiver.posts) == 1, json.dumps(got, default=str)
     post, = receiver.posts
     assert post["path"] == CONFIRMATION_PATH
     assert post["fields"] == [("first_name", "Ana"), ("email", "ana@example.com"), ("resume", ("CV_Ana_Ficticia.pdf", PDF))]
-    receipt, = post["receipt"]
     name, raw = post["fields"][-1][1]
-    assert [(field["name"], field["value"]) for field in receipt["sent"]] == [
-        *post["fields"][:-1], ("resume", f"{name}|{len(raw)}|{hashlib.sha256(raw).hexdigest()}")]
+    return [*post["fields"][:-1], ("resume", f"{name}|{len(raw)}|{hashlib.sha256(raw).hexdigest()}")]
+
+
+def assert_sent_once(got, receiver, role):
+    """One POST reached the receiver, from the press of the one final button alone, with the answers of the form."""
+    travelled = received_fields(got, receiver)
+    receipt, = receiver.posts[0]["receipt"]
+    assert [(field["name"], field["value"]) for field in receipt["sent"]] == travelled
     assert json.loads(got["observed"]) == [1, ["Submit application"], "undefined"], got
     assert receiver.others == [], receiver.others  # the page's own confirmation is the only thing the window asked of it
     attempt, = envio_auto.attempts()

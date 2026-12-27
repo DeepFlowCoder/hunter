@@ -197,14 +197,7 @@ def record_application(key, system, by, changed, now, load="", unsure=False, cli
         raise ValueError("Quién envió: persona u hunter.")
     with LOCK:
         if applied(key):
-            # The first send of a role is the fact: a later measurement never replaces it. Another click of the same
-            # uncertain record is only noted, so its own receipt can still be kept with the click that produced it.
-            items = registro()
-            entry = next((x for x in items if x["key"] == key), None)
-            if entry and entry.get("unknown") and not entry["confirmed"] and click and click != entry.get("click") \
-                    and all(c["click"] != str(click) for c in entry.get("clicks", [])):
-                entry["clicks"] = [*entry.get("clicks", []), {"click": str(click), "load": str(load)}]
-                _write("registro.json", items)
+            # The first send of a role is the fact: a later measurement, another click included, never replaces or extends it.
             return
         items = [x for x in registro() if x["key"] != key]
         items.append({"key": key, "system": system, "by": by, "changed": changed, "at": now, "load": str(load),
@@ -215,15 +208,13 @@ def record_application(key, system, by, changed, now, load="", unsure=False, cli
 def attach_receipt(key, load, click, sent):
     """What the form verifiably held when the browser built the submission of the person's own click (answers and the
     attachment's digest), kept on that click's record apart from how it ended. Only the click that made the record may
-    attach it (another click on the same page never does); it never changes the record's state or replaces a receipt."""
+    attach it (another click, on the same page or not, never does); it never changes the record's state or replaces a receipt."""
     with LOCK:
         items = registro()
         entry = next((x for x in items if x["key"] == key), None)
         if not entry or entry["by"] != "persona" or not click or entry.get("sent"):
             return False
-        # The click that made the record, or a later click noted on it, each on its own load: never another click's data.
-        own = [{"click": entry.get("click"), "load": entry["load"]}, *entry.get("clicks", [])]
-        if not any(c["click"] == str(click) and c["load"] == str(load) for c in own):
+        if entry.get("click") != str(click) or entry["load"] != str(load):
             return False
         entry["sent"] = sent
         entry["sent_click"] = str(click)

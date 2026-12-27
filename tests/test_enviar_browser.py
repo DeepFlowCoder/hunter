@@ -305,7 +305,9 @@ def test_the_persons_own_click_keeps_a_receipt_equal_to_what_the_local_receiver_
                 page.eval("MiBusquedaForm.hashFiles()", context, wait=True)  # what the bridge does once its own fill succeeds
                 send_by_hand(page)
                 if mode == "twice":
-                    while not Company.logs:
+                    first = time.monotonic() + 15
+                    while not any(m.get("type") == "medida" and "sent" not in m for m in Company.logs):
+                        assert time.monotonic() < first, "the first click never reached Hunter as a measure without a receipt"
                         time.sleep(0.1)
                     send_by_hand(page)
                 deadline = time.monotonic() + (2 if cancelled else 15)  # a submit that is cancelled has nothing to wait for
@@ -346,7 +348,10 @@ def test_the_persons_own_click_keeps_a_receipt_equal_to_what_the_local_receiver_
             for m in Company.logs:
                 if m.get("type") == "medida":
                     win(running.app, "/llenar/ventana/medida", {"key": role, "load": "load-1", "url": FORM_URL, **{k: v for k, v in m.items() if k != "type"}}, cred=credential(running))
-            assert [(e["name"], e["value"]) for e in envio_auto.receipt_of(role)] == travelled
+            if mode == "twice":  # the record is the first click's, which left no receipt: a later click's data is never offered as it
+                assert envio_auto.receipt_of(role) is None and envio_auto.uncertain(role)
+            else:
+                assert [(e["name"], e["value"]) for e in envio_auto.receipt_of(role)] == travelled
             monkeypatch.setattr(envio_auto, "DIR", tmp_path / f"envio-{mode}")
         finally:
             server.shutdown()

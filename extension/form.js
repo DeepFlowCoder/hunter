@@ -599,7 +599,7 @@
   // A reading on request for the person's «Comprobar»: what is required and still empty, what the page flags, and which
   // buttons send or advance. Labels only, never a value or page text; it writes, presses and renumbers nothing (describe()
   // would renumber the ids the panel links to). state: filling | help | missing | check | step | ready.
-  function inspect(wantSend = false) {
+  function inspect(wantSend = false, ownerOnly = false) {
     const result = (state, extra = {}) => ({ state, missing: [], flagged: [], reason: "", ...extra });
     if (guards > 0) return result("filling");
     // The application is the form Hunter attached the CV to whose own action is an application address the app
@@ -619,6 +619,7 @@
     const owned = [...ownerList.call(form)];
     if (owned.some((n) => n.type === "password")) return result("help", { reason: "password" });
     if ([...form.querySelectorAll(BLOCKERS)].some(visible)) return result("help", { reason: "captcha" });
+    if (ownerOnly) return result("check"); // only who owns the file: no answer, label or warning is read
     const missing = [];
     const flagged = [];
     const groups = new Map();
@@ -739,8 +740,8 @@
     if (!owner || !owner.isConnected || !vacancy || applicationPage !== location.href) return; // the vacancy was identified and the page is still the one filled
     // The same ownership and destination check as the reading: a contact form, another action or a rival file form is never read.
     // The fill holds the page for a moment (`guards`): the reading is only valid once it is over.
-    for (let i = 0; i < 100 && inspect().state === "filling"; i++) await new Promise((done) => setTimeout(done, 50));
-    if (inspect().state === "help" || inspect().state === "filling") return;
+    for (let i = 0; i < 100 && guards > 0; i++) await new Promise((done) => setTimeout(done, 50));
+    if (guards > 0 || inspect(false, true).state === "help") return;
     // Only the one enabled attachment of a form that holds exactly one file, and a CV-sized one: any other document is never read.
     const held = [...ownerList.call(owner)].filter((el) => el instanceof HTMLInputElement && el.type === "file" && (el.files || []).length);
     if (held.length !== 1 || held[0].matches(":disabled") || held[0].files.length !== 1 || held[0].files[0].size > MAX_CV_BYTES) return;

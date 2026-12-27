@@ -40,11 +40,13 @@
   // the entries it holds for the receipt's names equal the answers read now, and any other entry is a technical field of
   // the form. Hidden values are never read. It is a record of what was about to leave, never a delivery.
   let endWatch = null;
+  let clickedHere = false; // this window saw the person press the send button: a lost answer never turns back into «tu clic»
   window.addEventListener("click", (event) => {
     if (!event.isTrusted || window !== window.top || !form.decidedCount()) return;
     let button = null;
     try { button = form.finalButton(); } catch { return; }
     if (!button || !(button === event.target || button.contains(event.target))) return;
+    clickedHere = true;
     if (endWatch) endWatch(); // an earlier click's observers never deliver this click's submission
     const click = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     const reading = form.verify();
@@ -78,10 +80,15 @@
     const text = (v) => (v instanceof File ? (v.name === "" && v.size === 0 ? "" : `${v.name}|${v.size}|${form.digestOf(v) || "?"}`) : String(v).replace(/\r\n/g, "\n"));
     const names = new Set(sent.map((e) => e.name));
     for (const name of new Set(data.keys())) if (!names.has(name) && !form.technical(name)) return false;
-    // One ordered list against the other, files by name, size and the digest of the very File Hunter attached.
-    const mine = sent.map((e) => [e.name, e.type === "file" ? e.value : e.value.replace(/\r\n/g, "\n")]);
-    const theirs = [...data.entries()].filter(([name]) => names.has(name)).map(([name, v]) => [name, text(v)]);
-    return mine.length === theirs.length && mine.every(([n, v], i) => n === theirs[i][0] && v === theirs[i][1]);
+    // One ordered list against the other: the names in order (keys() exposes no value), then each name's values in order.
+    // Only the receipt's names are ever read through getAll, so no technical value reaches this code.
+    const order = [...data.keys()].filter((name) => names.has(name));
+    if (order.length !== sent.length || !sent.every((e, i) => e.name === order[i])) return false;
+    return [...names].every((name) => {
+      const mine = sent.filter((e) => e.name === name).map((e) => (e.type === "file" ? e.value : e.value.replace(/\r\n/g, "\n")));
+      const theirs = data.getAll(name).map(text);
+      return mine.length === theirs.length && mine.every((v, i) => v === theirs[i]);
+    });
   }
 
   // Ask whether this role's permission lets Hunter send. No permission is silence, and then the page is not read at all.
@@ -105,6 +112,7 @@
     try {
       const first = await native.postMessage({ type: "enviar" }).catch(() => null);
       if (first?.uncertain === true && first.reason) { stopped(first); return; } // a click already on record: «No lo repitas», on any load
+      if (!first && clickedHere) { stopped(null); return; } // the click was seen and the answer was lost: still «No lo repitas»
       if (first?.quiet || !wasFilled) return;
       if (first?.need !== "reading") {
         // This first ask carries no reading and can never hand out the press: when it fails, nothing was sent and the click is the person's.
@@ -130,6 +138,7 @@
   // person's own). Silent otherwise.
   if (window === window.top) {
     window.addEventListener("load", () => setTimeout(() => {
+      if (!started) trySend().catch(() => null); // one ask per load, with or without a form: a click already on record is answered here too
       if (!form.received()) return;
       // The answer says whether Hunter can tie this page to a click: it never can for a click of the person's, so it shows the result as unknown.
       native.postMessage({ type: "resultado", confirmed: true }).then((answer) => {

@@ -907,7 +907,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         exit(9)  // the way out did not end the app
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
          "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono",
-         "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo":
+         "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo", "envio-manual":
         // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
         // so the window's address rule lets loopback through and reports the employer address the server knows the role by.
         let entorno = ProcessInfo.processInfo.environment
@@ -976,6 +976,37 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
                 registro["intentoDeLaPagina"] = await jsF("(() => { try { webkit.messageHandlers.hunter.postMessage({type: 'fill', fields: []}); return 'enviado'; } catch (e) { return 'sin-puente'; } })()")
                 registro["avisoDeLaPagina"] = await jsF("typeof window.webkit")
             }
+        case "envio-manual":
+            let ready = await esperar(15) {
+                await jsF("HunterPuente.snapshot().some(e => e.type === 'file' && /[0-9a-f]{64}$/.test(e.value))", mundo: VentanaFormulario.mundo) == "1"
+            }
+            guard ready else { registro["error"] = "CV not ready"; imprimirYSalir() }
+            let center = await jsF("(() => {const r = document.querySelector('[type=submit]').getBoundingClientRect(); return [r.x+r.width/2, r.y+r.height/2].join(',')})()")
+            let xy = center.split(separator: ",").compactMap { Double($0) }
+            guard xy.count == 2 else { registro["error"] = "Submit not found"; imprimirYSalir() }
+            // An AppKit click delivered only to this offscreen WebKit view is trusted; a page-world click is not.
+            let point = f.web.convert(NSPoint(x: xy[0], y: f.web.isFlipped ? xy[1] : f.web.bounds.height - xy[1]), to: nil)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: f.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                if type == .leftMouseDown { f.web.mouseDown(with: event) } else { f.web.mouseUp(with: event) }
+            }
+            func readPanel(_ stage: String, _ words: String) async {
+                _ = await esperar(10, cada: 300_000_000) {
+                    guard let pdf = try? await f.web.pdf(), let text = PDFDocument(data: pdf)?.string else { return false }
+                    let shown = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                    registro[stage] = shown
+                    return shown.contains(words)
+                }
+            }
+            await readPanel("afterClick", "Resultado desconocido")
+            registro["manualSubmit"] = await jsF("sessionStorage.observed")
+            v.abrirFormulario(clave: f.clave)
+            await readPanel("afterResume", "Ya pulsaste Enviar")
+            let before = f.carga
+            f.web.reload()
+            registro["newLoad"] = await esperar { f.carga != before && !f.web.isLoading }
+            await readPanel("afterReload", "Ya pulsaste Enviar")
         case "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo":
             // Whether Hunter presses the one final button is decided by the server from the person's permit: with a live
             // one the bridge asks, the press script comes back and runs here; with none the server stays silent. The page

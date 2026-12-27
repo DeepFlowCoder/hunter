@@ -8,6 +8,7 @@ refusal leaves the role ready for the person's own click with one line, and the 
 import hashlib
 import json
 import re
+import urllib.parse
 import time
 from pathlib import Path
 
@@ -350,17 +351,16 @@ def test_what_hunter_wrote_down_before_its_own_press_is_never_offered_as_a_recei
     assert "Lo que el formulario tenía al preparar tu envío" not in page
 
 
-def test_a_second_manual_click_keeps_its_own_receipt_and_never_the_first_ones_or_a_count_of_corrections(running, role):
-    """Intent: each receipt belongs to the click that produced it: the first click without one stays uncertain and unchanged."""
+def test_a_second_manual_click_never_leaves_a_receipt_on_the_first_clicks_record(running, role):
+    """Intent: «Mostrar solo lo que salió, cuando pueda comprobarse»: a receipt belongs to the click that made the record; a later click's data is never offered."""
     opened(running, role)
     door(running, "medida", key=role, changed=2, load="load-1", click="c1")  # cancelled by the page: no receipt
     door(running, "medida", key=role, changed=0, load="load-1", click="c2", sent=reading()["sent"])
     entry, = ea.registro()
-    assert entry["click"] == "c1" and entry["changed"] == 2 and entry["unknown"] and entry["sent"] == reading()["sent"] and entry["sent_click"] == "c2"
-    door(running, "medida", key=role, changed=0, load="load-1", click="c3", sent=[{"label": "X", "name": "x", "type": "text", "value": "other"}])
-    assert ea.registro()[0]["sent"] == reading()["sent"]  # a receipt is never replaced; the uncertain state and permit rules stay
+    assert entry["click"] == "c1" and entry["changed"] == 2 and entry["unknown"] and "sent" not in entry
+    assert ea.receipt_of(role) is None
     with pytest.raises(ValueError, match="intento"):
-        ea.grant(role, ea.case_hashes(PDF, "", {}), time.time())
+        ea.grant(role, ea.case_hashes(PDF, "", {}), time.time())  # the uncertain click still blocks another permit
 
 
 def test_a_measure_with_an_answer_nobody_wrote_is_stored_as_unmeasured_not_as_corrections(running, role):
@@ -372,14 +372,15 @@ def test_a_measure_with_an_answer_nobody_wrote_is_stored_as_unmeasured_not_as_co
 
 def test_after_yes_today_the_vacancy_links_the_saved_receipt_only_when_there_is_one(running, role):
     """Intent: the person can reach what was saved of their send from the vacancy after «Sí, hoy», without a new offer to fill."""
-    from tooling import prefill_ui
-
     opened(running, role)
-    row = {**app_core.find_row(role, running.targets), "status": "Applied"}
-    assert "/envio?k=" not in prefill_ui.freeze_html(row, "t")
+    b = running.browser
+    door(running, "medida", key=role, changed=0, load="load-1", click="c1")  # a click whose submission left no receipt
+    b.post("/etapa", {"csrf": b.csrf(), "k": role, "actual": app_core.find_row(role, running.targets)["status"], "etapa": "Applied"})
+    sheet = f"/vacante?k={urllib.parse.quote(role, safe='')}"
+    assert "Postulada" in b.get(sheet)[2] and "/envio?k=" not in b.get(sheet)[2]
     sent = reading()["sent"] + [{"label": "Teléfono", "name": "phone", "type": "tel", "value": "+52 555 0100 77"}]
-    door(running, "medida", key=role, changed=0, load="load-1", click="c1", sent=sent)
-    href = re.search(r'href="(/envio\?k=[^"]+)"', prefill_ui.freeze_html(row, "t")).group(1)
+    assert ea.attach_receipt(role, "load-1", "c1", sent)
+    href = re.search(r'href="(/envio\?k=[^"]+)"', b.get(sheet)[2]).group(1)
     assert "+52 555 0100 77" in running.browser.get(href)[2]  # followed from the sheet, the receipt itself
 
 
