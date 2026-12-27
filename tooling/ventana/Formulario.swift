@@ -22,8 +22,8 @@ final class ServidorDeVentana {
         pedido.setValue("application/json", forHTTPHeaderField: "Content-Type")
         pedido.setValue(clave, forHTTPHeaderField: "X-Ventana-Clave")
         pedido.httpBody = datos
-        sesion.dataTask(with: pedido) { datos, respuesta, _ in
-            let estado = (respuesta as? HTTPURLResponse)?.statusCode ?? 0
+        sesion.dataTask(with: pedido) { datos, respuesta, error in
+            let estado = error == nil ? (respuesta as? HTTPURLResponse)?.statusCode ?? 0 : 0
             let json = datos.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
             DispatchQueue.main.async { fin(estado, json) }
         }.resume()
@@ -178,7 +178,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         // Reload and Back/Forward on a page that came from a POST would send the application again, with no permission asked.
         if a.navigationType == .formResubmitted {
             decisionHandler(.cancel)
-            avisar("Esta página es la respuesta a un envío: Hunter no la envía otra vez. Si quieres volver a intentarlo, abre la vacante de nuevo.")
+            avisar("Esta página es la respuesta a un envío. Hunter no repite la solicitud.")
             return
         }
         if a.targetFrame == nil { w.load(a.request); decisionHandler(.cancel); return }
@@ -242,30 +242,32 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     private func tratarEnvio(_ tipo: String, _ cuerpo: [String: Any], _ m: WKScriptMessage, _ replyHandler: @escaping (Any?, String?) -> Void) {
         guard m.frameInfo.isMainFrame else { replyHandler(["ok": false, "quiet": true], nil); return }
         guard let marco = web.url, permitir(marco) else {
-            replyHandler(["ok": false, "reason": "Hunter no puede comprobar esta página."], nil)
+            replyHandler(["ok": false, "error": "Hunter no puede comprobar esta página."], nil)
             return
         }
         var pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccionAlServidor(marco))]
-        for campo in ["reading", "changed", "confirmed", "attempt", "outcome", "sent", "forbids"] {
+        for campo in ["reading", "changed", "confirmed", "attempt", "outcome", "sent", "forbids", "fields"] {
             if let valor = cuerpo[campo] { pedido[campo] = valor }
         }
         servidor.pedir("/llenar/ventana/\(tipo)", pedido) { [weak self] estado, json in
             guard let self = self else { replyHandler(["ok": false, "quiet": true], nil); return }
-            // 403 is «no permission for this page»: silence, never a failure. Any other refusal says why.
+            // Only a completed application-level refusal proves the last word was no.
             if estado == 403 { replyHandler(["ok": false, "quiet": true], nil); return }
             guard estado == 200 else {
-                replyHandler(["ok": false, "reason": (json["error"] as? String) ?? "Hunter no respondió."], nil)
+                replyHandler(["ok": false, "error": (json["error"] as? String) ?? "Hunter no respondió."], nil)
                 return
             }
             if let guion = json["script"] as? String {
-                // The answer says whether the script ran: a refused run is shown to the person, never announced as a send.
+                // A failed evaluation does not establish whether the page received a click.
                 self.web.evaluateJavaScript(guion, in: m.frameInfo, in: VentanaFormulario.mundo) { resultado in
                     if case .failure = resultado {
-                        replyHandler(["ok": false, "reason": "No pude enviar: nada salió. Queda lista para tu clic."], nil)
+                        replyHandler(["ok": false, "outcome": "desconocida"], nil)
                     } else {
                         replyHandler(["ok": true], nil)
                     }
                 }
+            } else if json["ok"] as? Bool == false, let reason = json["reason"] as? String, !reason.isEmpty {
+                replyHandler(["ok": false, "refused": true, "reason": reason], nil)
             } else {
                 replyHandler(json.merging(["ok": json["ok"] as? Bool ?? false]) { a, _ in a }, nil)
             }

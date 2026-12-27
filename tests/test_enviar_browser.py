@@ -25,6 +25,7 @@ globalThis.clicAnswer = {ok: true, reason: ''};
 globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
   posted.push(m);
   if (m.type === 'clic') { if (onClic) onClic(); return clicAnswer; }
+  if (m.type === 'resultado') return {ok: true, outcome: m.outcome === 'sin_clic' ? 'cancelada' : m.outcome};
 }}}};"""
 # A page that answers a send the way a confirmation page does.
 CONFIRMS = "document.querySelector('form').addEventListener('submit', () => document.body.append('Thank you for applying'));"
@@ -115,7 +116,7 @@ def test_a_page_that_stays_and_flags_a_problem_after_the_press_is_reported_rejec
 def test_the_press_stops_when_hunter_refuses_the_last_word_and_asks_it_with_the_form_as_it_is(chrome):
     page, context = filled(chrome)
     try:
-        page.eval("clicAnswer = {ok: false, reason: 'El envío se canceló antes del clic.'}", context)
+        page.eval("clicAnswer = {ok: false, refused: true, reason: 'El envío se canceló antes del clic.'}", context)
         page.eval("HunterEnviar.press('attempt-1')", context, wait=True)
         assert page.eval("window.clicked") == 0 and page.eval("window.submitted") == 0
         asked, = [m for m in page.eval("posted", context) if m["type"] == "clic"]
@@ -125,14 +126,16 @@ def test_the_press_stops_when_hunter_refuses_the_last_word_and_asks_it_with_the_
         page.close()
 
 
-def test_an_answer_to_the_last_word_that_states_no_reason_is_shown_as_unknown_not_as_cancelled(chrome):
+@pytest.mark.parametrize("reply", ["{ok: false}", "{ok: false, reason: 'Hunter no respondió.'}"])
+def test_only_a_proven_refusal_of_the_last_word_can_cancel_an_attempt(chrome, reply):
     """Intent: only a stated refusal proves nothing was authorised; a quiet answer may have armed the press."""
     page, context = filled(chrome)
     try:
         page.eval("globalThis.HunterPuente = Object.freeze({touched: () => false, snapshot: () => [], result: (t) => { window.shown = t; }})", context)
-        page.eval("clicAnswer = {ok: false}", context)
+        page.eval(f"clicAnswer = {reply}", context)
         page.eval("HunterEnviar.press('attempt-1')", context, wait=True)
         assert page.eval("window.clicked") == 0
+        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "desconocida"}]
         assert page.eval("window.shown", context).startswith("No pude saber si el envío llegó")
     finally:
         page.close()

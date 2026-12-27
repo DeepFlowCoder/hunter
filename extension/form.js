@@ -505,7 +505,7 @@
       });
       box.append(again, out);
     }
-    box.append(note);
+    if (!summary.notice && !summary.error) box.append(note); // the normal fill instructions must not read like a retry
     root.append(box);
     document.documentElement.append(host);
   }

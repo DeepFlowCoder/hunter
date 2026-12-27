@@ -27,7 +27,6 @@
   globalThis.HunterPuente = Object.freeze({
     touched: () => touched,
     snapshot: () => wire(form.snapshot()),
-    notice: () => (lastPanel && lastPanel.notice) || "",  // what the panel says about a refused send; the window harness reads it
     resume: () => trySend().catch(() => null),
     result: (text) => show({ ...(lastPanel || {}), check: undefined, sending: false, notice: undefined, after: text }),
   });
@@ -46,14 +45,21 @@
   // There is no timer: a permission given after the window opened is found when the person brings this window forward
   // again (the window program calls `resume`), and one ask is never answered twice at once.
   let wasFilled = false, asking = false;
-  const refused = (reason) => lastPanel && show({ ...lastPanel, notice: `Hunter no envió: ${reason || "no pude comprobarlo"} Queda lista para tu clic.` });
+  function stopped(answer) {
+    if (answer && answer.quiet) return;
+    if (answer?.refused === true && answer.reason) {
+      show({ ...lastPanel, notice: `Hunter no envió: ${answer.reason} Queda lista para tu clic.` });
+    } else {
+      const detail = answer && answer.error ? `${answer.error} ` : "";
+      globalThis.HunterPuente.result(detail + "No pude saber si el envío llegó. No lo repitas: revisa la página de la empresa.");
+    }
+  }
   async function trySend() {
     if (window !== window.top || !wasFilled || asking) return;
     asking = true;
     try {
       const first = await native.postMessage({ type: "enviar" }).catch(() => null);
-      if (!first || first.quiet) return;
-      if (first.need !== "reading") { if (first.reason) refused(first.reason); return; }
+      if (first?.quiet || first?.need !== "reading") { stopped(first); return; }
       for (let i = 0; i < 20 && form.inspect().state === "filling"; i++) await sleep(800);
       const reading = form.inspect();
       await form.hashFiles().catch(() => null);
@@ -61,9 +67,8 @@
       const answer = await native.postMessage({ type: "enviar", reading: {
         state: reading.state, reason: reading.reason, touched, forbids: form.forbids(), drift: changed, prefilled: unexplained,
         fields: form.describe(), sent: globalThis.HunterPuente.snapshot() } }).catch(() => null);
-      if (!answer || answer.quiet || !lastPanel) return;
-      if (answer.ok) show({ ...lastPanel, check: undefined, sending: true });
-      else refused(answer.reason);
+      if (!answer?.quiet && answer?.ok === true) show({ ...lastPanel, check: undefined, notice: undefined, after: undefined, sending: true });
+      else stopped(answer);
     } finally {
       asking = false;
     }

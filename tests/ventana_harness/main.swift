@@ -7,6 +7,7 @@
 // Prints one JSON object on stdout when the scenario ends (or the app quits itself).
 import AppKit
 import ObjectiveC
+import PDFKit
 import WebKit
 
 let args = CommandLine.arguments
@@ -914,6 +915,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         let pagina = entorno["HUNTER_FORM_PAGE"] ?? "greenhouse.html"
         let logica = URL(string: entorno["HUNTER_FORM_LOGICAL"]!)!
         let esEnvio = escenario.hasPrefix("envio-")
+        let confirmationPath = logica.appendingPathComponent("confirmacion").path
         _ = await esperar(20) { v.web?.url?.path == "/" && v.servidorDeFormularios != nil }
         registro["credencial"] = v.servidorDeFormularios != nil
         v.almacenDeFormularios = .nonPersistent()
@@ -932,14 +934,18 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
                 guard u.host == "127.0.0.1" else { return u }
                 if u.path.hasSuffix(pagina) { return logica }
                 // The receiver's answer to a send stands for the employer's own confirmation page.
-                if esEnvio && u.path == "/recibir" { return URL(string: "/confirmacion", relativeTo: logica)!.absoluteURL }
+                if esEnvio && u.path == confirmationPath { return logica.appendingPathComponent("confirmation") }
                 // formulario-marcos: the page frames a third party's widget and the role's own known-system form.
                 if u.path.hasSuffix("/widget.html") { return URL(string: "https://widget.fictional.example/chat")! }
                 if u.path.hasSuffix("/greenhouse.html"), let i = incrustada { return i }
                 return u
             }
         }
-        v.abrirFormulario(clave: entorno["HUNTER_FORM_KEY"]!)
+        if let path = entorno["HUNTER_FORM_GRANT_PATH"] {
+            v.web.load(URLRequest(url: URL(string: path, relativeTo: v.web.url)!.absoluteURL))
+        } else {
+            v.abrirFormulario(clave: entorno["HUNTER_FORM_KEY"]!)
+        }
         let abierta = await esperar(15) { v.formularios.last != nil }
         registro["abierta"] = abierta
         guard abierta, let f = v.formularios.last else { imprimirYSalir() }
@@ -974,9 +980,9 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             // Whether Hunter presses the one final button is decided by the server from the person's permit: with a live
             // one the bridge asks, the press script comes back and runs here; with none the server stays silent. The page
             // counts its submits and every click that reaches it; its form posts to the test's loopback receiver, which counts
-            // what arrives. A send leaves the page, so the receiver holds what the page knew.
+            // what arrives. The employer fixture keeps its click counters across navigation in session storage.
             let senal = entorno["HUNTER_FORM_SENAL"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-            func llegoAlReceptor() async -> Bool { f.web.url?.path == "/recibir" }
+            func llegoAlReceptor() async -> Bool { f.web.url?.path == confirmationPath }
             registro["lleno"] = await esperar(15) { await panel() }
             if escenario == "envio-reanuda" {
                 // The window is open without a permit. The test's side gives the real permit once the window has been quiet
@@ -999,6 +1005,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
                 registro["cargaIgual"] = f.carga == antes
                 f.web.load(URLRequest(url: base.appendingPathComponent("bien.html")))
                 _ = await esperar(10) { f.web.url?.path == "/bien.html" && !f.web.isLoading }
+                registro["observed"] = await jsF("sessionStorage.observed")
                 f.web.goBack()
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 registro["trasVolver"] = await estado()
@@ -1008,7 +1015,10 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             } else {
                 try? await Task.sleep(nanoseconds: 8_000_000_000)  // time enough for a bridge that were going to ask and press
                 await mirar("alFinal")
-                registro["panelTexto"] = await jsF("HunterPuente.notice()", mundo: VentanaFormulario.mundo)
+                // Read what WebKit draws, including the closed shadow panel, not the bridge's last message.
+                if let data = try? await f.web.pdf(), let text = PDFDocument(data: data)?.string {
+                    registro["panelTexto"] = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                }
             }
             registro["envioNativo"] = await jsF("typeof HunterEnviar", mundo: VentanaFormulario.mundo)
             registro["envioEnLaPagina"] = await jsF("typeof HunterEnviar")

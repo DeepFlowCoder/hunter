@@ -334,7 +334,7 @@ class Views:
         except (OSError, ValueError, KeyError) as exc:
             failures.record("envio", exc)
             envio_auto.finish(attempt["id"], "cancelada", now)  # no receipt, no press: nothing was sent
-            return {"ok": False, "reason": "No pude guardar el recibo del envío: no envié nada. Queda lista para tu clic."}
+            return {"ok": False, "reason": "No pude guardar el recibo del envío."}
         return {"ok": True, "script": ENVIAR_JS.read_text(encoding="utf-8") + f"\nvoid HunterEnviar.press({json.dumps(attempt['id'])});"}
 
     def clic(self, body):

@@ -119,8 +119,21 @@ def test_a_key_the_person_presses_marks_the_page_touched(chrome):
         page.close()
 
 
+@pytest.mark.parametrize("reply", ["null", "{ok: false, reason: 'Hunter no respondió.'}"])
+def test_a_lost_reply_to_the_send_reading_does_not_invite_another_click(chrome, reply):
+    page, context = window(chrome, reply)
+    try:
+        wait_for(page, context, "enviar")
+        lines = panel_texts(page)
+        assert any("No pude saber si el envío llegó. No lo repitas" in line for line in lines), lines
+        assert not any("para tu clic" in line or "pulsa Enviar" in line or "No se envió nada" in line for line in lines), lines
+        assert page.eval("window.submitted") == 0
+    finally:
+        page.close()
+
+
 def test_a_refusal_reaches_the_panel_as_one_line_and_the_page_stays_ready_for_the_person(chrome):
-    page, context = window(chrome, "{ok: false, reason: 'Ya llegaste al tope de 3 envíos de hoy.'}")
+    page, context = window(chrome, "{ok: false, refused: true, reason: 'Ya llegaste al tope de 3 envíos de hoy.'}")
     try:
         wait_for(page, context, "enviar")
         for _ in range(40):

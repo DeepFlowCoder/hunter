@@ -22,14 +22,11 @@
   const wire = () => (bridge() ? bridge().snapshot() : (form.snapshot() || []).map(({ label, name, type, value }) => ({ label, name, type, value })));
 
   // "sin_clic" is Hunter's own check after the last word proving nothing was pressed: the only report that may cancel an armed attempt.
-  async function report(attempt, outcome, asked = false) {
-    let shown = outcome === "sin_clic" ? "cancelada" : outcome;
-    if (asked) shown = "desconocida"; // no stated refusal: the server may have armed the press
-    try {
-      const answer = await native.postMessage({ type: "resultado", attempt, outcome });
-      if (answer && answer.outcome === "enviando") shown = "desconocida"; // the server kept the armed press: what happened is not known here
-    } catch { if (outcome !== "cancelada" || asked) shown = outcome === "sin_clic" || asked ? "desconocida" : shown; }
-    if (bridge()) bridge().result(SAYS[shown]);
+  async function report(attempt, outcome) {
+    const expected = outcome === "sin_clic" ? "cancelada" : outcome;
+    const answer = await native.postMessage({ type: "resultado", attempt, outcome }).catch(() => null);
+    // A lost acknowledgement, or an attempt the server still regards as armed, cannot confirm the reported outcome.
+    if (bridge()) bridge().result(SAYS[answer && answer.ok && answer.outcome === expected ? expected : "desconocida"]);
   }
 
   async function press(attempt) {
@@ -42,7 +39,10 @@
     let word = null;
     try { word = await native.postMessage({ type: "clic", attempt, sent: shown, forbids: form.forbids(), fields: form.describe() }); } catch { word = null; }
     // Without an answer the server may have armed the press: only a stated refusal proves nothing was authorised.
-    if (!word || !word.ok) { await report(attempt, "cancelada", !word || !word.reason); return; }
+    if (word?.ok !== true) {
+      await report(attempt, word?.refused === true && word.reason ? "cancelada" : "desconocida");
+      return;
+    }
     // Nothing between this check and the click awaits: what was approved is what is pressed.
     const button = form.finalButton();
     const now = form.verify(); // the whole check again, so a custom question that appeared since the reading is seen
