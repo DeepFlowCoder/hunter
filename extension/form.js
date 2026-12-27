@@ -21,15 +21,14 @@
     textarea: Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set,
     select: Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set,
   };
-  let [controls, labels] = [new Map(), new Map()];
-  let readings = new Map();  // id -> the window's reading of the question (see read()): what the plan was judged on
-  let appForm;  // the one form that holds every described control; null when they sit in none or in several
-  let appAction;  // that form's destination then
+  let [controls, labels, readings] = [new Map(), new Map(), new Map()];  // readings: id -> the window's reading of the question (see read())
+  let [appForm, appAction] = [undefined, undefined];  // the one form that holds every described control (null: none or several) and its destination then
   const touched = new WeakSet();  // controls the person edited, for any answer, at any time: a rule never writes there
   let writingNow = [];  // the real controls of the question this script is writing: only their events are its own
-  const handled = new Set();  // questions the person corrected after a rule, by identity so a page that replaces the node cannot lose it
+  const [handled, byPerson] = [new Set(), new Set()];  // questions corrected after a rule (by identity, so a replaced node cannot lose it); byPerson: by a real user action
+  const whose = (key) => (byPerson.has(key) ? "Lo cambiaste tú: ya no es tu regla." : "La página cambió esta respuesta: revísala tú.");
   const applied = new Map();  // question identity -> the rule answer this script put there, kept in the panel while it stands
-  let guards = 0;
+  let [guards, watching] = [0, false];
   // The CV field the window's prefill filled: the one positive sign of which form is the application. A weak reference keeps
   // no page data alive; "many" is sticky, since a later partial fill cannot tell which of two forms is the vacancy's.
   let [application, applicationForm] = [undefined, undefined];
@@ -263,6 +262,7 @@
           touched.add(el);
           const key = readings.get(id).key;
           handled.add(key);
+          if (event.isTrusted) byPerson.add(key);  // a script's change event shows the answer moved, not who moved it
           // A step with no later review (a single-page form) must not keep calling the person's own change the rule's.
           if (applied.delete(key)) correct(key, target);
         }
@@ -278,10 +278,9 @@
     if (!drawn || !document.getElementById("mi-busqueda-panel")) return;
     const row = drawn.filled.find((item) => item.key === key);
     if (!row) return;
-    panel({ ...drawn, filled: drawn.filled.filter((item) => item !== row), left: [...drawn.left, { ...row, note: "Lo cambiaste tú: ya no es tu regla." }] });
+    panel({ ...drawn, filled: drawn.filled.filter((item) => item !== row), left: [...drawn.left, { ...row, note: whose(key) }] });
   }
 
-  let watching = false;
   function watchEdits() {
     if (!watching) for (const type of ["input", "change", "click"]) document.addEventListener(type, edited, true);
     watching = true;
@@ -562,13 +561,13 @@
   // property goes back only while it still holds the mark: a later outline of the page's own stays.
   const ours = (node) => Boolean(node) && node.style.getPropertyPriority("outline") === "important"
     && /^3px (?:dashed|solid) rgb\((?:26, 127, 55|196, 127, 0)\)$/.test(node.style.getPropertyValue("outline"));
-  const [priorStyle, markedAt, NONE] = [new WeakMap(), new WeakMap(), [["", ""], ["", ""]]];
+  const [priorStyle, markedAt, NONE, PROPS] = [new WeakMap(), new WeakMap(), [["", ""], ["", ""]], ["outline", "outline-offset"]];
+  const holds = (node, i) => (i === 0 ? ours(node) : node.style.getPropertyValue("outline-offset") === "2px" && node.style.getPropertyPriority("outline-offset") === "important");
   function unmark(target) {
     for (const node of [markedAt.get(target), shown(target, true), Array.isArray(target) ? common(target) : target]) {
       const prior = node && (priorStyle.get(node) || (ours(node) ? NONE : null));  // a copy of the mark on a node the page rebuilt has no page style under it
       if (!prior) continue;
-      if (ours(node)) node.style.setProperty("outline", prior[0][0], prior[0][1]);
-      if (node.style.getPropertyValue("outline-offset") === "2px" && node.style.getPropertyPriority("outline-offset") === "important") node.style.setProperty("outline-offset", prior[1][0], prior[1][1]);
+      PROPS.forEach((name, i) => { if (holds(node, i)) node.style.setProperty(name, prior[i][0], prior[i][1]); });
       priorStyle.delete(node);
     }
   }
@@ -599,7 +598,7 @@
             if (!handled.has(key) && applied.get(key) === `${d.action}\n${d.value}` && stillApplied(d, target, page, given)) results.push({ ...d, done: true });
             else {
               if (target) unmark(target);
-              results.push({ ...d, done: false, note: handled.has(key) ? "Lo cambiaste tú: ya no es tu regla." : "La página cambió esta respuesta: revísala tú." });
+              results.push({ ...d, done: false, note: handled.has(key) ? whose(key) : "La página cambió esta respuesta: revísala tú." });
             }
             continue;
           }
@@ -698,7 +697,8 @@
     const node = shown(controls.get(id), origin === "regla");
     if (!node) return;
     const own = ok && origin === "regla";
-    if (!priorStyle.has(node)) priorStyle.set(node, ours(node) ? NONE : ["outline", "outline-offset"].map((name) => [node.style.getPropertyValue(name), node.style.getPropertyPriority(name)]));
+    const old = priorStyle.get(node) || NONE;  // a property the page changed since the last mark is the page's now: its latest value comes back
+    priorStyle.set(node, PROPS.map((name, i) => (holds(node, i) ? old[i] : [node.style.getPropertyValue(name), node.style.getPropertyPriority(name)])));
     markedAt.set(controls.get(id), node);
     node.style.setProperty("outline", `3px ${own ? "dashed" : "solid"} ${ok ? "#1a7f37" : "#c47f00"}`, "important");
     node.style.setProperty("outline-offset", "2px", "important");

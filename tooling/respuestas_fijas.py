@@ -51,11 +51,11 @@ NEGATED = _rx(r"do not", r"don't", r"dont", r"not", r"never", r"no", r"opt out",
 CERTIFY = _rx(r"certif\w*", r"declar\w*", r"attest\w*", r"affirm\w*", r"warrant\w*", r"represent\w*", r"swear")
 # A consent states an act of agreeing, receiving or being kept: a question about marketing experience is not one.
 CONSENT_ACT = _rx(r"agree\w*", r"accept\w*", r"consent\w*", r"acknowledg\w*", r"authori[sz]\w*", r"allow\w*", r"permit\w*",
-                  r"opt in", r"receiv\w*", r"subscrib\w*", r"keep me", r"send me", r"contact me", r"notify me",
+                  r"opt in", r"receiv(?:e|ing)", r"subscrib\w*", r"keep me", r"send me", r"contact me", r"notify me",
                   r"acepto", r"autorizo", r"recibir", r"suscrib\w*", r"deseo")
 # An opt-in is the act of receiving, subscribing or being kept informed: agreeing to something else is not an opt-in, and
 # «would you like to be in marketing» asks about a career, not about messages.
-OPTIN_ACT = _rx(r"receiv\w*", r"subscrib\w*", r"suscrib\w*", r"recibir", r"opt in", r"keep me", r"send me", r"contact me",
+OPTIN_ACT = _rx(r"receiv(?:e|ing)", r"subscrib\w*", r"suscrib\w*", r"recibir", r"opt in", r"keep me", r"send me", r"contact me",
                 r"notify me", r"be contacted", r"stay in touch")
 # A type is named by its object (marketing, SMS, the talent community), never by a verb such as subscribe or contact me:
 # the verbs only act on an object, which OPTIN_ACT checks, so «subscribe to updates about my application» names no type.
@@ -233,6 +233,8 @@ def consent_kind(label, *, required=True):
     if sum(bool(rx.search(text)) for rx in CHANNELS) > 1:
         return None
     kind = next(iter(kinds)) if len(kinds) == 1 else None
+    if kind and kind != "consent_required" and re.search(r"[.!?;]\s+\w", str(label).strip()):
+        return None  # a second sentence is a second statement, and the saved yes covers one
     if re.search(r"\b(?:keep|use|share|retain|store|reuse|forward|consider)\s+(?:\w+\s+){0,2}applications?\b", sender):
         return None  # doing something with the application is not receiving: «keep my application to receive marketing emails»
     if kind and not CONSENT_ACT.search(text):

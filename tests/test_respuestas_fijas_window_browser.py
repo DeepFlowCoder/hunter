@@ -833,13 +833,14 @@ MARKETING_BOX = "<label><input type=\"checkbox\" id=\"combined\" name=\"combined
 @pytest.mark.parametrize("sentence", ["Receive marketing emails. Use my application for other jobs", "Keep my application to receive marketing emails"])
 def test_a_marketing_sentence_that_also_keeps_or_reuses_the_application_is_not_answered_by_the_marketing_rule(window_chrome, running, role, sentence):
     """Intent (plan: «por tipo»; a saved marketing answer covers marketing, never keeping or reusing the application): the box
-    stays unchanged and is listed for the person in the panel, while the plain marketing box beside it still takes the rule."""
+    stays unchanged and is listed for the person in the panel, while the plain marketing newsletter box beside it is ticked."""
     page, context = run_bridge(window_chrome, running, role, saved={"consent_marketing": "yes"}, before=f"""document.getElementById('terms').closest('label')
       .insertAdjacentHTML('afterend', {json.dumps(MARKETING_BOX.format(sentence))})""")
     try:
         assert checked(page, "combined") is False
         assert any(row.startswith(sentence) for row in left_rows(page, context))
         assert not any(row.startswith(sentence) for row in rows(page, context))
+        assert checked(page, "newsletter") is True  # the plain marketing box beside it does take the saved yes
     finally:
         page.close()
 
@@ -871,5 +872,36 @@ def test_a_page_outline_set_after_the_mark_stays_when_the_rule_mark_goes(window_
         page.eval("""(() => { const s = document.getElementById('question_15'); s.style.outline = '2px dotted red'; s.style.outlineOffset = '5px';
           s.selectedIndex = 1; s.dispatchEvent(new Event('change', {bubbles: true})); })()""")
         assert page.eval("document.getElementById('question_15').style.outline + '|' + document.getElementById('question_15').style.outlineOffset") == "2px dotted red|5px"
+    finally:
+        page.close()
+
+
+SALARY_ID = "window.sent.fields.find((f) => f.name === 'question_15').id"
+CHANGE = "(() => { const s = document.getElementById('question_15'); s.selectedIndex = 1; s.dispatchEvent(new Event('change', {bubbles: true})); })()"
+
+
+def test_a_page_that_repaints_the_mark_over_its_own_new_outline_gets_that_outline_back(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): the page outlines the menu in red after the first mark and the next step marks
+    it again; when the rule's mark goes, the red the page set last is what stays, not the outline from before the first mark."""
+    page, context = run_bridge(window_chrome, running, role, before="document.getElementById('question_15').style.outline = '1px solid blue'")
+    try:
+        page.eval("document.getElementById('question_15').style.setProperty('outline', '2px dotted red')")
+        page.eval(f"MiBusquedaForm.mark({SALARY_ID}, false, 'regla')", context)
+        assert page.eval("document.getElementById('question_15').style.outline") == "3px solid rgb(196, 127, 0)"
+        page.eval(CHANGE)
+        assert page.eval("document.getElementById('question_15').style.outline") == "2px dotted red"
+    finally:
+        page.close()
+
+
+def test_a_change_event_the_page_itself_sends_is_not_told_as_the_persons(window_chrome, running, role):
+    """Intent (plan: «resaltado para revisar»): seeing an answer move does not show who moved it; a script's change event
+    leaves the answer pending with the note about the page, never «Lo cambiaste tú»."""
+    page, context = run_bridge(window_chrome, running, role)
+    try:
+        page.eval(CHANGE)
+        row = page.eval("[...window.panels.at(-1).querySelectorAll('li')].find((li) => li.textContent.includes('expected salary range')).textContent", context)
+        assert "La página cambió esta respuesta" in row and "Lo cambiaste tú" not in row
+        assert "What is your expected salary range?" in left_rows(page, context)
     finally:
         page.close()

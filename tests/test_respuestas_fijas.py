@@ -154,6 +154,8 @@ def test_a_consent_names_an_act_and_an_object_and_a_subcategory_is_not_the_saved
     assert one("Receive marketing emails. Use my application for other jobs", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("Keep my application to receive marketing emails", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("I agree to receive marketing emails.", standing={"consents": {"marketing": "no"}})["action"] != "leave"
+    assert one("Receive marketing emails. Use my personal information for other jobs", standing={"consents": {"marketing": "no"}})["action"] == "leave"
+    assert one("Have you received marketing emails?", standing={"consents": {"marketing": "no"}})["action"] == "leave"  # the past, not a permission
     assert one("I agree to receive marketing emails from Example Marketing or Example Sales", standing={"consents": {"marketing": "no"}})["action"] == "leave"
     assert one("I agree to receive marketing communications about new roles", standing={"consents": {"marketing": "no"}})["action"] != "leave"
     assert one("I acknowledge*", standing={"consents": {"consent_required": "yes"}})["action"] == "leave"  # an act without an object
