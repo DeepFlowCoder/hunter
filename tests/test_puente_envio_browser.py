@@ -274,7 +274,9 @@ def test_a_file_swapped_for_another_is_neither_read_nor_vouched_for(chrome):
 @pytest.mark.parametrize("markup, count", [
     ("<button type=submit name=decision value=yes>Apply</button>", 1),  # a named send button transmits its value
     ("<input type=hidden name='job_application[answers][0][value]' value=Yes>", 1),  # a hidden answer
-    ("<input type=hidden name=authenticity_token value=abc>", 0),  # a technical field is not an answer
+    ("<input type=hidden name=authenticity_token value=abc>", 0),  # a known technical field is not an answer
+    ("<input type=hidden name=shift value=night>", 1),  # any other hidden field may carry an answer
+    ("<input type=image name=go value=1 src=data:image/gif;base64,R0lGODlhAQABAAAAACw=>", 1),  # an image button is a submitter too
 ])
 def test_an_answer_the_receipt_cannot_record_leaves_the_click_to_the_person(chrome, markup, count):
     """Intent: the person's choice «dejarme ese clic» when a portal sends a response Hunter cannot record."""

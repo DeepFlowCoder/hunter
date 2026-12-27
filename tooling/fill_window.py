@@ -14,10 +14,11 @@ def permit_line(key):
         if envio_auto.attempt_of(key):
             return "Hunter ya intentó enviarla: ver cómo quedó"
         if envio_auto.live(key, time.time()):
-            return "Permiso para enviar: ver si sigue vigente o quitarlo"
+            return "Permiso guardado (enviar todavía te toca a ti): ver o quitarlo" if not envio_auto.WITHDRAWAL_PROVEN \
+                else "Permiso para enviar: ver si sigue vigente o quitarlo"
     except state_file.Unreadable:  # the vacancy stays; the screen of the permit says why Hunter will not send
         return "Permiso para enviar: no pude leer tus registros"
-    return "Permiso para que Hunter la envíe"
+    return "Permiso para que Hunter la envíe" if envio_auto.WITHDRAWAL_PROVEN else "Dar permiso (Hunter la deja lista; enviar te toca a ti)"
 
 
 CSS = """

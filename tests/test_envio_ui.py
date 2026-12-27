@@ -293,13 +293,14 @@ def test_a_page_that_stays_reports_its_own_outcome_with_the_attempt_id(running, 
     assert ea.attempt_of(role)["outcome"] == "rechazada"
 
 
-def test_the_persons_own_click_counts_only_after_a_later_page_says_it_arrived(running, role):
+def test_the_persons_own_click_is_never_credited_by_a_later_page_that_may_be_an_old_thank_you(running, role):
     opened(running, role)
     assert door(running, "medida", key=role, changed=2)[1] == {"ok": True, "recorded": True}
     assert [(x["system"], x["by"], x["changed"], x["confirmed"]) for x in ea.registro()] == [("greenhouse", "persona", 2, False)]
     assert ea.unlock_progress("greenhouse") == (0, 0)  # a click the site may have refused earns nothing yet
-    assert door(running, "resultado", key=role, load="load-2", confirmed=True)[1]["outcome"] == "medida"
-    assert [x["confirmed"] for x in ea.registro()] == [True]
+    assert door(running, "resultado", key=role, load="load-2", confirmed=True)[1]["outcome"] == "desconocida"
+    assert [x["confirmed"] for x in ea.registro()] == [False]  # not credited, and the vacancy is not marked as sent
+    assert not ea.applied(role) and ea.unlock_progress("greenhouse") == (0, 0)
     assert door(running, "medida", key=role, changed=-1)[0] == 422
     assert door(running, "medida", key=role, changed=True)[0] == 422
     assert door(running, "medida", key=role, changed=0, url="https://careers.fictional.example/jobs/1")[1]["recorded"] is False

@@ -176,7 +176,8 @@ class Views:
         elif permit:
             until = time.strftime("%H:%M", time.localtime(permit["expires"]))
             out.append(("<p class=warn>El permiso ya no vale: cambió algo de lo que viste. Dalo de nuevo.</p>" if state == "cambio"
-                        else f"<p class=ok>Permiso activo hasta las {until}. Hunter envía solo cuando la página esté lista y no la toques.</p>")
+                        else f"<p class=ok>Permiso activo hasta las {until}. " + ("Hunter envía solo cuando la página esté lista y no la toques." if envio_auto.WITHDRAWAL_PROVEN
+                                                                else "Se conserva, pero Hunter solo llena y deja lista la página: enviar todavía te toca a ti.") + "</p>")
                        + f"<form method=post action=/envio/quitar>{hidden(h, k=row['key'])}"
                        "<button class=t>Quitar el permiso</button></form>")
         if not earlier:
@@ -186,7 +187,7 @@ class Views:
         out.append(f"<form method=post action=/envio/tope class=row>{hidden(h, k=row['key'])}"
                    f"<label>Tope de envíos por día <input type=number name=tope min=1 max={envio_auto.MAX_CAP} "
                    f"value={envio_auto.cap()}></label><button>Guardar tope</button></form>"
-                   "<p class=hint>Es un techo, no una meta: Hunter envía una vacante solo si tú diste su permiso.</p>")
+                   "<p class=hint>Es un techo, no una meta: cuando Hunter pueda enviar, solo lo hará con el permiso que tú diste.</p>")
         if h.q.get("abrir") == "1" and state == "activo":
             # The permission opens this one role's page in Hunter's window with no second click (the window alone has this handler).
             out.append(fill_here_html(row["key"], h.nonce)
@@ -230,7 +231,8 @@ class Views:
             envio_auto.grant(row["key"], hashes, self.clock())
         except (ValueError, OSError) as exc:
             return self._back(h, row["key"], "err", str(exc))
-        self._back(h, row["key"], "ok", "Permiso dado: Hunter abre la página de esta vacante y envía solo si todo se cumple.", "&abrir=1")
+        self._back(h, row["key"], "ok", ("Permiso dado: Hunter abre la página de esta vacante y envía solo si todo se cumple." if envio_auto.WITHDRAWAL_PROVEN
+                    else "Permiso guardado: Hunter abre la página y la deja lista; enviar todavía te toca a ti."), "&abrir=1")
 
     def remove(self, h, form):
         key = form.get("k", "")
@@ -288,6 +290,8 @@ class Views:
         reading = body.get("reading")
         if not envio_auto.live(key, now) or not load or not self.app.passes.again(key, load):
             raise PermissionError("Sin permiso para esta página.")
+        if not envio_auto.WITHDRAWAL_PROVEN:  # the click is the person's: the page's content is never asked for
+            return {"ok": False, "reason": envio_auto.VERDICTS["retirada"], "code": "retirada"}
         if reading is None:
             return {"need": "reading"}  # a permit is live: only now does the page get read
         counts = [reading.get(n) for n in ("drift", "prefilled")] if isinstance(reading, dict) else []
@@ -404,8 +408,11 @@ class Views:
         elif isinstance(confirmed, bool) and confirmed and entry and entry["outcome"] is None and entry["armed"] \
                 and load != entry["load"] and now - entry["at"] <= 3600 and self._attributable(row, body):
             outcome = "desconocida"  # a thank-you of a later load may be an old one: only the page that stayed proves its own press
-        elif isinstance(confirmed, bool) and confirmed and self._attributable(row, body) and envio_auto.confirm_application(row["key"], load, now):
-            return {"ok": True, "outcome": "medida"}
+        elif isinstance(confirmed, bool) and confirmed and self._attributable(row, body) and any(
+                x["key"] == row["key"] and not x.get("confirmed") for x in envio_auto.registro()):
+            # A thank-you of a later load may be an old one and nothing ties it to the click: the sample is neither credited
+            # nor does it mark the vacancy as sent.
+            return {"ok": True, "outcome": "desconocida"}
         else:
             raise PermissionError("Nada que resolver.")
         done = envio_auto.finish(entry["id"], outcome, now)

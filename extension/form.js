@@ -31,11 +31,14 @@
   const decided = new Map(); // control -> the value it read right after the fill wrote it (only for the window, `track`)
   // What the fill decided for one control, bound to where it goes: the name it is sent under, the option value it chose and
   // (for the CV) the very File it attached.
-  const remember = (el, d, question) => ({
+  // `written` and `nameBefore` are taken before the page is notified, so a page that renames the control, swaps the option or
+  // replaces the file in its own handler is seen as having changed it, never taken as what Hunter wrote.
+  let written = null;
+  const remember = (el, d, question, was, nameBefore) => ({
     question: clean(question || ""),
-    wrote: d.action === "file" ? null : String(d.value ?? ""), name: el.name || "",
-    option: el instanceof HTMLSelectElement ? [...el.selectedOptions].map((o) => o.value).join(",") : null,
-    file: d.action === "file" && el.files ? el.files[0] || null : null });
+    wrote: d.action === "file" ? null : String(d.value ?? ""), name: nameBefore ?? (el.name || ""),
+    option: el instanceof HTMLSelectElement ? (was && was.option !== undefined ? was.option : [...el.selectedOptions].map((o) => o.value).join(",")) : null,
+    file: d.action === "file" ? (was && was.file) || null : null });
   const edited = new Set();  // decided controls the person typed in afterwards, even if they put the old value back
   const digests = new WeakMap(); // File -> SHA-256 of its bytes, read by `hashFiles`
   addEventListener("input", (event) => { if (event.isTrusted && decided.has(event.target)) edited.add(event.target); }, true);
@@ -296,6 +299,7 @@
       const option = [...target.options].find((o) => o.value !== "" && !o.disabled && clean(o.text) === value);
       if (!option) return false;
       native.select.call(target, option.value);
+      written = { option: option.value };
       notify(target);
       return target.value === option.value;
     }
@@ -318,6 +322,7 @@
     const transfer = new DataTransfer();
     transfer.items.add(new File([bytes], file.name, { type: "application/pdf", lastModified: Date.now() }));
     input.files = transfer.files;
+    written = { file: input.files[0] || null };
     const ok = input.files.length === 1 && input.files[0].name === file.name;
     notify(input);  // Lever uploads on change; dropzones read the files then
     return ok;
@@ -352,9 +357,11 @@
         if (onlyEmpty && answered(target)) continue;
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
+        written = null;
+        const nameBefore = target && !Array.isArray(target) ? target.name || "" : "";
         const done = d.action === "fill" ? await fill(target, d.value, labels.get(d.id))
           : d.action === "file" ? attach(target, (files || {})[d.which]) : false;
-        if (done && target && track) decided.set(target, remember(target, d, labels.get(d.id)));
+        if (done && target && track) decided.set(target, remember(target, d, labels.get(d.id), written, nameBefore));
         results.push({ ...d, done });
         if (candidate && done && owner) attached.set(target, owner);
       }
@@ -761,7 +768,7 @@
   // late values) and those Hunter wrote that no longer read the same (`changed`).
   // A control Hunter cannot read as one value (a custom menu, switch or yes/no pair) is never vouched for: it counts as unexplained.
   const OPAQUE = "[role=radio], [role=checkbox], [role=switch], [role=listbox], [role=combobox]:not(input):not(select), [aria-checked], [aria-pressed], [aria-selected], button[aria-haspopup], [contenteditable]:not([contenteditable=false])";
-  const ANSWERLIKE = /answer|question|response|custom|field_?\d/i;
+  const TECHNICAL = /^(_?csrf\w*|_?token|authenticity_token|_method|utf8|nonce|gh_jid|gh_src|jid|job_id|requisition_id|board_token|fingerprint|recaptcha\w*)$/i;
   function verify() {
     const owner = applicationForm && applicationForm.deref();
     const now = snapshot() || [];
@@ -769,12 +776,12 @@
       + [...owner.querySelectorAll("button")].filter((b) => YES_NO.test(clean(b.textContent))).length : 0;
     // A required answer that carries no name is not sent: it cannot be vouched for, decided or not.
     const unsent = owner && owner.isConnected ? [...ownerList.call(owner)].filter((el) => (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)
-      && !el.name && !UNLISTED.has((el.type || "").toLowerCase()) && !el.matches(":disabled") && (el.required || el.getAttribute("aria-required") === "true")
+      && !el.name && !UNLISTED.has((el.type || "").toLowerCase()) && !el.matches(":disabled") && isRequired([el], labelOf(el))
       && (el.type === "checkbox" || el.type === "radio" ? el.checked : valueOf(el, (el.type || "").toLowerCase()) !== "")).length : 0;
     // Answers the receipt cannot record: a send button that carries a name and value, or a hidden field named like an answer.
-    // Technical hidden fields (tokens, ids) are not answers and are never read.
-    const unrecorded = owner && owner.isConnected ? [...ownerList.call(owner)].filter((el) => el instanceof HTMLButtonElement || el instanceof HTMLInputElement)
-      .filter((el) => (el.type === "hidden" ? ANSWERLIKE.test(el.name) : ["submit", "image"].includes(el.type) && el.name) && el.value !== "" && !el.matches(":disabled")).length : 0;
+    // Only hidden fields of a known technical kind are let through; any other one may carry an answer and its value is never read.
+    const carriers = owner && owner.isConnected ? [...owner.querySelectorAll("input[type=hidden][name], input[type=image][name], button[name], input[type=submit][name]")] : [];
+    const unrecorded = carriers.filter((el) => !el.matches(":disabled") && el.value !== "" && !(el.type === "hidden" && TECHNICAL.test(el.name))).length;
     const unexplained = now.filter((e) => e.value !== "" && !decided.has(e.el)).length + opaque + unsent + unrecorded;
     const changed = [...decided].filter(([el, d]) => {
       // An answer that would not be sent (no name, disabled) is not one Hunter can vouch for either.
