@@ -443,13 +443,15 @@ passes `standing=True` for a known system's main frame; `fill_plan` then applies
   each Yes/No button) inside the page's one form. The form must also be the vacancy's own application form: it posts to the
   application address the door sent for that vacancy, by the same rule «Comprobar» uses, so a lone alerts form on the right
   page gets nothing. If the described controls sit in no form or in more than one, or the form's destination changed since,
-  nothing is written. A group's legend or name counts only when the group holds this question's controls and no others, and a
+  nothing is written. One reading of the question (`read()` in `form.js`) serves the decision, the check right before each
+  write and the question's identity across steps (its text, field name and the form's destination, never its position); a
+  button that sends the form elsewhere, or an option that became usable, ends the rule for that question. A group's legend or name counts only when the group holds this question's controls and no others, and a
   radio or checkbox added to its group after the reading (in any form) leaves the question to you. The control and its option
   group are enabled, you never edited it (any edit event or click on its controls, put back or not, remembered by question
   so a replaced node changes nothing, apart from Hunter's own writes to that same question), the consent is still marked
   required by its own control or group, and the planned option is still enabled. A box is only ticked, never unticked. A
   field filled from your rule is outlined dashed green; the panel adds a «Con tu regla (n)» list with their labels, and a
-  later step's panel keeps the rules that still stand. Hunter still never presses Enviar.
+  later step's panel keeps the rules that still show the saved option, and the outline goes with an answer that changed. Hunter still never presses Enviar.
 - **The receipt.** `.prellenado.json` keeps, as always, labels and never values, and adds `rules`: each question or consent
   text a rule *proposed*, exactly as the page asked it, with its type (`consent_required`, `certify_truth`, `sms`, `marketing`,
   `talent_pool`, `demografica`, `sueldo`, `elegibilidad`), «keep it off» included. It is a proposal, not a result: only the
