@@ -63,12 +63,13 @@ def filled(chrome, fixture="comprobar-base.html", answer=True, confirms=True):
     return page, context
 
 
-def test_a_form_that_reads_ready_gets_exactly_one_press_and_the_page_that_confirms_is_reported(chrome):
+def test_a_form_that_reads_ready_gets_exactly_one_press_and_a_thank_you_on_the_same_page_proves_nothing(chrome):
+    """Intent: «Mostrar Resultado desconocido si falta la prueba»: nothing ties a page's own thank-you to this press."""
     page, context = filled(chrome)
     try:
         page.eval("HunterEnviar.press('attempt-1')", context, wait=True)
         assert page.eval("window.submitted") == 1
-        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "confirmada"}]
+        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "desconocida"}]
     finally:
         page.close()
 
@@ -102,13 +103,13 @@ def test_a_form_that_does_not_read_ready_is_left_unpressed_and_the_attempt_ends_
         page.close()
 
 
-def test_a_page_that_stays_and_flags_a_problem_after_the_press_is_reported_rejected(chrome):
+def test_a_page_that_stays_and_empties_a_field_after_the_press_is_still_unknown_not_rejected(chrome):
     page, context = filled(chrome, confirms=False)
     try:
         page.eval("document.querySelector('form').addEventListener('submit', () => { document.querySelector('input[name=name]').value = ''; });")
         page.eval("HunterEnviar.press('attempt-1')", context, wait=True)
-        assert page.eval("window.submitted") == 1  # it was pressed: a rejection, not a cancellation
-        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "rechazada"}]
+        assert page.eval("window.submitted") == 1  # it was pressed: not a cancellation, and an emptied field is not a refusal by the company
+        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "desconocida"}]
     finally:
         page.close()
 
@@ -117,8 +118,11 @@ def test_the_press_stops_when_hunter_refuses_the_last_word_and_asks_it_with_the_
     page, context = filled(chrome)
     try:
         page.eval("clicAnswer = {ok: false, refused: true, reason: 'El envío se canceló antes del clic.'}", context)
+        page.eval("globalThis.HunterPuente = Object.freeze({touched: () => false, result: (t) => { window.shown = t; },"
+                  " snapshot: () => MiBusquedaForm.snapshot().map(({label, name, type, value}) => ({label, name, type, value}))})", context)
         page.eval("HunterEnviar.press('attempt-1')", context, wait=True)
         assert page.eval("window.clicked") == 0 and page.eval("window.submitted") == 0
+        assert page.eval("window.shown", context) == "Hunter no envió: El envío se canceló antes del clic. Queda lista para tu clic."  # the reason on record, not «desconocida»
         asked, = [m for m in page.eval("posted", context) if m["type"] == "clic"]
         assert asked["attempt"] == "attempt-1" and {"label": "Email", "name": "email", "type": "email", "value": "ana@example.com"} in asked["sent"]
         assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "cancelada"}]
@@ -155,6 +159,19 @@ def test_a_page_the_person_touched_or_that_changed_while_the_last_word_was_pendi
         page.eval("globalThis.HunterPuente = Object.freeze({touched: () => true, snapshot: () => [], result: () => null})", context)
         page.eval("HunterEnviar.press('attempt-2')", context, wait=True)
         assert page.eval("window.clicked") == 0 and page.eval("posted", context) == [{"type": "resultado", "attempt": "attempt-2", "outcome": "cancelada"}]
+    finally:
+        page.close()
+
+
+def test_a_consent_question_that_appears_while_the_last_word_is_pending_is_not_pressed(chrome):
+    """Intent: «verificables»: the questions the server judged are the ones on screen at the click; an unticked optional consent is a new one."""
+    page, context = filled(chrome)
+    try:
+        page.eval("onClic = () => { const l = document.createElement('label'); l.append('I consent to the processing of my data '); "
+                  "const c = document.createElement('input'); c.type = 'checkbox'; c.name = 'consent'; l.append(c); document.querySelector('form').append(l); }", context)
+        page.eval("HunterEnviar.press('attempt-1')", context, wait=True)
+        assert page.eval("window.clicked") == 0 and page.eval("window.submitted") == 0
+        assert outcomes(page, context) == [{"type": "resultado", "attempt": "attempt-1", "outcome": "sin_clic"}]
     finally:
         page.close()
 

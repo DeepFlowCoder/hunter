@@ -56,7 +56,7 @@ class Views:
         answers = [x for x in data.get("answers") or [] if x.get("scope") in {"all", row["key"]}]
         personal = {key: data.get(key) or "" for key, _, _ in prefill.FIELDS}
         return (envio_auto.case_hashes(raw, note, {"answers": answers, "datos": personal}),
-                {"pdf": pdf.name if pdf else "", "upload": prefill.upload_name(data) if pdf else "", "size": pdf.stat().st_size if pdf else 0, "why": why, "note": note or "",
+                {"pdf": pdf.name if pdf else "", "upload": prefill.upload_name(data) if pdf else "", "size": len(raw) if pdf else 0, "why": why, "note": note or "",
                  "personal": {label: personal[key] for key, label, _ in prefill.FIELDS if personal[key]}}, answers)
 
     @staticmethod
@@ -180,6 +180,10 @@ class Views:
             if pending and pending["outcome"] is None and not pending.get("armed"):
                 out.append(f"<form method=post action=/envio/quitar>{hidden(h, k=row['key'])}"
                            "<button class=t>Cancelar el envío antes del clic</button></form>")
+            elif permit and not pending:
+                # Your own click left the send uncertain, but a permit stored before it is still yours to take back.
+                out.append(f"<form method=post action=/envio/quitar>{hidden(h, k=row['key'])}"
+                           "<button class=t>Quitar el permiso guardado</button></form>")
         elif permit:
             until = time.strftime("%H:%M", time.localtime(permit["expires"]))
             out.append(("<p class=warn>El permiso ya no vale: cambió algo de lo que viste. Dalo de nuevo.</p>" if state == "cambio"
@@ -381,8 +385,8 @@ class Views:
                 failures.record("envio", exc)
 
     def medida(self, body):
-        """The person pressed the send button themselves: note it with how many of Hunter's fills they corrected. It only
-        counts once a page of a later load says the application arrived (`resultado`)."""
+        """The person pressed the send button themselves: note it with how many of Hunter's fills they corrected. The click
+        stays on record as an uncertain send from this moment: no page that follows credits it (`resultado`)."""
         row = self._role(body)
         changed = body.get("changed")
         if not isinstance(changed, int) or isinstance(changed, bool) or not 0 <= changed <= 500:
@@ -394,7 +398,7 @@ class Views:
             return {"ok": True, "recorded": False}
         if system not in envio_auto.SYSTEMS or not prefill.vacancy(row, url) or row.get("status") not in prefill.PREPARING:
             return {"ok": True, "recorded": False}
-        envio_auto.record_application(row["key"], system, "persona", changed, self.clock(), body.get("load") or "")
+        envio_auto.record_application(row["key"], system, "persona", changed, self.clock(), body.get("load") or "", unsure=True)
         return {"ok": True, "recorded": True}
 
     def resultado(self, body):
@@ -405,6 +409,9 @@ class Views:
         entry = envio_auto.attempt_of(row["key"])
         load, confirmed = str(body.get("load") or ""), body.get("confirmed")
         if body.get("attempt") is not None:
+            closed = next((a for a in envio_auto.attempts() if a["id"] == body.get("attempt") and a["key"] == row["key"]), None)
+            if closed and closed["outcome"] == "cancelada" and load == closed["load"] and body.get("outcome") in ("cancelada", "sin_clic"):
+                return {"ok": True, "outcome": "cancelada"}  # the refusal is already on record: say it again, write nothing
             if entry is None or entry["outcome"] is not None or body.get("attempt") != entry["id"] or load != entry["load"] or body.get("outcome") not in (*envio_auto.OUTCOMES, "sin_clic"):
                 raise ValueError("Resultado no válido.")
             outcome = body["outcome"]

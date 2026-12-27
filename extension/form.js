@@ -37,8 +37,8 @@
   const remember = (el, d, question, was, nameBefore) => ({
     question: clean(question || ""),
     wrote: d.action === "file" ? null : String(d.value ?? ""), name: nameBefore ?? (el.name || ""),
-    option: el instanceof HTMLSelectElement ? (was && was.option !== undefined ? was.option : [...el.selectedOptions].map((o) => o.value).join(",")) : null,
-    text: el instanceof HTMLSelectElement ? (was && was.text !== undefined ? was.text : [...el.selectedOptions].map((o) => clean(o.text)).join(",")) : null,
+    option: el instanceof HTMLSelectElement ? (was && was.option !== undefined ? [was.option] : [...el.selectedOptions].map((o) => o.value)) : null,
+    text: el instanceof HTMLSelectElement ? (was && was.text !== undefined ? [was.text] : [...el.selectedOptions].map((o) => clean(o.text))) : null,
     file: d.action === "file" ? (was && was.file) || null : null });
   const edited = new Set();  // decided controls the person typed in afterwards, even if they put the old value back
   const digests = new WeakMap(); // File -> SHA-256 of its bytes, read by `hashFiles`
@@ -467,8 +467,10 @@
     if (summary.error) {
       box.append(el("p", summary.error, "color:#a33a2a"));
     } else {
-      box.append(el("div", `${summary.company} · ${summary.title}`, "color:#6d6c66;margin-bottom:6px"));
-      box.append(el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0"));
+      // A page that only says thanks has no fill behind it: the lists are then empty and the line about them is left out.
+      summary = { ...summary, filled: summary.filled || [], left: summary.left || [], warnings: summary.warnings || [] };
+      if (summary.company) box.append(el("div", `${summary.company} · ${summary.title}`, "color:#6d6c66;margin-bottom:6px"));
+      if (summary.company || summary.filled.length || summary.left.length) box.append(el("p", `✓ Llené ${summary.filled.length} · ⚠ Te tocan ${summary.left.length}`, "font-weight:600;margin:6px 0"));
       if (summary.upload) box.append(el("p", `CV subido: ${summary.upload.name} (${summary.upload.source})`, "margin:4px 0"));
       if (summary.noteUpload) box.append(el("p", `Nota subida como archivo: ${summary.noteUpload.name}`, "margin:4px 0"));
       for (const warning of summary.warnings) box.append(el("p", `⚠ ${warning}`, "color:#a35f00;margin:4px 0"));
@@ -785,7 +787,9 @@
     // form.elements leaves image submitters out of its list, so they are asked of the document by their owner.
     const members = owner && owner.isConnected ? [...ownerList.call(owner), ...document.querySelectorAll("input[type=image]")]
       .filter((el) => el.form === owner && el.name && !el.matches(":disabled")) : [];
-    const submits = (el) => el.type === "image" || (el.type === "submit" && SENDS.test(textOf(el)));
+    // Only the button that would send travels with its name: the one the check reads as the send button, or a shown image.
+    const send = (() => { try { return finalButton(); } catch { return null; } })();
+    const submits = (el) => el === send || (el.type === "image" && visible(el));
     const unrecorded = members.filter((el) => (el.type === "hidden" && !TECHNICAL.test(el.name)) || submits(el)).length;
     const unexplained = now.filter((e) => e.value !== "" && !decided.has(e.el)).length + opaque + unsent + unrecorded;
     const changed = [...decided].filter(([el, d]) => {
@@ -793,11 +797,16 @@
       if (!el.isConnected || !owner || el.form !== owner || edited.has(el) || !el.name || el.name !== d.name || el.matches(":disabled")) return true;
       if (d.question && clean(labelOf(el)) !== d.question) return true; // the question it answers is no longer the one decided
       const type = (el.type || "").toLowerCase();
+      if (type === "hidden" || type === "password") return true; // a control turned secret since the fill: its value is never read
       const value = valueOf(el, type);
       if (type === "file") return !d.file || (el.files || [])[0] !== d.file || el.files.length !== 1; // still the file Hunter attached
       if (d.wrote === null || type === "checkbox" || type === "radio") return value === ""; // a choice: still there
       // The option value chosen then and what it said: a page that keeps the value and rewrites the text changed the answer.
-      if (el instanceof HTMLSelectElement) return value !== d.option || [...el.selectedOptions].map((o) => clean(o.text)).join(",") !== d.text;
+      // Lists, never comma-joined strings: two chosen options must not read as one option whose value contains a comma.
+      if (el instanceof HTMLSelectElement) {
+        const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+        return !same([...el.selectedOptions].filter(sendable).map((o) => o.value), d.option) || !same([...el.selectedOptions].filter(sendable).map((o) => clean(o.text)), d.text);
+      }
       return value !== d.wrote;
     }).length;
     return { unexplained, changed, decided: decided.size };

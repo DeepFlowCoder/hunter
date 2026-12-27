@@ -30,9 +30,10 @@ globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
     return {ok: true, company: 'SampleCorp', title: 'Synthetic', warnings: [], file: {name: 'CV.pdf', source: 'test', data: 'JVBERi0xLjQK'},
       vacancy: {destinations: %s},
       fields: [{id: id('file'), action: 'file', which: 'resume'}, {id: id('name'), action: 'fill', value: 'Ana'},
-               {id: id('email'), action: 'fill', value: 'ana@example.com'}]};
+               {id: id('email'), action: 'fill', value: 'ana@example.com'},
+               ...(m.fields.some(x => x.name === 'langs') ? [{id: id('langs'), action: 'fill', value: 'x,y'}] : [])]};
   }
-  if (m.type === 'enviar' && !m.reading) return live ? {need: 'reading'} : {quiet: true};
+  if (m.type === 'enviar' && !m.reading) return live === 'lost' ? null : live ? {need: 'reading'} : {quiet: true};
   return sendAnswer;
 }}}};""" % json.dumps(DESTINATIONS)
 
@@ -128,6 +129,23 @@ def test_a_lost_reply_to_the_send_reading_does_not_invite_another_click(chrome, 
         assert any("No pude saber si el envío llegó. No lo repitas" in line for line in lines), lines
         assert not any("para tu clic" in line or "pulsa Enviar" in line or "No se envió nada" in line for line in lines), lines
         assert page.eval("window.submitted") == 0
+    finally:
+        page.close()
+
+
+def test_a_lost_first_ask_is_not_an_attempt_and_says_so(chrome):
+    """Intent: the first ask carries no reading and cannot hand out the press: losing it must not say «don't repeat» about a send that never began."""
+    page, context = window(chrome, before="")
+    try:
+        page.wait("posted.some(m => m.type === 'enviar' && m.reading)", timeout=15, context=context)  # the first pass is over: asked again below
+        page.eval("live = 'lost'; HunterPuente.resume()", context)
+        for _ in range(60):
+            if any("no pudo comprobar tu permiso" in t for t in panel_texts(page)):
+                break
+            page.eval("new Promise((done) => setTimeout(done, 100))", context, wait=True)
+        lines = panel_texts(page)
+        assert any("no pudo comprobar tu permiso, así que no envió nada. Queda lista para tu clic." in t for t in lines), lines
+        assert not any("No lo repitas" in t for t in lines)
     finally:
         page.close()
 
@@ -285,7 +303,7 @@ def test_a_file_swapped_for_another_is_neither_read_nor_vouched_for(chrome):
 
 
 @pytest.mark.parametrize("markup, count", [
-    ("<button type=submit name=decision value=yes>Apply</button>", 1),  # a named send button transmits its value
+    ("<button type=submit name=decision value=yes hidden>Apply</button>", 0),  # a button that is not the send button travels with nothing
     ("<input type=hidden name='job_application[answers][0][value]' value=Yes>", 1),  # a hidden answer
     ("<input type=hidden name=authenticity_token value=abc>", 0),  # a known technical field is not an answer
     ("<input type=hidden name=shift value=night>", 1),  # any other hidden field may carry an answer
@@ -307,6 +325,61 @@ def test_a_hidden_field_that_belongs_to_the_form_through_its_form_attribute_leav
     try:
         page.eval("const f = document.querySelector('input[name=email]').form; f.id = 'application'; "
                   "document.body.insertAdjacentHTML('beforeend', '<input type=hidden name=shift value=night form=application>')")
+        assert page.eval("MiBusquedaForm.verify().unexplained", context) == 1
+    finally:
+        page.close()
+
+
+def test_a_new_page_that_only_says_thanks_shows_the_unknown_result_without_any_fill_behind_it(chrome):
+    """Intent: «Mostrar Resultado desconocido si falta la prueba»: the notice is drawn in the page that was loaded after the click."""
+    page, context = window(chrome, "{ok: true, outcome: 'desconocida'}", before="document.body.innerHTML = 'Thank you for applying'")
+    try:
+        page.eval("window.dispatchEvent(new Event('load'))", context)
+        for _ in range(60):
+            if any("Resultado desconocido" in t for t in panel_texts(page)):
+                break
+            page.eval("new Promise((done) => setTimeout(done, 100))", context, wait=True)
+        shown = panel_texts(page)
+        assert any("Resultado desconocido: esta página dice que llegó" in t and "No lo repitas" in t for t in shown)
+        assert not any("undefined" in t or "Llené" in t for t in shown)
+    finally:
+        page.close()
+
+
+def test_two_chosen_options_are_never_read_as_one_option_whose_value_holds_a_comma(chrome):
+    """Intent: «verificables»: a menu answer is compared as a list; the joined values of two options equal a third option's value."""
+    page, context = window(chrome, before="const s = document.createElement('select'); s.name = 'langs'; "
+                           "s.innerHTML = '<option value=a>x</option><option value=\"a,b\">x,y</option><option value=b>y</option>'; "
+                           "document.querySelector('input[name=email]').form.append(s)")
+    try:
+        page.eval("live = false", context)
+        page.wait("posted.some(m => m.type === 'fill') && document.querySelector('select[name=langs]').value === 'a,b'", context=context)
+        assert page.eval("MiBusquedaForm.verify().changed", context) == 0
+        page.eval("(() => { const s = document.querySelector('select[name=langs]'); s.multiple = true; "
+                  "s.options[0].selected = true; s.options[1].selected = false; s.options[2].selected = true; })()")
+        assert page.eval("MiBusquedaForm.verify().changed", context) == 1
+    finally:
+        page.close()
+
+
+def test_a_decided_field_that_turned_hidden_since_the_fill_is_dropped_before_its_value_is_read(chrome):
+    page, context = ready_window(chrome)
+    try:
+        page.eval("document.querySelector('input[name=name]').type = 'hidden'")
+        page.eval("globalThis.touchedValue = false; const el = document.querySelector('input[name=name]'); "
+                  "const real = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'); "
+                  "Object.defineProperty(el, 'value', {get() { touchedValue = true; return real.get.call(this); }, set(v) { real.set.call(this, v); }})", context)
+        assert page.eval("MiBusquedaForm.verify().changed", context) == 1
+        assert page.eval("touchedValue", context) is False
+    finally:
+        page.close()
+
+
+def test_the_send_button_that_carries_a_name_leaves_the_click_to_the_person(chrome):
+    """Intent: the person's choice «dejarme ese clic»: the effective send button transmits its name and value."""
+    page, context = ready_window(chrome)
+    try:
+        page.eval("const b = document.querySelector('button[type=submit]'); b.name = 'decision'; b.value = 'yes'")
         assert page.eval("MiBusquedaForm.verify().unexplained", context) == 1
     finally:
         page.close()

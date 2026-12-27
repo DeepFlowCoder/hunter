@@ -299,6 +299,10 @@ def test_the_persons_own_click_is_never_credited_by_a_later_page_that_may_be_an_
     assert door(running, "medida", key=role, changed=2)[1] == {"ok": True, "recorded": True}
     assert [(x["system"], x["by"], x["changed"], x["confirmed"]) for x in ea.registro()] == [("greenhouse", "persona", 2, False)]
     assert ea.unlock_progress("greenhouse") == (0, 0)  # a click the site may have refused earns nothing yet
+    assert ea.uncertain(role) and ea.applied(role)  # on record from the click itself: closing the window frees nothing
+    with pytest.raises(ValueError, match="intento"):
+        ea.grant(role, ea.case_hashes(PDF, "", {}), time.time())
+    assert "Guardar el permiso" not in running.browser.get(f"/envio?k={role}")[2]
     assert door(running, "resultado", key=role, load="load-2", confirmed=True)[1]["outcome"] == "desconocida"
     assert [(x["confirmed"], x.get("unknown")) for x in ea.registro()] == [(False, True)]  # not credited, but kept as an uncertain send
     assert ea.unlock_progress("greenhouse") == (0, 0) and ea.uncertain(role)
@@ -319,6 +323,10 @@ def test_the_last_word_refuses_a_page_that_now_forbids_automation_and_records_th
     answer = door(running, "clic", key=role, attempt=attempt["id"], sent=reading()["sent"], forbids=True, fields=QUIET)[1]
     assert answer == {"ok": False, "reason": ea.VERDICTS["prohibido"]}
     assert ea.attempt_of(role) is None and not ea.attempts()[0]["armed"]  # cancelled, nothing was pressed
+    before = json.dumps(ea.attempts())
+    assert door(running, "resultado", key=role, attempt=attempt["id"], outcome="cancelada")[1] == {"ok": True, "outcome": "cancelada"}  # the window asks to close it again: the refusal on record is answered
+    assert json.dumps(ea.attempts()) == before
+    assert door(running, "resultado", key=role, attempt=attempt["id"], outcome="confirmada")[0] == 422  # but nothing else can reopen it
 
 
 def test_removing_the_permit_before_the_press_writes_the_cancellation_into_the_roles_receipt(running, role):
@@ -567,7 +575,7 @@ def test_a_permit_is_bound_to_the_inputs_the_fill_was_made_from_not_to_a_second_
     ui = envio_ui.Views(running.app, None, lambda: [])
     row = {"key": role}
     ui.filled(row, "load-1", {"pdf": PDF, "note": None, "data": {"answers": []}})
-    assert ui.fills[(role, "load-1")] == envio_ui.Views.case_of(row, None, PDF, None, {"answers": []})[0]
+    assert ui.fills[(role, "load-1")]["cv"] == hashlib.sha256(PDF).hexdigest()  # typed from the bytes the fill read, not from the function that stores it
     ui.filled(row, "load-1", {"pdf": PDF + b"edited", "note": None, "data": {"answers": []}})
     assert ui.fills[(role, "load-1")] is None
 
@@ -591,3 +599,32 @@ def test_while_the_click_is_the_persons_the_screen_offers_to_keep_the_permit_and
     page, _ = shown(running, role)
     assert "Guardar el permiso (enviar sigue siendo tu clic por ahora)" in page and "Permitir que Hunter envíe" not in page
     assert "pulsa Enviar una sola vez" not in page
+
+
+def test_the_size_of_the_pdf_comes_from_the_bytes_that_were_identified_not_from_the_disk(tmp_path):
+    """Intent: the case's PDF is one reading: a file that changes or vanishes between two accesses never gives a case that mixes them."""
+    pdf = tmp_path / PDF_NAME
+    pdf.write_bytes(PDF)
+    raw = pdf.read_bytes()
+    pdf.unlink()
+    hashes, files, _ = envio_ui.Views.case_of({"key": "k"}, pdf, raw, None, {})
+    assert files["size"] == len(PDF) and hashes["cv"] == hashlib.sha256(PDF).hexdigest()
+
+
+def test_a_permit_stored_before_an_uncertain_click_can_still_be_taken_back(running, role):
+    opened(running, role)
+    assert permit(running, role) == 303 and ea.live(role, time.time())
+    door(running, "medida", key=role, changed=0)
+    page = running.browser.get(f"/envio?k={role}")[2]
+    assert "Quitar el permiso guardado" in page and "No pude saber si llegó" in page
+    assert running.browser.post("/envio/quitar", {"csrf": running.browser.csrf(), "k": role})[0] == 303
+    assert ea.live(role, time.time()) is None
+
+
+def test_the_vacancys_link_names_the_uncertain_click_and_the_stored_permit_that_can_be_taken_back(running, role):
+    from tooling import fill_window
+    opened(running, role)
+    assert fill_window.permit_line(role) == "Permiso para que Hunter la envíe"
+    permit(running, role)
+    door(running, "medida", key=role, changed=0)
+    assert fill_window.permit_line(role) == "Resultado de tu clic: ver cómo quedó o quitar el permiso guardado"

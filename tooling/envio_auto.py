@@ -188,10 +188,11 @@ def registro():
     return _read("registro.json", [])
 
 
-def record_application(key, system, by, changed, now, load=""):
-    """One application per role, pending until a later page says it arrived (`confirm_application`): a click the site
-    refused sends nothing and earns nothing. `changed` counts the fields Hunter filled that the person corrected (None
-    when it was not measured). Only the person's own measured sends can unlock a system; Hunter's never do."""
+def record_application(key, system, by, changed, now, load="", unsure=False):
+    """One application per role. It stays pending, and counts for nothing, until `confirm_application` marks it: no page of
+    this version is ever tied to a click, so only the tests mark one; a click the site refused sends nothing and earns nothing. `changed` counts the fields Hunter filled that the person corrected (None
+    when it was not measured). Only the person's own measured sends can unlock a system; Hunter's never do. `unsure` keeps
+    the click on record as an uncertain send from the moment it is seen, so closing the window never frees the role for another permit."""
     if by not in ("persona", "hunter"):
         raise ValueError("Quién envió: persona u hunter.")
     with LOCK:
@@ -199,7 +200,7 @@ def record_application(key, system, by, changed, now, load=""):
             return  # the first confirmed send of a role is the fact: a later measurement never replaces it
         items = [x for x in registro() if x["key"] != key]
         items.append({"key": key, "system": system, "by": by, "changed": changed, "at": now, "load": str(load),
-                      "confirmed": False})
+                      "confirmed": False, **({"unknown": True} if unsure else {})})
         _write("registro.json", items)
 
 

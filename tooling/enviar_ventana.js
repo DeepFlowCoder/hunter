@@ -13,8 +13,6 @@
   let latched = false;
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const SAYS = {
-    confirmada: "Hunter envió esta vacante y la página confirma que llegó.",
-    rechazada: "La página rechazó el envío o marcó algo por corregir: revísala tú.",
     desconocida: "No pude saber si el envío llegó. No lo repitas: revisa la página de la empresa.",
     cancelada: "Hunter no envió: la página cambió o la tocaste. Queda lista para tu clic.",
   };
@@ -22,11 +20,13 @@
   const wire = () => (bridge() ? bridge().snapshot() : (form.snapshot() || []).map(({ label, name, type, value }) => ({ label, name, type, value })));
 
   // "sin_clic" is Hunter's own check after the last word proving nothing was pressed: the only report that may cancel an armed attempt.
-  async function report(attempt, outcome) {
+  // `reason` is the one the server stated when it refused the last word: it is shown instead of the generic line.
+  async function report(attempt, outcome, reason) {
     const expected = outcome === "sin_clic" ? "cancelada" : outcome;
     const answer = await native.postMessage({ type: "resultado", attempt, outcome }).catch(() => null);
     // A lost acknowledgement, or an attempt the server still regards as armed, cannot confirm the reported outcome.
-    if (bridge()) bridge().result(SAYS[answer && answer.ok && answer.outcome === expected ? expected : "desconocida"]);
+    const proven = answer && answer.ok && answer.outcome === expected;
+    if (bridge()) bridge().result(proven && expected === "cancelada" && reason ? `Hunter no envió: ${reason} Queda lista para tu clic.` : SAYS[proven ? expected : "desconocida"]);
   }
 
   async function press(attempt) {
@@ -37,25 +37,23 @@
     const shown = wire();
     if (touched() || !form.finalButton()) { await report(attempt, "cancelada"); return; }
     let word = null;
-    try { word = await native.postMessage({ type: "clic", attempt, sent: shown, forbids: form.forbids(), fields: form.describe() }); } catch { word = null; }
+    const fields = form.describe();
+    try { word = await native.postMessage({ type: "clic", attempt, sent: shown, forbids: form.forbids(), fields }); } catch { word = null; }
     // Without an answer the server may have armed the press: only a stated refusal proves nothing was authorised.
     if (word?.ok !== true) {
-      await report(attempt, word?.refused === true && word.reason ? "cancelada" : "desconocida");
+      await report(attempt, word?.refused === true && word.reason ? "cancelada" : "desconocida", word?.reason);
       return;
     }
     // Nothing between this check and the click awaits: what was approved is what is pressed.
     const button = form.finalButton();
-    const now = form.verify(); // the whole check again, so a custom question that appeared since the reading is seen
+    const now = form.verify(); // the whole check again, and the questions the server judged, so a custom or consent question that appeared since is seen
     if (touched() || !button || JSON.stringify(wire()) !== JSON.stringify(shown) || form.forbids() || form.inspect().state !== "ready"
-        || now.changed || now.unexplained) { await report(attempt, "sin_clic"); return; }
-    const already = form.received();
+        || now.changed || now.unexplained
+        || JSON.stringify(form.describe()) !== JSON.stringify(fields)) { await report(attempt, "sin_clic"); return; }
     button.click();
-    // Most systems leave the page here, and the next load reports what it shows. A page that stays says so itself.
-    for (let waited = 0; waited < 15000; waited += 500) {
-      await sleep(500);
-      if (!already && form.received()) { await report(attempt, "confirmada"); return; }
-      if (["missing", "check"].includes(form.inspect().state)) { await report(attempt, "rechazada"); return; }
-    }
+    // Most systems leave the page here. Nothing ties a thank-you or a cleared field on a page that stays to this very press, so the
+    // outcome is never read from it: a send is always reported as unknown, never as delivered or rejected.
+    await sleep(500);
     await report(attempt, "desconocida");
   }
 

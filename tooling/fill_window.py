@@ -13,6 +13,8 @@ def permit_line(key):
     try:
         if envio_auto.attempt_of(key):
             return "Hunter ya intentó enviarla: ver cómo quedó"
+        if envio_auto.applied(key):  # your own click, confirmed or left uncertain: no new permit, a stored one can still be taken back
+            return "Resultado de tu clic: ver cómo quedó" + (" o quitar el permiso guardado" if envio_auto.live(key, time.time()) else "")
         if envio_auto.live(key, time.time()):
             return "Permiso guardado (enviar todavía te toca a ti): ver o quitarlo" if not envio_auto.WITHDRAWAL_PROVEN \
                 else "Permiso para enviar: ver si sigue vigente o quitarlo"

@@ -32,7 +32,7 @@
   });
 
   // The person's own click on the page's one send button, read by form.js: a script's click is not a trusted one. It is
-  // only noted here; it counts once a page of a later load says the application arrived.
+  // only noted here, as an uncertain send: no later page credits it, it only keeps the role from being sent again.
   window.addEventListener("click", (event) => {
     if (!event.isTrusted || window !== window.top || !form.decidedCount()) return;
     let button = null;
@@ -59,7 +59,13 @@
     asking = true;
     try {
       const first = await native.postMessage({ type: "enviar" }).catch(() => null);
-      if (first?.quiet || first?.need !== "reading") { stopped(first); return; }
+      if (first?.quiet) return;
+      if (first?.need !== "reading") {
+        // This first ask carries no reading and can never hand out the press: when it fails, nothing was sent and the click is the person's.
+        if (first?.refused === true && first.reason) stopped(first);
+        else show({ ...lastPanel, notice: `${first && first.error ? `${first.error} ` : ""}Hunter no pudo comprobar tu permiso, así que no envió nada. Queda lista para tu clic.` });
+        return;
+      }
       for (let i = 0; i < 20 && form.inspect().state === "filling"; i++) await sleep(800);
       const reading = form.inspect();
       await form.hashFiles().catch(() => null);

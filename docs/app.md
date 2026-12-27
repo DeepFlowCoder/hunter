@@ -418,7 +418,7 @@ at once and leaves sending to the person:
    those changes edited; while its tailored CV is still to review it says so with its `/cv` link, without holding the
    form back. On the Mac in Hunter's window it opens that company's form (`ui_base.fill_here_html`, one pass per role,
    only when `prefill.apply_url` finds one); everywhere it links the role's Borrador, whose copy panel copies the note
-   and opens the official page. Hunter presses Submit only for a role you gave a permit (`/envio`, docs/prellenado.md «Permiso para enviar») and never moves on by itself: only **Sí, la envié**
+   and opens the official page. Pressing Submit stays yours: a permit saved for a role (`/envio`, docs/prellenado.md «Permiso para enviar») only lets Hunter send once it can withdraw it up to the press, and Hunter never moves on by itself: only **Sí, la envié**
    (`POST /etapa`, to Applied) does, and the next approved role takes its place. **Cerrar la tanda**
    (`/por-enviar/cerrar-tanda`) forgets the grouping; the roles stay in Por enviar.
 
