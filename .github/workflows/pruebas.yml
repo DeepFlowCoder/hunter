@@ -24,7 +24,8 @@ permissions:
 jobs:
   pruebas:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # A push to main runs the whole suite here, which took up to 15 minutes in its longest run: the limit leaves it room.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -56,7 +57,8 @@ jobs:
     # Not on pull requests: the Linux job alone checks them. A manual run lets a branch be checked before it merges.
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
-    timeout-minutes: 40
+    # The whole suite took 31 minutes here and then passed 40 as screens were added: the limit leaves it room.
+    timeout-minutes: 60
     env:
       # The packager builds without the updater, so nothing fetches Sparkle or needs signing material.
       BUSQUEDA_SIN_ACTUALIZADOR: "1"
