@@ -1,6 +1,8 @@
 """Size-limit recovery for public posting APIs. Discovery commits only after every read succeeds."""
 
 import re
+from contextlib import contextmanager
+from functools import partial
 
 READ_SECONDS = 300
 LEVER_PAGE_SIZE = 20
@@ -20,19 +22,29 @@ class ResponseTooLarge(FetchError):
 
 
 def bounded_reader(client):
-    deadline = client.clock() + READ_SECONDS
+    return partial(client.get_json, deadline=client.clock() + READ_SECONDS)
 
-    def check(url):
-        if client.clock() >= deadline:
-            raise FetchError(url, "board read time budget reached")
 
-    def read(url):
-        check(url)
-        payload = client.get_json(url)
-        check(url)
-        return payload
+def time_left(clock, url, deadline, *, wait: float = 0.0):
+    if deadline is None:
+        return float("inf")
+    left = deadline - clock()
+    if left <= wait:
+        raise FetchError(url, "board read time budget reached")
+    return left
 
-    return read
+
+@contextmanager
+def posting_shape(url):
+    # Callers resolving other alerts recover from FetchError, not arbitrary JSON field types.
+    try:
+        yield
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError, OSError) as exc:
+        raise FetchError(url, "source changed: invalid posting fields") from exc
+
+
+def greenhouse_filtered(target):
+    return any(target.get(k) for k in ("title_include", "title_exclude", "location_include", "cities"))
 
 
 def greenhouse_index(read, url):
@@ -56,9 +68,9 @@ def greenhouse_index(read, url):
     return payload
 
 
-def lever_pages(client, url, board):
+def lever_roles(client, url, board, company, parse):
     read = bounded_reader(client)
-    seen = set()
+    roles, seen = [], set()
     limit = LEVER_PAGE_SIZE
     for _ in range(LEVER_PAGE_BUDGET):
         page_url = f"{url}&limit={limit}&skip={len(seen)}"
@@ -75,7 +87,7 @@ def lever_pages(client, url, board):
         if not jobs:
             if not seen:
                 raise FetchError(page_url, "source changed: oversized Lever board returned no postings")
-            return
+            return roles
         for job in jobs:
             job_id = job.get("id") if isinstance(job, dict) else None
             if not isinstance(job_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", job_id) or job_id in seen:
@@ -87,5 +99,9 @@ def lever_pages(client, url, board):
             if not isinstance(hosted, str) or hosted.partition("?")[0].rstrip("/").lower() != canonical.lower():
                 raise FetchError(page_url, "source changed: mismatched Lever posting URL")
             seen.add(job_id)
-        yield jobs
+        with posting_shape(page_url):
+            page = parse(jobs, company, board)
+        if any(not role.description for role in page):
+            raise FetchError(page_url, "source changed: missing Lever description")
+        roles.extend(page)
     raise FetchError(url, "Lever page budget reached")

@@ -251,10 +251,20 @@ class Views:
         label = sources.LABELS[found["system"]]
         what = f"Es {label}." if found["system"] in discover.OWN_SITES else f"Es un portal {label}."
         where = (f"La encontró dentro de la página que pegaste. {what}" if found["via_page"] else what)
-        if not pv["complete"]:
-            count = ("<p class=big>Se lee, pero tiene tantas vacantes que la vista previa no terminó de "
-                     "contarlas.</p><p class=hint>Elige ciudades o palabras de puesto y vuelve a contar; "
-                     "la búsqueda diaria las lee todas.</p>")
+        narrow = pv["detail_limit"] == "exceeded"
+        actions = "" if narrow else "<button class=p>Agregar empresa</button>"
+        actions += (f'<button{" class=p" if narrow else ""} formaction=/fuentes/revisar '
+                    'name=recontar value=1>Volver a contar</button>')
+        if narrow:
+            count = (f"<p class=big>Coinciden {pv['kept']} vacantes; Hunter puede leer como máximo {discover.GREENHOUSE_DETAIL_CAP} fichas.</p>"
+                     "<p class=hint>Acota los puestos o las ciudades y vuelve a contar antes de agregar la empresa.</p>")
+        elif pv["detail_limit"] == "conditional":
+            count = (f"<p class=big>La empresa publica {pv['kept']} vacantes.</p>"
+                     "<p class=hint>Si la descarga completa supera el límite, tendrás que acotar la lista "
+                     f"a {discover.GREENHOUSE_DETAIL_CAP} fichas o menos.</p>")
+        elif not pv["complete"]:
+            count = ("<p class=big>La vista previa no terminó de contar las vacantes.</p>"
+                     "<p class=hint>Puedes agregar la empresa. La próxima búsqueda intentará leer la lista completa.</p>")
         elif pv["kept"]:
             count = (f"<p class=big>Se leerán <b>{pv['kept']}</b> vacante{'s' if pv['kept'] != 1 else ''} "
                      f"con tus filtros</p><p class=hint>De {pv['posted']} publicada{'s' if pv['posted'] != 1 else ''} hoy.</p>"
@@ -269,8 +279,7 @@ class Views:
                 f"<label for=company>Nombre de la empresa</label>"
                 f"<input id=company name=company required value=\"{_e(state['company'])}\">"
                 + filters_html(entry, target_defaults(self.app.targets_path), self._home())
-                + "<div class=row><button class=p>Agregar empresa</button>"
-                  "<button formaction=/fuentes/revisar name=recontar value=1>Volver a contar</button></div>"
+                + f"<div class=row>{actions}</div>"
                   "<p class=hint>Contar otra vez vuelve a leer la página con estos filtros.</p></form>"
                 + "<p><a href=/fuentes>Cancelar</a></p>")
         h.page("/fuentes/nueva", "Revisar empresa", body)
@@ -340,6 +349,8 @@ class Views:
         if not pending.get("entry") or pending.get("url") != (form.get("url") or "").strip():
             h._flash("err", "Vuelve a revisar el enlace antes de agregar la empresa.")
             return h._redirect("/fuentes")
+        if pending["preview"]["detail_limit"] == "exceeded":
+            return h._redirect("/fuentes/nueva")
         company = (form.get("company") or "").strip()
         own = pending["entry"].get("ats") == "own-site"
         entry = {"company": company, **apply_filters(pending["entry"], source_filters(form, own, self._choices(pending["entry"])))}

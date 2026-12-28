@@ -19,7 +19,7 @@ import re
 import urllib.error
 import urllib.parse
 
-from tooling import discover, geography, career_sites, gmail_alerts, source_reports, ui_text
+from tooling import discover, geography, career_sites, gmail_alerts, large_boards, source_reports, ui_text
 
 MAX_REDIRECTS = 3
 PREVIEW_REQUESTS = 30   # whole preview, every host; the daily run keeps its own caps
@@ -81,6 +81,7 @@ class Preview:
     kept: int = 0
     complete: bool = True
     titles: list = field(default_factory=list)
+    detail_limit: str = ""
 
 
 def _guess(text):
@@ -261,20 +262,20 @@ def preview(entry, company, client, defaults=None, home=None):
     try:
         if target["ats"] == "greenhouse":
             # The list alone counts; descriptions come with the daily search.
-            roles = discover.parse_greenhouse(client.get_json(discover.greenhouse_list_url(target["board"])),
-                                              company, target["board"])
+            roles = discover.greenhouse_summaries(client.get_json, company, target["board"])
         else:
             roles = discover.fetch_target(client, target)
     except discover.FetchError as exc:
-        if target["ats"] == "lever" and "budget reached" in exc.reason:
-            raise Unreadable("No se pudo confirmar la lista completa de Lever dentro del límite de lectura. " + MANDAR)
-        if "budget reached" in exc.reason or "cap reached" in exc.reason:
+        if exc.reason == "preview budget reached" or "cap reached" in exc.reason:
             return Preview(complete=False)
         raise Unreadable(plain_failure(exc.reason) + " " + MANDAR)
     except (ValueError, TypeError, KeyError, AttributeError):
         raise Unreadable(plain_failure("source changed") + " " + MANDAR)
     kept = [r for r in roles if r.title and r.external_id and discover.keep_role(r, target)]
-    return Preview(len(roles), len(kept), True, [r.title for r in kept[:SAMPLE]])
+    detail_limit = ""
+    if target["ats"] == "greenhouse" and len(kept) > discover.GREENHOUSE_DETAIL_CAP:
+        detail_limit = "exceeded" if large_boards.greenhouse_filtered(target) else "conditional"
+    return Preview(len(roles), len(kept), True, [r.title for r in kept[:SAMPLE]], detail_limit=detail_limit)
 
 
 def deferred(failure):
