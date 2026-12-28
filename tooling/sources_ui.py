@@ -125,8 +125,7 @@ class Views:
                    f"placeholder=\"https://jobs.lever.co/empresa\">"
                    f"<div class=row><button class=t>Revisar enlace</button></div></form>"
                    f"<p class=hint>Hunter reconoce Greenhouse, Lever, Ashby, Workday, Teamtailor, Eightfold, "
-                   f"BambooHR y las páginas de empleo de Google, Amazon y Microsoft. Antes de guardar verás "
-                   f"cuántas vacantes traería.</p></section>")
+                   f"BambooHR y las páginas de empleo de Google, Amazon y Microsoft.</p></section>")
         n = len(attention) + len(fine)
         summary = (f"{len(fine)} se lee{'n' if len(fine) != 1 else ''} sin problemas"
                    + (f"; {len(attention)} necesita{'n' if len(attention) != 1 else ''} atención." if attention else "."))
