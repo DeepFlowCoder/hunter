@@ -31,6 +31,7 @@ PINNED = {
     ("POST", "/pegar"): {"lock": "own"},
     ("POST", "/alerta"): {"lock": "own"},
     ("POST", "/fuentes/revisar"): {"lock": "own"},
+    ("POST", "/fuentes/agregar"): {"lock": "own"},
     ("POST", "/perfil/encuesta"): {"lock": "own"},
     ("POST", "/perfil/publico"): {"lock": "own"},
     ("POST", "/tarjeta/pedir"): {"lock": "own"},

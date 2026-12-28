@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import sqlite3
+import urllib.parse
 import urllib.request
 import urllib.response
 
@@ -112,6 +113,22 @@ def test_host_outage_does_not_multiply_retries_by_candidate_or_company():
     count = len(calls)
     assert resolver.roles_for("Another Company") is None
     assert len(calls) == count
+
+
+def test_oversized_identity_response_stops_speculative_probes_for_that_provider(monkeypatch):
+    bodies = {urllib.parse.urlsplit(url).netloc: body for url, (_, _, body) in _identity_responses().items()}
+    monkeypatch.setattr(discover, "MAX_RESPONSE_BYTES", min(map(len, bodies.values())) - 1)
+    hosts = []
+
+    def open_response(self, request, *, timeout):
+        hosts.append(request.host)
+        return urllib.response.addinfourl(io.BytesIO(bodies[request.host]), Message(), request.full_url, 200)
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", open_response)
+    resolver = li.Resolver([], discover.PoliteClient(min_interval=0), today=TODAY, dry_run=True)
+    for company in ("Example Co", "DemoOrg S.L."):
+        assert resolver.roles_for(company) is None
+    assert sorted(hosts) == sorted(bodies)
 
 
 def test_cached_identity_is_rechecked_and_outage_does_not_erase_board():
