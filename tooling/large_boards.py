@@ -56,7 +56,8 @@ def read_body(response, url, limit, remaining):
             timer.join()
             remaining()  # A shutdown may return a successful-looking short body instead of raising.
     if len(body) > limit:
-        raise ResponseTooLarge(url, response.status)
+        # A local rejection is not an HTTP verdict on the board's identity.
+        raise ResponseTooLarge(url)
     return body
 
 
