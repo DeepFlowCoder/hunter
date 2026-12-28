@@ -234,6 +234,8 @@ Citi board; the standalone `Banamex` route restricts employer identity as above.
   these tenants publish `workLocationOption`, while Microsoft's known broken
   search flag remains ignored. Microsoft's special five-second/40-attempt policy
   stays confined to its host; the new tenants use the shared limits below.
+  For Softtek only, a numeric zero (`postedTs: 0.0`) in a list or detail means
+  the date was not published. Hunter leaves it blank rather than recording January 1970.
   No partial target is returned.
 - **BambooHR:** require `meta.totalCount == len(result)` for the public list;
   read each title-matching posting's detail and verify its canonical share URL.
