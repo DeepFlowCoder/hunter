@@ -174,12 +174,12 @@ def test_ingest_discovers_unknown_company_and_keeps_the_score_gate(env, tmp_path
         assert con.execute("SELECT COUNT(*) FROM opportunities WHERE status='To Apply'").fetchone()[0] == 0
 
 
-def test_fixture_database_before_after_measurement(env, tmp_path, capsys):
+def test_fixture_database_before_after_measurement(env, tmp_path):
     # Four real fixture cards, saved without JDs as the old unknown-company path did.
     cards, _ = li.parse(_eml())
     discover.ingest([li.card_role(c, c["company"]) for c in cards[:4]], today=TODAY)
-    before = triage.run_daily(make_profile())["needs_jd"]
-    assert len(before) == 4
+    before = triage.run_daily(make_profile())
+    assert (len(before["needs_jd"]), len(before["scored"])) == (4, 0)
     targets = tmp_path / "missing.yaml"
     responses = {
         **_identity_responses(),
@@ -203,8 +203,8 @@ def test_fixture_database_before_after_measurement(env, tmp_path, capsys):
     assert all(not discover.is_never_fetch(url) for url in calls)
     assert not li.resolve_pending(targets_path=str(targets), today=TODAY,
                                   client=fake_client(overrides=responses))["resolved"]
-    print("fixture measurement: needs_jd 4 -> 2; resolved 0 -> 2")
-    assert "needs_jd 4 -> 2" in capsys.readouterr().out
+    print(f"fixture measurement: needs_jd {len(before['needs_jd'])} -> {len(after['needs_jd'])}; "
+          f"scored {len(before['scored'])} -> {len(after['scored'])}; resolved {len(result['resolved'])}")
 
 
 def test_discovered_postings_use_the_existing_location_disambiguation():
