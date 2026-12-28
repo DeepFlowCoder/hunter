@@ -267,6 +267,8 @@ def preview(entry, company, client, defaults=None, home=None):
         else:
             roles = discover.fetch_target(client, target)
     except discover.FetchError as exc:
+        if target["ats"] == "lever" and "budget reached" in exc.reason:
+            raise Unreadable("No se pudo confirmar la lista completa de Lever dentro del límite de lectura. " + MANDAR)
         if "budget reached" in exc.reason or "cap reached" in exc.reason:
             return Preview(complete=False)
         raise Unreadable(plain_failure(exc.reason) + " " + MANDAR)
@@ -279,9 +281,16 @@ def preview(entry, company, client, defaults=None, home=None):
 def plain_failure(reason):
     """A failed read in words the person uses. The raw reason stays in the report."""
     text = (reason or "").lower()
+    if "pass the filters" in text:
+        return (f"Hay demasiadas vacantes para leer sus fichas (máximo {discover.GREENHOUSE_DETAIL_CAP}). "
+                "Acota los puestos o las ciudades en los filtros de la empresa.")
     if "429" in text:
         return "La página pidió esperar; Hunter lo intenta de nuevo en la próxima búsqueda."
-    if "cap reached" in text or "pass the filters" in text:
+    if "ashby size limit" in text:
+        return "La lista de Ashby supera el límite de descarga y no ofrece páginas más pequeñas."
+    if "board read time budget" in text or "lever page budget" in text:
+        return "La bolsa no se pudo leer completa dentro del límite de búsqueda."
+    if "cap reached" in text:
         return "Tiene demasiadas vacantes para leerlas todas; agrega palabras de puesto para acotarla."
     if "unsupported geos" in text:
         return "Una de sus ciudades no se reconoce; revisa sus filtros."

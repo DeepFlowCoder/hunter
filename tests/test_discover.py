@@ -2,6 +2,7 @@ import json
 import os
 import sqlite3
 import urllib.error
+from pathlib import Path
 
 import pytest
 
@@ -356,15 +357,25 @@ def test_unfiltered_greenhouse_target_keeps_one_content_request():
     assert calls == [discover.greenhouse_url("exampleco")] and all(r.description for r in roles)
 
 
-def test_unfiltered_oversized_greenhouse_board_still_reports_the_size_limit(env):
-    client = _greenhouse_light(env, [], '- {company: "Example Co", ats: greenhouse, token: "exampleco"}\n')
+@pytest.mark.parametrize("filters,ids,first", [
+    ("", ["4001001", "4001002", "4001003"], discover.greenhouse_url("exampleco")),
+    (', cities: ["Berlin, Germany"]', ["4001002"], discover.greenhouse_list_url("exampleco")),
+])
+def test_greenhouse_oversize_or_cities_reads_matching_details(env, filters, ids, first):
+    calls = []
+    target = '- {company: "Example Co", ats: greenhouse, token: "exampleco"' + filters + '}\n'
+    client = _greenhouse_light(env, calls, target)
     summary = discover.run(env.targets, client=client, today=TODAY)
-    assert summary["failed"][0]["error"] == "response exceeds size limit"
+    assert summary["failed"] == [] and summary["targets"][0]["kept"] == len(ids)
+    assert calls[0] == first
+    assert calls[-len(ids):] == [discover.greenhouse_job_url("exampleco", i) for i in ids]
+    assert Path(env.targets).read_text(encoding="utf-8") == target
 
 
 @pytest.mark.parametrize("details,reason", [
     ({"4001001": {"id": 999, "content": "other"}}, "detail id changed"),
     ({"4001001": ["not", "a", "job"]}, "detail id changed"),
+    ({"4001001": {"id": 4001001, "content": "<p></p>"}}, "missing detail content"),
 ])
 def test_greenhouse_changed_detail_fails_the_board_without_ingesting(env, details, reason):
     client = _greenhouse_light(env, [], '- {company: "Example Co", ats: greenhouse, token: "exampleco", '

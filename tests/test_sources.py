@@ -202,7 +202,7 @@ def test_cities_filter_any_board_and_unknown_cities_fail_the_entry(env):
     ("network error: <urlopen error timed out>", "No hubo conexión"),
     ("source changed: missing Workday title", "cambió su formato"),
     ("try later: per-run request cap reached", "demasiadas vacantes"),
-    ("250 roles pass the filters (cap 200); narrow title_include", "demasiadas vacantes"),
+    ("429 roles pass the filters (cap 200); narrow title_include", "máximo 200"),
     ("response exceeds size limit", "demasiado grande"), ("something new", "No se pudo leer."),
 ])
 def test_failures_read_in_plain_spanish(reason, words):

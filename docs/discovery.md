@@ -23,8 +23,8 @@ of LinkedIn or Indeed.
 
 | ATS | Endpoint |
 |---|---|
-| Greenhouse | `boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true`; a target with title/location filters reads `/jobs` without content, then `/jobs/<id>` only for roles that pass them |
-| Lever | `api.lever.co/v0/postings/<token>?mode=json` |
+| Greenhouse | `boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true`; a filtered target or one over the size limit reads `/jobs` without content, then `/jobs/<id>` only for roles that pass them |
+| Lever | `api.lever.co/v0/postings/<token>?mode=json`; oversized responses use `limit` and `skip` |
 | Ashby | `api.ashbyhq.com/posting-api/job-board/<token>?includeCompensation=true` |
 | Amazon (`own-site`) | `amazon.jobs/en/search.json?base_query=&loc_query=Spain&country=ESP&offset=0&result_limit=100` |
 | Google (`own-site`) | `www.google.com/about/careers/applications/jobs/results/?location=Spain&page=1&hl=en` (embedded JSON in public HTML) |
@@ -89,13 +89,25 @@ A board that fails (bad token, outage) is
 reported in the run summary and the morning report. It never stops the other
 boards from running.
 
-Large Greenhouse boards (MongoDB, Fever) exceed the 2 MB cap with `content=true`.
-The cap is not raised: a filtered target reads the list without descriptions,
-then requests each kept role's detail (verified id, at most 200 per board; more
-fails with "narrow title_include"). An unfiltered target needs every
-description, so it keeps the single `content=true` request; on an oversized
-board that still fails with **response exceeds size limit**, and the fix is a
-`title_include` filter.
+Large boards still use the same per-response ceiling:
+
+- **Greenhouse.** A title, location or city filter selects the light index first. Without a filter,
+  only an oversized response triggers this second path. Hunter checks the [index](https://docs.greenhouse.io/job-board.html)
+  for distinct IDs and the published total when present. It applies the saved filters locally, then requests
+  the matching details (at most 200), checking each ID and description. Above 200 it asks the person to
+  narrow their filters; it neither changes them nor saves a truncated result.
+- **Lever.** After an oversized response, Hunter uses the [public pagination contract](https://github.com/lever/postings-api#get-a-list-of-job-postings).
+  It starts at 20 postings per page, halves the page size on overflow and advances by the number returned.
+  Only an empty page after postings confirms the end. Overlapping IDs, a hosted URL from a different board or posting, an invalid page, or exhaustion of
+  the 100-page-request budget (including attempts at smaller sizes) fails the board, not the other targets.
+- **Ashby.** The [public posting API](https://developers.ashbyhq.com/docs/public-job-posting-api) has no documented pagination.
+  An oversized list remains an explicit failure. Hunter does not extract hosted HTML as a substitute: its
+  [robots rules](https://jobs.ashbyhq.com/robots.txt) are not permission, and the documented
+  [partner feed](https://developers.ashbyhq.com/docs/dedicated-partner-job-feeds) requires enrollment and employer opt-in.
+  Small API responses still use the same listed jobs, locations, remote status and published compensation.
+
+Multi-request reads stop scheduling new calls after five minutes and reject a final response that arrives
+past that deadline. Each call retains the usual timeout and retry rules. A failed board contributes no roles.
 
 Microsoft has stricter limits: requests ask for two results, wait at least five
 seconds between calls, and stop at 40 HTTP attempts per client/run, including

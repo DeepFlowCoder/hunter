@@ -1,6 +1,6 @@
 # Architecture
 
-All 162 Python modules of Hunter live directly in `tooling/`, in one flat folder
+The Python modules of Hunter live directly in `tooling/`, in one flat folder
 (alongside the Swift window in `tooling/ventana/`, the shell scripts and the fonts).
 This page groups those modules by function, describes the layers between them, and
 states the rules the test suite already enforces. It describes the files as they are;
@@ -40,13 +40,13 @@ failure and search logs.
 `phone_keys`, `phone_pairing`, `process_lock`, `qrcode_min`, `search_log`,
 `uploads`.
 
-### Sources and discovery (16)
+### Sources and discovery (19)
 
 Finding roles: public job boards and employer sites, email alerts, page and
 connection intake, geography rules and the configured source list.
 
 `board_discovery`, `capture`, `capture_mail`, `career_sites`, `discover`,
-`geography`, `getonboard`, `gmail_alerts`, `linkedin_alerts`,
+`geography`, `getonboard`, `gmail_alerts`, `large_boards`, `linkedin_alerts`,
 `linkedin_connections`, `mail_domains`, `mail_follow`, `mail_link`, `mail_process`, `mail_replay`, `mail_replies`, `page_extract`, `sources`.
 
 ### Scoring and deciding (11)

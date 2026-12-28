@@ -11,7 +11,7 @@ a JD.md so `triage.py daily` scores it unchanged.
 
 Sources (public posting APIs, no credentials):
   greenhouse  https://boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true, or for a
-              filtered target the list without content plus /jobs/<id> for kept roles
+              filtered or oversized board the list without content plus /jobs/<id> for kept roles
   lever       https://api.lever.co/v0/postings/<token>?mode=json
   ashby       https://api.ashbyhq.com/posting-api/job-board/<token>?includeCompensation=true
   own-site    Amazon, Google, Microsoft; verified Workday, Eightfold, BambooHR,
@@ -48,7 +48,8 @@ if __name__ == "__main__":
     # tooling.discover. Register it under that name, or Role and FetchError load twice and stop matching.
     sys.modules.setdefault("tooling.discover", sys.modules[__name__])
 
-from tooling import geography, pipeline_db, state_file
+from tooling import geography, large_boards, pipeline_db, state_file
+from tooling.large_boards import FetchError, ResponseTooLarge
 from tooling.role_render import render_jd, render_readme
 from tooling.geography import CITY_ALIASES, COUNTRIES, fold as _fold, has as _has, in_geo as _in_geo  # noqa: F401 (reached as d.CITY_ALIASES, d._fold, d._has by career_sites and referrals.fingerprint)
 
@@ -102,12 +103,6 @@ class Role:
         return asdict(self)
 
 
-class FetchError(Exception):
-    def __init__(self, url, reason, status=None):
-        super().__init__(f"{reason} ({url})")
-        self.url, self.reason, self.status = url, reason, status
-
-
 # ---------- polite HTTP ----------
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -126,7 +121,7 @@ def _urllib_open(url, timeout, *, data=None):
         with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as r:
             body = r.read(MAX_RESPONSE_BYTES + 1)
             if len(body) > MAX_RESPONSE_BYTES:
-                raise FetchError(url, "response exceeds size limit")
+                raise ResponseTooLarge(url)
             return r.status, dict(r.headers), body
     except urllib.error.HTTPError as e:
         with e:
@@ -227,7 +222,7 @@ class PoliteClient:
             else:
                 if 200 <= status < 300:
                     if len(body) > MAX_RESPONSE_BYTES:
-                        raise FetchError(url, "response exceeds size limit", status)
+                        raise ResponseTooLarge(url, status)
                     try:
                         return body.decode("utf-8")
                     except UnicodeError as e:
@@ -933,31 +928,32 @@ def ingest(roles, today=None, dry_run=False) -> dict[str, Any]:
 
 
 def fetch_greenhouse(client, target) -> list[Role]:
-    """Large boards (MongoDB, Fever) exceed MAX_RESPONSE_BYTES with content=true.
-
-    A filtered target reads the list without content, then one detail per role
-    that passes its filters; the other roles come back without a description.
-    Unfiltered, every role needs its description, so one content=true request
-    stays cheapest.
-    """
+    """Use the light index before details when filters or the response ceiling require it."""
     board, company = target["board"], target["company"]
-    if not any(target.get(k) for k in ("title_include", "title_exclude", "location_include")):
-        return parse_greenhouse(client.get_json(greenhouse_url(board)), company, board)
+    filtered = any(target.get(k) for k in ("title_include", "title_exclude", "location_include", "cities"))
+    if not filtered:
+        try:
+            return parse_greenhouse(client.get_json(greenhouse_url(board)), company, board)
+        except ResponseTooLarge:
+            pass
     url = greenhouse_list_url(board)
-    roles = parse_greenhouse(client.get_json(url), company, board)
-    kept = [r for r in roles if r.title and r.external_id and keep_role(r, target)]
+    read = large_boards.bounded_reader(client)
+    roles = parse_greenhouse(large_boards.greenhouse_index(read, url), company, board)
+    if not filtered and not roles:
+        raise FetchError(url, "source changed: oversized Greenhouse board returned no postings")
+    kept = [r for r in roles if keep_role(r, target)] if filtered else roles
     if len(kept) > GREENHOUSE_DETAIL_CAP:
         raise FetchError(url, f"{len(kept)} roles pass the filters (cap {GREENHOUSE_DETAIL_CAP}); "
                               "narrow title_include")
     for role in kept:
-        # The id becomes a URL path segment: never let the source shape it.
-        if not role.external_id.isdigit():
-            raise FetchError(url, "source changed: invalid Greenhouse job id")
         url = greenhouse_job_url(board, role.external_id)
-        detail = client.get_json(url)
+        detail = read(url)
         if not isinstance(detail, dict) or str(detail.get("id")) != role.external_id:
             raise FetchError(url, "source changed: Greenhouse detail id changed")
-        role.description = html_to_text(detail.get("content") or "")
+        content = detail.get("content")
+        role.description = html_to_text(content) if isinstance(content, str) else ""
+        if not role.description:
+            raise FetchError(url, "source changed: Greenhouse missing detail content")
     return roles
 
 
@@ -971,8 +967,18 @@ def fetch_target(client, target) -> list[Role]:
         roles = fetch_greenhouse(client, target)
     else:
         url_for, parse = ADAPTERS[target["ats"]]
-        payload = client.get_json(url_for(target["board"]))
-        roles = parse(payload, target["company"], target["board"])
+        url = url_for(target["board"])
+        try:
+            payload = client.get_json(url)
+        except ResponseTooLarge as exc:
+            if target["ats"] == "ashby":
+                raise FetchError(url, "Ashby size limit: no verified public paginated feed") from exc
+            if target["ats"] != "lever":
+                raise
+            roles = [role for page in large_boards.lever_pages(client, url, target["board"])
+                     for role in parse(page, target["company"], target["board"])]
+        else:
+            roles = parse(payload, target["company"], target["board"])
     for r in roles:
         r.meta = dict(target.get("meta") or {})
     return roles
