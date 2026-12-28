@@ -18,7 +18,8 @@ from tests.support_prefill import FORM_URL
 from tooling import prefill
 
 from tests.support_respuestas_ventana import (
-    APPLICATION_FORM, BASE, BRIDGE_JS, HIDE_OPTION, PAIR, SHOWN, door, press_arrow_down, FORM_JS, LOADS, OPEN_PANEL, ORIGINAL, PAY, VACANCY, checked, left_rows, rows, run_bridge,
+    APPLICATION_FORM, BASE, BRIDGE_JS, HIDE_OPTION, HIGHER_PAY, PAIR, SHOWN, door, FORM_JS, LOADS, OPEN_PANEL, ORIGINAL, PAY, VACANCY, checked, left_rows, rows,
+    run_bridge, type_choice,
 )
 
 pytestmark = needs_chrome
@@ -931,7 +932,7 @@ def test_the_note_names_who_made_the_last_change_when_the_person_and_then_the_pa
     try:
         start = page.eval("document.getElementById('question_15').selectedIndex")
         page.eval("document.getElementById('question_15').focus()")
-        press_arrow_down(page)
+        type_choice(page, HIGHER_PAY)
         by_key = page.eval("document.getElementById('question_15').selectedIndex")
         assert by_key == start + 1
         assert "Lo cambiaste tú" in page.eval(row, context)

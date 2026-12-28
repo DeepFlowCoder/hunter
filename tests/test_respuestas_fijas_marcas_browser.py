@@ -5,7 +5,8 @@ import json
 import pytest
 
 from tests.chrome_pipe import needs_chrome
-from tests.support_respuestas_ventana import ALL, HIDE_OPTION, PAIR, PAY, SHOWN, VACANCY, checked, door, left_rows, press_arrow_down, rows, run_bridge
+from tests.support_respuestas_ventana import (ALL, HIDE_OPTION, HIGHER_PAY, LOWER_PAY, PAIR, PAY, SHOWN, VACANCY, checked, door, left_rows, rows,
+                                               run_bridge, type_choice)
 
 pytestmark = needs_chrome
 
@@ -39,12 +40,12 @@ def test_changing_a_question_no_rule_answered_keeps_its_own_note_while_the_salar
         before = page.eval(f"({row})('to prepare this')", context)
         assert before and "la respondes tú, con honestidad" in before, "the AI question must be listed for the person with its own reason"
         page.eval("document.getElementById('ai_use').focus()")
-        press_arrow_down(page)
+        type_choice(page, "Yes")
         assert page.eval("document.getElementById('ai_use').selectedIndex") == 1
         assert page.eval(f"({row})('to prepare this')", context) == before
         assert "ya no es tu regla" not in before and "Lo cambiaste tú" not in before
         page.eval("document.getElementById('question_15').focus()")
-        press_arrow_down(page)
+        type_choice(page, HIGHER_PAY)
         assert "Lo cambiaste tú" in page.eval(f"({row})('expected salary range')", context)
         assert page.eval(f"({row})('to prepare this')", context) == before
     finally:
@@ -53,14 +54,14 @@ def test_changing_a_question_no_rule_answered_keeps_its_own_note_while_the_salar
 
 def test_an_outline_the_page_drew_before_the_fill_stays_when_the_person_changes_the_answer_with_the_keyboard(window_chrome, running, role):
     """Intent (the choice that only a mark Hunter drew is taken off): the page outlines the salary menu in the very look of the
-    rule's mark before Hunter fills it; the person changes the answer with a real key press and only the rule's mark goes."""
+    rule's mark before Hunter fills it; the person changes the answer with real key presses and only the rule's mark goes."""
     look = "3px dashed rgb(26, 127, 55)"
     page, context = run_bridge(window_chrome, running, role,
                                before=f"document.getElementById('question_15').style.setProperty('outline', '{look}', 'important')")
     try:
         assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"
         page.eval("document.getElementById('question_15').focus()")
-        press_arrow_down(page)
+        type_choice(page, HIGHER_PAY)
         assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") is None
         assert page.eval("document.getElementById('question_15').style.outline") == look
     finally:
@@ -85,12 +86,12 @@ def test_unticking_a_box_hunter_could_not_resolve_does_not_call_it_a_rule_the_pe
 
 def test_a_salary_the_person_chose_before_hunter_could_offer_it_is_not_called_a_rule_they_changed(window_chrome, running, role):
     """Intent (plan: «resaltado para revisar»): the saved salary is not offered in the first step, so Hunter writes nothing and
-    the person picks another option with a real key press; when the page offers the saved one, the row says the person changed
+    the person picks another option with real key presses; when the page offers the saved one, the row says the person changed
     it but never that a rule of theirs stopped being theirs, since no rule ever answered there."""
     page, context = run_bridge(window_chrome, running, role, before=f"{HIDE_OPTION}.hidden = true")
     try:
         page.eval("document.getElementById('question_15').focus()")
-        press_arrow_down(page)
+        type_choice(page, LOWER_PAY)
         chosen = page.eval("document.getElementById('question_15').selectedIndex")
         assert chosen != 0
         page.eval(f"{HIDE_OPTION}.hidden = false")
@@ -117,8 +118,7 @@ def test_a_row_that_says_the_person_changed_an_answer_the_rule_never_wrote_follo
     amber = f"{salary}.getAttribute('data-mi-busqueda-regla')"
     try:
         page.eval(f"{salary}.focus()")
-        press_arrow_down(page)
-        press_arrow_down(page)
+        type_choice(page, HIGHER_PAY)  # type-ahead picks the first option at «M», then this one: two changes by the person
         person = page.eval(f"{salary}.selectedIndex")
         assert person not in (0, 1)  # two different options: the person's, then the one the page picks
         page.eval(f"{HIDE_OPTION}.hidden = false")
@@ -164,7 +164,7 @@ def test_a_warning_the_company_adds_while_the_menu_is_pending_survives_the_rules
         assert page.eval("document.getElementById('question_15').selectedOptions[0].text") == "MXN 90,000 per month"  # the saved option, not any answer
         assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") == "verde"
         page.eval("document.getElementById('question_15').focus()")
-        press_arrow_down(page)
+        type_choice(page, HIGHER_PAY)
         assert page.eval("document.getElementById('question_15').getAttribute('data-mi-busqueda-regla')") is None
         assert page.eval("(() => { const s = document.getElementById('question_15').style; return [s.outline, s.outlineOffset].join('|'); })()") == "2px solid red|5px"
     finally:
@@ -286,12 +286,12 @@ SALARY_LABEL = "What is your expected salary range?"
 
 def correct_the_salary(page):
     page.eval("document.getElementById('question_15').focus()")
-    press_arrow_down(page)
+    type_choice(page, HIGHER_PAY)
 
 
 def test_a_rule_the_person_corrects_while_the_agent_works_stays_in_te_tocan_when_its_turn_ends(window_chrome, running, role):
     """Intent (plan: «Actualizar la marca sin volver a elegir»; one rule, one state): with the form agent waiting, the person
-    changes the salary the rule filled with a real key press; when the agent's turn ends the panel is drawn again from the fill's
+    changes the salary the rule filled with real key presses; when the agent's turn ends the panel is drawn again from the fill's
     summary, and the salary stays under «Te tocan» saying the person changed it, never back under «Con tu regla» with the count of the fill."""
     # Only the salary menu has a rule: Chrome reports the input events of a script's own box ticks as trusted, which the bridge
     # reads as the person taking the page back; WebKit's own do not.
