@@ -1,8 +1,12 @@
 """Large public boards must finish within the read limits or contribute nothing."""
+import http.client
 import json
+import socket
 import sqlite3
+import threading
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -165,6 +169,65 @@ def test_malformed_board_does_not_stop_the_next_alert(ats):
     assert resolver.roles_for("Next")[0].title == "Head of Operations"
 
 
+@pytest.mark.parametrize("fallback", [True, False])
+def test_invalid_greenhouse_link_does_not_prevent_other_boards_from_saving(env, fallback):
+    Path(env.targets).write_text(json.dumps([{"company": "Example Co", "ats": "greenhouse", "token": "exampleco"},
+                                            {"company": "DemoOrg", "ats": "ashby", "token": "demoorg"}]))
+    jobs = json.loads((Path(FIXTURES) / "greenhouse_jobs.json").read_text())["jobs"]
+    jobs[-1]["absolute_url"] = {"href": jobs[-1]["absolute_url"]}
+    response = 200, {}, json.dumps({"jobs": jobs}).encode()
+    urls = {discover.greenhouse_url("exampleco"): oversized() if fallback else response,
+            discover.greenhouse_list_url("exampleco"): response}
+    for job in jobs:
+        urls[discover.greenhouse_job_url("exampleco", job["id"])] = 200, {}, json.dumps(job).encode()
+    result = discover.run(env.targets, client=fake_client(overrides=urls), today=TODAY)
+    assert [(f["board"], f["error"]) for f in result["failed"]] == [
+        ("exampleco", "source changed: invalid Greenhouse posting URL")]
+    with closing(sqlite3.connect(env.db)) as db:
+        assert db.execute("SELECT DISTINCT board FROM discovered").fetchall() == [("demoorg",)]
+    assert any(role["title"] == "Head of Operations" for role in result["new"])
+
+
+def test_board_deadline_interrupts_a_response_while_bytes_are_still_arriving(monkeypatch):
+    # The board deadline covers an active transfer, not just idle sockets or the next retry.
+    monkeypatch.setattr(large_boards, "READ_SECONDS", 0.25)
+    target = discover.make_target({"ats": "greenhouse", "token": "exampleco", "company": "Example",
+                                   "title_include": ["Manager"]})
+    stop, finished = threading.Event(), threading.Event()
+    reader, writer = socket.socketpair()
+    with reader, writer:
+        writer.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+
+        def transfer():
+            for _ in range(60):
+                if stop.wait(0.02):
+                    return
+                try:
+                    writer.sendall(b" ")
+                except BrokenPipeError:
+                    return
+            finished.set()
+            writer.sendall(b'{"jobs":[]}')
+            writer.shutdown(socket.SHUT_WR)
+
+        def open_response(request, timeout):
+            reader.settimeout(timeout)
+            response = http.client.HTTPResponse(reader)
+            response.begin()
+            return response
+
+        monkeypatch.setattr(discover.urllib.request, "build_opener", lambda *a: SimpleNamespace(open=open_response))
+        sender = threading.Thread(target=transfer)
+        sender.start()
+        try:
+            with pytest.raises(discover.FetchError, match="time budget reached"):
+                discover.fetch_target(discover.PoliteClient(retries=0), target)
+            assert not finished.is_set(), "waited for the whole response after the board deadline"
+        finally:
+            stop.set()
+            sender.join()
+
+
 @pytest.mark.parametrize("ats", ["lever", "greenhouse"])
 @pytest.mark.parametrize("wait", ["retry", "host interval"])
 def test_no_http_attempt_starts_after_the_board_deadline(ats, wait):
@@ -203,7 +266,19 @@ def test_add_large_board_distinguishes_a_known_limit_from_an_unfinished_count(ru
                  base: oversized(), f"{base}&limit={large_boards.LEVER_PAGE_SIZE}&skip=0":
                  (200, {}, json.dumps(lever_page(POSTS[:1])).encode())}
     calls = []
-    running.app.client_factory = lambda: fake_client(calls=calls, overrides=overrides)
+
+    def client_factory():
+        client = fake_client(calls=calls, overrides=overrides)
+        opener = client.opener
+
+        def unlocked(url, timeout):
+            assert running.app.lock.owner != threading.get_ident(), "network under app lock"
+            return opener(url, timeout)
+
+        client.opener = unlocked
+        return client
+
+    running.app.client_factory = client_factory
     saved = Path(running.targets).read_bytes()
     b.post("/fuentes/revisar", form)
     if ats == "greenhouse":
@@ -219,6 +294,11 @@ def test_add_large_board_distinguishes_a_known_limit_from_an_unfinished_count(ru
         b.post("/fuentes/revisar", {**form, "recontar": "1"})
         assert "Vault Designer" in b.get("/fuentes/nueva")[2]
         assert calls == [discover.greenhouse_list_url("vaulttec")] * 3
+        b.post("/fuentes/agregar", {**form, "puestos": ""})
+        assert Path(running.targets).read_bytes() == saved
+        page = b.get("/fuentes/nueva")[2]
+        assert "máximo 1" in page and 'name=puestos value=""' in page
+        b.post("/fuentes/revisar", {**form, "recontar": "1"})
     else:
         page = b.get("/fuentes/nueva")[2]
         assert "La vista previa no terminó" in page and "Agregar empresa</button>" in page

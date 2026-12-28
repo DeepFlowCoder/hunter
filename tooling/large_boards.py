@@ -1,7 +1,9 @@
 """Size-limit recovery for public posting APIs. Discovery commits only after every read succeeds."""
 
 import re
-from contextlib import contextmanager
+import socket
+import threading
+from contextlib import contextmanager, suppress
 from functools import partial
 
 READ_SECONDS = 300
@@ -31,6 +33,31 @@ def time_left(clock, url, deadline, *, wait: float = 0.0):
     if left <= wait:
         raise FetchError(url, "board read time budget reached")
     return left
+
+
+def read_body(response, url, limit, remaining):
+    if remaining is None:
+        body = response.read(limit + 1)
+    else:
+        # urllib's HTTPResponse owns a buffered socket file. A socket timeout is only an idle
+        # timeout; interrupt this response's socket even when chunks keep arriving inside read().
+        sock = response.fp.raw._sock
+
+        def interrupt():
+            with suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+
+        timer = threading.Timer(remaining(), interrupt)
+        timer.start()
+        try:
+            body = response.read(limit + 1)
+        finally:
+            timer.cancel()
+            timer.join()
+            remaining()  # A shutdown may return a successful-looking short body instead of raising.
+    if len(body) > limit:
+        raise ResponseTooLarge(url, response.status)
+    return body
 
 
 @contextmanager
