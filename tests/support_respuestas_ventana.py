@@ -2,6 +2,7 @@
 the Chrome fixture, the stub of the macOS window's native handler wired to the real door, and the readers of the panel it draws."""
 import json
 import itertools
+import time
 
 import pytest
 
@@ -95,10 +96,21 @@ def door(running, role, raw, load):
     return {d["label"]: d for d in answer["fields"]}
 
 
-def press_arrow_down(page):
-    """A real key press on the focused menu: the browser itself sends the trusted input and change events of a person's choice."""
-    for kind in ("keyDown", "keyUp"):
-        page.chrome.send("Input.dispatchKeyEvent", {"type": kind, "key": "ArrowDown", "code": "ArrowDown", "windowsVirtualKeyCode": 40}, page.session)
+LOWER_PAY, HIGHER_PAY = "MXN 80,000 per month", "MXN 100,000 per month"  # the salary menu's options before and after PAY in greenhouse-reglas.html
+KEY_STEP = 0.05  # seconds between two of type_choice's key events on their own timeline
+
+
+def type_choice(page, label):
+    """The person types an option's label into the focused closed menu: the browser's type-ahead selects it and itself sends
+    the trusted input and change events of a person's choice, on every platform. No arrow key does that on macOS, where Chrome
+    opens a closed menu's popup on ArrowDown or ArrowUp and leaves the choice alone on the other arrows.
+    Type-ahead forgets the letters a second after the last one, and a space after that opens the popup instead, so each key
+    carries a timestamp KEY_STEP after the one before: a slow runner cannot split the label. A second label typed into the
+    same menu within that second would extend the first, so type one label per menu and page."""
+    start = time.time() - 2 * len(label) * KEY_STEP  # the whole timeline lies in the past, as every real key event does
+    for n, char in enumerate(label):
+        page.chrome.send("Input.dispatchKeyEvent", {"type": "keyDown", "key": char, "text": char, "timestamp": start + 2 * n * KEY_STEP}, page.session)
+        page.chrome.send("Input.dispatchKeyEvent", {"type": "keyUp", "key": char, "timestamp": start + (2 * n + 1) * KEY_STEP}, page.session)
 
 
 PAIR = """document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div id=ash><label>Are you a veteran?</label>
