@@ -4,9 +4,10 @@ import json
 import pytest
 import yaml
 
-from tooling import career_sites as sites, discover, sources
+from tooling import career_sites as sites, discover, source_reports, sources
 from tooling.app import PORT
 from tests.support_career_sites import http_client
+from tests.support_discover import TODAY
 
 
 def no_network(url, body):
@@ -246,3 +247,38 @@ def test_filter_choices_are_the_persons_cities_plus_what_the_entry_already_store
     kept = sources.city_choices(home, {"cities": ["Remote Colombia", "CDMX", "Remote Spain"]})
     assert [label for _, label in kept][3:] == ["Ciudad de México", "Remoto desde España"]
     assert sources.city_choices(None) == ()
+
+
+def test_five_source_groups_count_current_companies_and_home_names_the_actual_failure(running):
+    """A pause, a manual source and a pending first read are neither failed nor successfully read boards."""
+    names = ('East', 'West', 'North', 'South')
+    entries = [{'company': name, 'ats': 'lever', 'token': name.lower()} for name in names]
+    with open(running.targets, 'w') as stream:
+        yaml.safe_dump(entries + [{'company': 'Moon', 'ats': 'own-site'}], stream)
+    browser = running.browser
+    assert 'Aún no leídas (4)' in browser.get('/fuentes')[2]
+    report = {'time': '10:00:00', 'targets': [{'company': 'East', 'kept': 0}, {'company': 'West'}],
+              'retried': [{'company': 'East', 'recovered': True}],
+              'failed': [{'company': 'North', 'outcome': 'deferred', 'error': 'rate limit'},
+                         {'company': 'South', 'outcome': 'error', 'error': 'source changed: field 429'}]}
+    (running.reports / f'{TODAY}-discovery.json').write_text(json.dumps(report))
+    page = browser.get('/fuentes')[2]
+    for heading in ('Leídas', 'En espera', 'No se pudieron leer', 'Solo manuales', 'Aún no leídas'):
+        assert f'{heading} (1)' in page
+    assert 'Tus empresas (5)' in page and '0 vacantes con tus filtros' in page
+    assert 'Leída al reintentar' in page and 'en una próxima búsqueda' in page
+    assert 'Mandar vacante</a>' in browser.get('/fuentes/empresa?c=Moon')[2]
+    assert 'Guardar filtros' in browser.get('/fuentes/empresa?c=South')[2]
+    assert 'no pudo leer Bolsa · South y dejó en espera Bolsa · North' in browser.get('/')[2]
+
+
+def test_legacy_failure_carries_an_earlier_success_beyond_the_report_window(env):
+    """The last good read survives upgrading with an old failed report already on disk."""
+    row = {'company': 'Acme', 'ats': 'lever', 'board': 'acme'}
+    env.reports.mkdir()
+    for day, report in [(1, {'targets': [{**row, 'kept': 0}]}), (2, {'failed': [{**row, 'error': 'HTTP 429'}]})]:
+        (env.reports / f'2026-11-{day:02}-discovery.json').write_text(json.dumps(report))
+    for day in range(3, 18):
+        source_reports.save(env.reports, {'date': f'2026-11-{day:02}', 'failed': [{**row, 'outcome': 'deferred'}]})
+    status = sources.statuses([row], env.reports, str)['Acme']
+    assert status.kind == 'wait' and status.last_read == '2026-11-01'

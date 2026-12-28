@@ -10,7 +10,7 @@ See docs/discovery.md ("Adding a source by link").
 """
 from collections import Counter
 from dataclasses import dataclass, field
-import glob
+import datetime
 import html
 import ipaddress
 import json
@@ -19,12 +19,11 @@ import re
 import urllib.error
 import urllib.parse
 
-from tooling import discover, geography, career_sites, gmail_alerts, ui_text
+from tooling import discover, geography, career_sites, gmail_alerts, source_reports, ui_text
 
 MAX_REDIRECTS = 3
 PREVIEW_REQUESTS = 30   # whole preview, every host; the daily run keeps its own caps
 PREVIEW_RETRIES = 1
-STATUS_DAYS = 14        # daily reports read for "last read"
 SAMPLE = 3
 
 LABELS = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday",
@@ -276,11 +275,29 @@ def preview(entry, company, client, defaults=None, home=None):
     return Preview(len(roles), len(kept), True, [r.title for r in kept[:SAMPLE]])
 
 
-def plain_failure(reason):
+def deferred(failure):
+    if "outcome" in failure:
+        return failure["outcome"] == "deferred"
+    # Older reports have only the transport's English reason, never the translated sentence.
+    return bool(re.match(r"(?:try later: )?HTTP 429\b", failure.get("error") or "", re.I))
+
+
+def wait_text(retry_at):
+    try:
+        earliest = datetime.datetime.fromtimestamp(retry_at)
+    except (OSError, OverflowError, TypeError, ValueError):
+        return "La página pidió esperar; Hunter volverá a intentarlo en una próxima búsqueda."
+    return ("La página pidió esperar; Hunter podrá consultarla en una búsqueda a partir del "
+            f"{ui_text.date(earliest.date().isoformat())} a las {earliest:%H:%M:%S}.")
+
+
+def plain_failure(reason, waiting=None, retry_at=None):
     """A failed read in words the person uses. The raw reason stays in the report."""
     text = (reason or "").lower()
-    if "429" in text:
-        return "La página pidió esperar; Hunter lo intenta de nuevo en la próxima búsqueda."
+    if waiting is None:
+        waiting = deferred({"error": reason})
+    if waiting:
+        return wait_text(retry_at)
     if "cap reached" in text or "pass the filters" in text:
         return "Tiene demasiadas vacantes para leerlas todas; agrega palabras de puesto para acotarla."
     if "unsupported geos" in text:
@@ -357,30 +374,16 @@ def public_link(entry):
 
 @dataclass
 class Status:
-    kind: str           # ok | err | manual | new
+    kind: str           # ok | wait | err | manual | new
     text: str
     last_read: str = ""
     kept: int = 0
     new: int = 0
 
 
-def _report_paths(reports_dir):
-    return sorted(glob.glob(os.path.join(reports_dir, "????-??-??-discovery.json")))
-
-
-def _report(path):
-    """A daily discovery report as discover.run wrote it, or None when it cannot be read or was a dry run."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) and not data.get("dry_run") else None
-
-
 def _reports(reports_dir):
-    for path in _report_paths(reports_dir)[-STATUS_DAYS:]:
-        data = _report(path)
+    for path in source_reports.paths(reports_dir)[-source_reports.STATUS_DAYS:]:
+        data = source_reports.read(path)
         if data is not None:
             yield os.path.basename(path)[:10], data
 
@@ -389,9 +392,20 @@ def latest_report(reports_dir):
     """(day, report) of the newest daily discovery report, or None. Whichever search read the boards last wrote it:
     the app's own or the 06:30 one, which runs in its own process and leaves nothing else the app can read. An
     unreadable newest report gives None, never the one before it, which would speak of an older search."""
-    paths = _report_paths(reports_dir)
-    data = _report(paths[-1]) if paths else None
+    paths = source_reports.paths(reports_dir)
+    data = source_reports.read(paths[-1]) if paths else None
     return (os.path.basename(paths[-1])[:10], data) if data is not None else None
+
+
+def board_summary(report):
+    failed = report.get("failed") or []
+    waits = sum(deferred(f) for f in failed)
+    new = report.get("new")
+    return ("Bolsas", f"{ui_text.n(len(new) if isinstance(new, list) else 0, 'nueva', 'nuevas')}, {len(failed) - waits} con error"
+            + (f", {waits} en espera" if waits else ""), not failed)
+
+
+RECOVERED = "Leída al reintentar al final de la búsqueda."
 
 
 def last_search(status, reports_dir, gmail_state):
@@ -410,25 +424,35 @@ def last_search(status, reports_dir, gmail_state):
     if not (report.get("time") and f"{day}T{report['time']}" > status.get("finished_at", "")):
         return status if status["finished"] else None
     failed = [f for f in report.get("failed") or [] if isinstance(f, dict) and f.get("company")]
-    new = report.get("new")
-    new = new if isinstance(new, list) else []
+    waiting = [f"Bolsa · {f['company']}" for f in failed if deferred(f)]
     gmail = gmail_alerts.shown_state(gmail_state).get("needs_reconnect")
     lines = ([("Gmail", "Reconecta Gmail en Fuentes", False)] if gmail else []) + [
-        (f"Bolsa · {f['company']}", plain_failure(f.get("error")), False) for f in failed] + [
-        ("Bolsas", f"{ui_text.n(len(new), 'nueva', 'nuevas')}, {len(failed)} con error", not failed)]
-    return {"running": False, "finished": str(report["time"])[:5], "finished_on": day, "lines": lines, "report": True}
+        (f"Bolsa · {f['company']}", plain_failure(f.get("error"), deferred(f), f.get("retry_at")), False) for f in failed]
+    lines.append(board_summary({**report, "failed": failed}))
+    lines.extend((f"Bolsa · {r['company']}", RECOVERED, True) for r in report.get("retried") or [] if r.get("recovered"))
+    return {"running": False, "finished": str(report["time"])[:5], "finished_on": day, "lines": lines,
+            "waiting": waiting, "report": True}
 
 
 def statuses(entries, reports_dir, date_text):
     """{company: Status} from the configuration and the recent daily reports."""
+    identities = {e.get("company"): (e.get("ats"), discover.own_site_board(e) if e.get("ats") == "own-site" else
+                                     "getonboard" if e.get("ats") == "getonboard" else e.get("token") or e.get("board"))
+                  for e in entries}
+
+    def matches(row):
+        identity = identities.get(row.get("company")) if isinstance(row, dict) else None
+        return identity and all(not row.get(k) or row[k] == v for k, v in zip(("ats", "board"), identity))
+
     read, failed, new = {}, {}, Counter()
     for day, data in _reports(reports_dir):
+        recovered = {r["company"] for r in data.get("retried") or [] if matches(r) and r.get("recovered")}
         for t in data.get("targets") or []:
-            if isinstance(t, dict) and t.get("company"):
-                read[t["company"]] = (day, int(t.get("kept") or 0))
+            if matches(t) and source_reports.valid_read(t):
+                read[t["company"]] = (day, t["kept"], t["company"] in recovered)
         for f in data.get("failed") or []:
-            if isinstance(f, dict) and f.get("company"):
-                failed[f["company"]] = (day, str(f.get("error") or ""))
+            if matches(f):
+                failed[f["company"]] = (day, f)
         for r in data.get("new") or []:
             if isinstance(r, dict) and r.get("company"):
                 new[(r["company"], day)] += 1
@@ -441,14 +465,20 @@ def statuses(entries, reports_dir, date_text):
         if reason:
             out[company] = Status("manual", reason + " " + MANDAR)
         elif bad and (not good or bad[0] >= good[0]):
-            text = f"No se pudo leer el {date_text(bad[0])}: {plain_failure(bad[1])}"
-            if good:
-                text += f" Última lectura buena: {date_text(good[0])}."
-            out[company] = Status("err", text, good[0] if good else "")
+            f = bad[1]
+            waiting = deferred(f)
+            message = plain_failure(f.get("error"), waiting, f.get("retry_at"))
+            text = f"{'En espera' if waiting else 'No se pudo leer'} el {date_text(bad[0])}: {message}"
+            last_read = max(f.get("last_read") or "", good[0] if good else "")
+            if last_read:
+                text += f" Última lectura buena: {date_text(last_read)}."
+            out[company] = Status("wait" if waiting else "err", text, last_read)
         elif good:
             n_new = new[("getonboard" if e.get("ats") == "getonboard" else company, good[0])]
             text = (f"Leída el {date_text(good[0])} · {good[1]} vacante{'s' if good[1] != 1 else ''} "
                     f"con tus filtros" + (f", {n_new} nueva{'s' if n_new != 1 else ''}" if n_new else ""))
+            if good[2]:
+                text += ". " + RECOVERED
             out[company] = Status("ok", text, good[0], good[1], n_new)
         else:
             out[company] = Status("new", "Todavía no se ha leído; entra en la próxima búsqueda.")

@@ -50,7 +50,7 @@ def lane_href(lane, key=""):
     return f"/?carril={lane}" + (f"&k={urllib.parse.quote(key, safe='')}" if key else "")
 
 
-def failed_clause(lines):
+def failed_clause(lines, waiting=()):
     """What a search could not do, from its lines (`Search.status["lines"]`, or those `sources.last_search` takes from
     the boards' report), as the predicate of a sentence about it: the
     sources it could not read, by name in the order it met them, and whether the search itself stopped on an error
@@ -60,8 +60,10 @@ def failed_clause(lines):
     if any(n.startswith("Bolsa · ") for n in names):
         names = [n for n in names if n != "Bolsas"]  # the boards' summary line; each failed board has its own
     names = list(dict.fromkeys(names))
-    read = [n for n in names if n != "Error"]
+    read = [n for n in names if n != "Error" and n not in waiting]
     parts = ([f"no pudo leer {', '.join(read)}"] if read else []) + (["se detuvo por un error"] if "Error" in names else [])
+    if waiting:
+        parts.append(f"dejó en espera {', '.join(dict.fromkeys(waiting))}")
     return " y ".join(parts)
 
 
@@ -104,13 +106,14 @@ class Views:
                     f"<ul>{lines}<li class=hint>Sigo buscando…</li></ul>")
         see = f"<a class=\"btn {'p' if filled else 't'}\" href=\"/?carril=decidir\">Ver las que pasan</a>"
         if st.get("unread") and not st.get("read"):  # nothing reached the filter, so changing the profile would not help
-            done = ("<h2>Ninguna de tus fuentes respondió</h2>"
+            title = "No se completó ninguna lectura" if st.get("waiting") else "Ninguna de tus fuentes respondió"
+            done = (f"<h2>{title}</h2>"
                     "<p>Por eso esta búsqueda no trajo vacantes; no es por lo que buscas. "
                     "En «Qué hice en cada fuente» está qué pasó con cada una.</p><div class=acts>"
                     + (see if passing else "") + "<a class=\"btn t\" href=/fuentes>Revisar mis fuentes</a></div>")
         else:
             names = f"{found} {'vacante' if found == 1 else 'vacantes'}"
-            failed = failed_clause(st["lines"])
+            failed = failed_clause(st["lines"], st.get("waiting", []))
             done = (f"<h2>Encontré {names}; {passing} {'pasa' if passing == 1 else 'pasan'} tu filtro</h2>"
                     + (f"<p class=warn>Esta búsqueda {_e(failed)}. <a href=/fuentes>Ver fuentes</a></p>" if failed else "")
                     + (f"<div class=acts>{see}</div>" if passing else
@@ -151,7 +154,7 @@ class Views:
         st = self._last_search()
         if not st:
             return ""
-        failed = failed_clause(st["lines"])
+        failed = failed_clause(st["lines"], st.get("waiting", []))
         if not failed:
             return ""
         return (f"<p class=warn role=status>La búsqueda "
