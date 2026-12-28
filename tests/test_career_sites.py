@@ -161,6 +161,56 @@ def test_eightfold_contract_detail_geo_and_pagination(board):
     assert client._limits[sites.EIGHTFOLD[board][0]][1] == sites.REQUEST_CAP
 
 
+def softtek_responses():
+    # Two excerpts from Softtek's public Mexico listing and details; count and locations are trimmed.
+    site = sites.EIGHTFOLD["softtek"]
+    positions = [
+        {"id": 893398295028, "name": "Fullstack Engineer Proficient", "locations": ["Mexico"], "postedTs": 1794825480},
+        {"id": 893391118908, "name": "Arquitecto de soluciones SAP", "locations": ["Mexico"], "postedTs": 0.0},
+    ]
+    responses = {sites.eightfold_url(site, "MX"): {"status": 200, "data": {"count": 2, "positions": positions}}}
+    for row, excerpt in zip(positions, ["Required – Technical Skills", "Arquitecto de Soluciones Preventa SAP"]):
+        responses[sites.eightfold_url(site, None, detail=row["id"])] = {
+            "status": 200, "data": {**row, "jobDescription": excerpt}}
+    return responses
+
+
+def test_softtek_keeps_the_whole_page_when_a_position_has_no_posting_date():
+    client, _, _ = client_for(softtek_responses())
+    dated, undated = discover.fetch_target(client, target("softtek", ["Mexico"]))
+    assert (dated.external_id, dated.posted_at) == ("893398295028", "2026-11-16")
+    assert (undated.external_id, undated.title, undated.location, undated.posted_at, undated.description) == (
+        "893391118908", "Arquitecto de soluciones SAP", "Mexico", "", "Arquitecto de Soluciones Preventa SAP")
+
+
+@pytest.mark.parametrize("override,reason", [
+    ({"id": 893398295028}, "detail id changed"), ({"name": ""}, "invalid Microsoft job"),
+    ({"locations": []}, "invalid Microsoft job"), ({"jobDescription": ""}, "missing Microsoft description"),
+    ({"postedTs": False}, "invalid Microsoft date"), ({"postedTs": 1.5}, "invalid Microsoft date"),
+])
+def test_softtek_invalid_second_detail_rejects_the_whole_target(env, override, reason):
+    responses = softtek_responses()
+    second_detail = sites.eightfold_url(sites.EIGHTFOLD["softtek"], None, detail=893391118908)
+    responses[second_detail]["data"].update(override)
+    client, calls, _ = client_for(responses)
+    with open(env.targets, "w") as stream:
+        stream.write("- {company: Softtek, ats: own-site, geos: [Mexico]}\n")
+    summary = discover.run(env.targets, client=client)
+    assert calls[-1] == second_detail
+    assert reason in summary["failed"][0]["error"]
+    assert summary["new"] == [] and not env.opps.exists()
+
+
+@pytest.mark.parametrize("board", ["microsoft", "mercadolibre"])
+def test_other_pcsx_boards_still_reject_a_float_zero(board):
+    responses = softtek_responses()
+    row = responses[sites.eightfold_url(sites.EIGHTFOLD["softtek"], None, detail=893391118908)]["data"]
+    client, _, _ = http_client(lambda url, _: {"status": 200, "data":
+                               row if "position_details" in url else {"positions": [row], "count": 1}})
+    with pytest.raises(discover.FetchError, match="invalid Microsoft date"):
+        discover.fetch_target(client, target(board, ["Mexico"]))
+
+
 def test_eightfold_changed_detail_and_other_cities_fail_closed():
     for detail in ({}, {"status": 200, "data": {"id": 1, "name": "AI", "locations": ["London, UK"],
                                               "jobDescription": "Build", "workLocationOption": "onsite"}}):

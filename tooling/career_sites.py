@@ -292,9 +292,8 @@ def eightfold_url(site, country, offset=0, *, detail=None):
 
 def _eightfold_detail(client, site, company, board, position_id):
     info = d._microsoft_data(client.get_json(eightfold_url(site, None, detail=position_id)))
-    detail = d._microsoft_role(info, company, detail=True)
+    detail = d._microsoft_role(info, company, board=board, detail=True)
     d._require(detail.external_id == position_id, "Eightfold detail id changed")
-    detail.board = board
     detail.url = f"https://{site[0]}/careers/job/{detail.external_id}"
     # These tenants publish the field correctly; Microsoft's broken
     # flag remains ignored by its existing reader.
@@ -311,7 +310,7 @@ def _eightfold(client, target, rules, site):
         for page in range(d.MAX_SEARCH_PAGES):
             url = eightfold_url(site, country, offset)
             # Same search envelope and required fields as Microsoft's pcsx reader.
-            found, total = d._microsoft_page(client.get_json(url), company)
+            found, total = d._microsoft_page(client.get_json(url), company, board=board)
             if not found:
                 d._require(total is None or offset >= total, "Eightfold search ended before its published count")
                 break

@@ -573,7 +573,7 @@ def _microsoft_data(payload):
     return payload["data"]
 
 
-def _microsoft_role(job, company, *, detail=False):
+def _microsoft_role(job, company, *, board="microsoft", detail=False):
     _require(isinstance(job, dict) and job.get("id") and isinstance(job.get("name"), str)
              and job["name"] and isinstance(job.get("locations"), list)
              and job["locations"] and all(isinstance(x, str) for x in job["locations"]), "invalid Microsoft job")
@@ -592,19 +592,21 @@ def _microsoft_role(job, company, *, detail=False):
             workplace, remote = "on-site", False
     # workLocationOption on search results incorrectly says onsite for remote jobs.
     stamp = job.get("postedTs")
+    if board == "softtek" and type(stamp) in (int, float) and stamp == 0:
+        stamp = None  # Softtek uses numeric zero for an unpublished date in both search and detail.
     _require(stamp is None or type(stamp) is int, "invalid Microsoft date")
-    return Role("own-site", company, "microsoft", str(job["id"]), job["name"].strip(),
+    return Role("own-site", company, board, str(job["id"]), job["name"].strip(),
                 location="; ".join(job["locations"]), remote=remote, workplace=workplace,
                 url=f"https://{MICROSOFT_HOST}/careers/job/{job['id']}",
                 posted_at=_date(stamp * 1000) if stamp is not None else "", description=description)
 
 
-def _microsoft_page(payload, company):
+def _microsoft_page(payload, company, *, board="microsoft"):
     data = _microsoft_data(payload)
     _require(isinstance(data.get("positions"), list), "missing Microsoft positions list")
     # Permit omitted count by continuing to an empty page, with a page guard.
     total = _count(data["count"]) if "count" in data else None
-    return [_microsoft_role(job, company) for job in data["positions"]], total
+    return [_microsoft_role(job, company, board=board) for job in data["positions"]], total
 
 
 def fetch_own_site(client, target) -> list[Role]:
