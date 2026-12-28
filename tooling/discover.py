@@ -48,7 +48,7 @@ if __name__ == "__main__":
     # tooling.discover. Register it under that name, or Role and FetchError load twice and stop matching.
     sys.modules.setdefault("tooling.discover", sys.modules[__name__])
 
-from tooling import geography, pipeline_db, state_file
+from tooling import geography, pipeline_db, source_reports, source_waits, state_file
 from tooling.role_render import render_jd, render_readme
 from tooling.geography import CITY_ALIASES, COUNTRIES, fold as _fold, has as _has, in_geo as _in_geo  # noqa: F401 (reached as d.CITY_ALIASES, d._fold, d._has by career_sites and referrals.fingerprint)
 
@@ -103,8 +103,9 @@ class Role:
 
 
 class FetchError(Exception):
-    def __init__(self, url, reason, status=None):
+    def __init__(self, url, reason, status=None, retry_at=None):
         super().__init__(f"{reason} ({url})")
+        self.retry_at = retry_at
         self.url, self.reason, self.status = url, reason, status
 
 
@@ -141,7 +142,7 @@ class PoliteClient:
     """
 
     def __init__(self, opener=None, sleep=time.sleep, clock=time.monotonic,
-                 min_interval=MIN_INTERVAL, timeout=TIMEOUT, retries=RETRIES, backoff=BACKOFF):
+                 min_interval=MIN_INTERVAL, timeout=TIMEOUT, retries=RETRIES, backoff=BACKOFF, wall_clock=time.time):
         self.opener = opener or _urllib_open
         self.sleep, self.clock = sleep, clock
         self.min_interval, self.timeout = min_interval, timeout
@@ -150,6 +151,10 @@ class PoliteClient:
         self._requests = {}
         self._deferred = {}
         self._deferred_at = {}
+        self.wall_clock = wall_clock
+        self.waits = source_waits.HostWaits(REPORTS_DIR)
+        # Re-reading a shared deadline must not restart its monotonic wait after a successful resume.
+        self._seen_until = {}
         self._resumed = set()
         self._limits = {}
 
@@ -168,8 +173,7 @@ class PoliteClient:
             return host not in self._deferred  # another target already spent the retry
         if host == MICROSOFT_HOST or host not in self._deferred:
             return False
-        since, retry_after = self._deferred_at[host]
-        wait = (DEFERRED_WAIT if retry_after is None else retry_after) - (self.clock() - since)
+        wait = self._deferred_at[host] - self.clock()
         if wait > MAX_DEFERRED_WAIT:
             return False
         if wait > 0:
@@ -210,8 +214,17 @@ class PoliteClient:
             raise FetchError(url, "refused: linkedin.com is never fetched")
         delay = self.backoff
         for attempt in range(self.retries + 1):
+            limited = host == MICROSOFT_HOST or host in self._limits
+            if limited:
+                until, published = self.waits.get(host)
+                remaining = until - self.wall_clock()
+                if remaining > 0 and until > self._seen_until.get(host, 0):
+                    self._seen_until[host] = until
+                    self._deferred_at[host] = self.clock() + remaining
+                    self._deferred[host] = ("try later: HTTP 429 (source rate limited)", until if published else None)
             if host in self._deferred:
-                raise FetchError(url, self._deferred[host], 429)
+                reason, deadline = self._deferred[host]
+                raise FetchError(url, reason, 429, deadline)
             if host == MICROSOFT_HOST and self._requests.get(host, 0) >= MICROSOFT_REQUEST_CAP:
                 raise FetchError(url, "try later: Microsoft per-run request cap reached")
             if host in self._limits and self._requests.get(host, 0) >= self._limits[host][1]:
@@ -233,20 +246,25 @@ class PoliteClient:
                     except UnicodeError as e:
                         raise FetchError(url, f"invalid UTF-8: {e}", status)
                 reason = f"HTTP {status}"
-                if status == 429 and (host == MICROSOFT_HOST or host in self._limits):
-                    # No more calls to this host in this run, including other targets.
-                    # Deferring rather than sleeping also honors long Retry-After values.
-                    retry_after = _retry_after(headers)
+                if status == 429 and limited:
+                    # Only retry_later may resume the host, after every other source has had a turn.
+                    now = self.wall_clock()
+                    retry_after = source_waits.retry_after(headers, now)
                     reason = ("try later: HTTP 429 (Microsoft rate limited)" if host == MICROSOFT_HOST
                               else "try later: HTTP 429 (source rate limited)")
                     if retry_after is not None:
                         reason += f"; Retry-After {retry_after:g}s"
-                    self._deferred[host] = reason
-                    self._deferred_at[host] = (self.clock(), retry_after)
-                    raise FetchError(url, reason, status)
+                    duration = DEFERRED_WAIT if retry_after is None else retry_after
+                    deadline = None if retry_after is None else now + retry_after
+                    self._deferred[host] = reason, deadline
+                    self._deferred_at[host] = self.clock() + duration
+                    if deadline is not None or host != MICROSOFT_HOST:
+                        self._seen_until[host] = now + duration
+                        self.waits.remember(host, now + duration, deadline is not None, now)
+                    raise FetchError(url, reason, status, deadline)
                 if status not in RETRY_STATUS:
                     raise FetchError(url, reason, status)  # 404 etc: retrying won't help
-                retry_after = _retry_after(headers)
+                retry_after = source_waits.retry_after(headers, self.wall_clock())
             if attempt == self.retries:
                 raise FetchError(url, f"{reason} after {self.retries + 1} attempts", status)
             self.sleep(min(retry_after if retry_after is not None else delay, MAX_RETRY_AFTER))
@@ -257,16 +275,6 @@ class PoliteClient:
 def is_never_fetch(url) -> bool:
     host = (urllib.parse.urlsplit(url or "").hostname or "").lower().rstrip(".")
     return any(host == h or host.endswith("." + h) for h in NEVER_FETCH)
-
-
-def _retry_after(headers):
-    for k, v in (headers or {}).items():
-        if k.lower() == "retry-after":
-            try:
-                return max(0.0, float(v))
-            except (TypeError, ValueError):
-                return None
-    return None
 
 
 # ---------- text helpers ----------
@@ -993,7 +1001,8 @@ def run(targets_path=None, client=None, today=None, dry_run=False, log=sys.stder
     def fail(t, e, note=""):
         reason = (e.reason if isinstance(e, FetchError) else f"{type(e).__name__}: {e}") + note
         failed.append({"company": t["company"], "ats": t["ats"], "board": t["board"],
-                       "error": reason})
+                       "error": reason, "outcome": "deferred" if isinstance(e, FetchError) and e.status == 429 else "error",
+                       **({"retry_at": e.retry_at} if isinstance(e, FetchError) and e.retry_at is not None else {})})
         print(f"discover: {t['company']} ({t['ats']}/{t['board']}) FAILED: {reason}", file=log)
         if on_error is not None:
             on_error(t, e)
@@ -1035,17 +1044,16 @@ def run(targets_path=None, client=None, today=None, dry_run=False, log=sys.stder
     with lock or contextlib.nullcontext():
         stats = ingest(roles, today=today, dry_run=dry_run)
         retired = 0 if dry_run else _getonboard().retire(targets, today)
-    summary = {"date": today, "time": datetime.datetime.now().strftime("%H:%M:%S"), "dry_run": dry_run,
-               "targets": per_target, "failed": failed, "retried": retried, "skipped": skipped, "new": stats["new"],
-               "dup_id": stats["dup_id"], "dup_url": stats["dup_url"], "dup_title": stats["dup_title"], "retired": retired}
-    if not dry_run:
-        state_file.write(os.path.join(REPORTS_DIR, f"{today}-discovery.json"),
-                         json.dumps(summary, ensure_ascii=False, indent=2))
+        summary = {"date": today, "time": datetime.datetime.now().strftime("%H:%M:%S"), "dry_run": dry_run,
+                   "targets": per_target, "failed": failed, "retried": retried, "skipped": skipped, "new": stats["new"],
+                   "dup_id": stats["dup_id"], "dup_url": stats["dup_url"], "dup_title": stats["dup_title"], "retired": retired}
+        if not dry_run:
+            source_reports.save(REPORTS_DIR, summary)
     return summary
 
 
 def _print_summary(s):
-    tag = " (dry run: nothing written)" if s["dry_run"] else ""
+    tag = " (dry run: no results saved)" if s["dry_run"] else ""
     print(f"discover {s['date']}{tag}: {len(s['new'])} new, "
           f"{s['dup_id'] + s['dup_url'] + s['dup_title']} already known "
           f"(id {s['dup_id']}, url {s['dup_url']}, title {s['dup_title']}), "
@@ -1065,7 +1073,7 @@ def main(argv=None) -> int | None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="fetch every target board and write new roles as opportunity folders")
     r.add_argument("--targets", help="targets YAML (default: data/targets.yaml or $DISCOVER_TARGETS)")
-    r.add_argument("--dry-run", action="store_true", help="fetch and dedup, but write nothing")
+    r.add_argument("--dry-run", action="store_true", help="fetch and dedup without saving results; server pauses still apply")
     r.add_argument("--json", action="store_true", help="emit the run summary as JSON")
     a = ap.parse_args(argv)
     if a.cmd == "run":

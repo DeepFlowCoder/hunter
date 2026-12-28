@@ -1,10 +1,11 @@
 """Public search contract tests: all HTTP and waits are injected, never live."""
+from datetime import datetime, timezone
 import json
 
 import pytest
 import yaml
 
-from tooling import career_sites as sites, discover
+from tooling import career_sites as sites, discover, sources
 from tests.support_own_site import target, client_for
 from tests.support_career_sites import http_client
 
@@ -447,9 +448,11 @@ def test_workday_429_waits_then_retries_once_after_other_targets(env, capsys):
 def test_workday_429_twice_reports_try_later_once_with_bounded_calls(env):
     summary, _, _, errors, searches = sanofi_run(env, [429, 429])
     assert len(searches) == 2 and errors == ["Sanofi"] and len(summary["new"]) == 1
-    assert summary["failed"] == [{"company": "Sanofi", "ats": "own-site", "board": "sanofi",
-                                  "error": "try later: HTTP 429 (source rate limited); Retry-After 30s"
-                                           " (after one deferred retry)"}]
+    failure, = summary["failed"]
+    assert failure["retry_at"] > 0
+    assert {k: v for k, v in failure.items() if k != "retry_at"} == {
+        "company": "Sanofi", "outcome": "deferred", "ats": "own-site", "board": "sanofi",
+        "error": "try later: HTTP 429 (source rate limited); Retry-After 30s (after one deferred retry)"}
     assert summary["retried"][0]["recovered"] is False
 
 
@@ -474,3 +477,33 @@ def test_deferred_retry_is_one_per_host_and_never_microsoft():
     with pytest.raises(discover.FetchError, match="Microsoft rate limited"):
         client.get_json(discover.microsoft_url("ES"))
     assert client.retry_later(discover.MICROSOFT_HOST) is False
+
+
+@pytest.mark.parametrize('header', ['600', 'Mon, 28 Dec 2026 12:10:00 GMT'])
+def test_a_new_search_honors_the_remaining_host_pause_and_keeps_last_read(env, header):
+    """An interrupted Workday board must not become an empty read or start early after restarting Hunter."""
+    url = SANOFI + "/jobs"
+    now = datetime(2026, 12, 28, 12, tzinfo=timezone.utc).timestamp()
+    entry = {'company': 'Sanofi', 'ats': 'own-site', 'geos': ['Madrid']}
+    with open(env.targets, 'w') as stream:
+        yaml.safe_dump([entry], stream)
+
+    def search(offset, response):
+        client, calls, sleeps = http_client(lambda u, b: response if b is not None else wd_detail())
+        client.wall_clock = lambda: now + offset + client.clock()
+        report = discover.run(env.targets, client=client, today='2026-12-28')
+        return report, [u for u, _, _ in calls], sleeps
+
+    first, _, _ = search(0, wd_page(facets=[]))
+    assert len(first['new']) == 1
+    paused, calls, sleeps = search(0, (429, {'Retry-After': header}, b''))
+    assert calls == [url] and not sleeps and not paused['targets']
+    status = sources.statuses([entry], env.reports, str)['Sanofi']
+    assert status.kind == 'wait' and status.last_read == '2026-12-28'
+    early, calls, sleeps = search(479, wd_page(facets=[]))
+    assert not calls and not sleeps and early['failed'][0]['retry_at'] == now + 600
+    resumed, calls, sleeps = search(480, wd_page(facets=[]))
+    assert calls.count(url) == 1 and sleeps[0] == 120
+    assert resumed['retried'][0]['recovered'] and not resumed['failed']
+    assert not resumed['new'] and resumed['dup_id'] == 1
+    assert sources.statuses([entry], env.reports, str)['Sanofi'].kind == 'ok'

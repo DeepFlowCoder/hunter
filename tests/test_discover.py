@@ -269,7 +269,7 @@ def test_failed_board_is_reported_and_others_still_ingested(env):
 
     s = discover.run(env.targets, client=fake_client(overrides=broken), today=TODAY)
 
-    assert s["failed"] == [{"company": "SampleCorp", "ats": "lever", "board": "samplecorp", "error": "HTTP 404"}]
+    assert s["failed"] == [{"company": "SampleCorp", "ats": "lever", "board": "samplecorp", "error": "HTTP 404", "outcome": "error"}]
     assert len(s["new"]) == 4
 
 

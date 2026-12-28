@@ -105,7 +105,9 @@ class Views:
                           script=self.NOTICES_SCRIPT if h.sess.get("via") == "phone" else "")
         entries = [t for t in targets if isinstance(t, dict)]
         states = sources.statuses(entries, discover.REPORTS_DIR, ui_text.date)
-        attention, fine = [], []
+        labels = {"ok": "Leídas", "wait": "En espera", "err": "No se pudieron leer", "manual": "Solo manuales",
+                  "new": "Aún no leídas"}
+        grouped = {kind: [] for kind in labels}
         for t in entries:
             c = str(t.get("company", ""))
             st = states[c]
@@ -113,7 +115,7 @@ class Views:
             label = sources.LABELS[system] if system else "Página de la empresa"
             line = (f"<span class=ojo>⚠ {_e(st.text)}</span>" if st.kind == "err"
                     else f"<span class=hint>{_e(label)} · {_e(st.text)}</span>")
-            (attention if st.kind in ("err", "manual") else fine).append(
+            grouped[st.kind].append(
                 f'<a class=row-link href="/fuentes/empresa?c={_e(urllib.parse.quote(c, safe=""))}">'
                 f"<b>{_e(c)}</b>{line}</a>")
         wanted = h.q.get("empresa", "").strip()
@@ -127,14 +129,10 @@ class Views:
                    f"<p class=hint>Hunter reconoce Greenhouse, Lever, Ashby, Workday, Teamtailor, Eightfold, "
                    f"BambooHR y las páginas de empleo de Google, Amazon y Microsoft. Antes de guardar verás "
                    f"cuántas vacantes traería.</p></section>")
-        n = len(attention) + len(fine)
-        summary = (f"{len(fine)} se lee{'n' if len(fine) != 1 else ''} sin problemas"
-                   + (f"; {len(attention)} necesita{'n' if len(attention) != 1 else ''} atención." if attention else "."))
-        targets_box = (f"<section class=\"box sources\" aria-labelledby=empresas-t><h3 id=empresas-t>Tus empresas ({n})</h3>"
-                       + ((f"<p>{summary}</p>" + "".join(attention)
-                           + (f"<details><summary>Ver {'las otras' if attention else 'todas'} ({len(fine)})</summary>"
-                              + "".join(fine) + "</details>" if fine else ""))
-                          if n else "<p class=hint>Aún no hay empresas. Pega arriba el enlace de la primera.</p>")
+        groups = "".join(f"<details{' open' if kind == 'err' else ''}><summary>{labels[kind]} ({len(rows)})</summary>"
+                         + "".join(rows) + "</details>" for kind, rows in grouped.items() if rows)
+        targets_box = (f"<section class=\"box sources\" aria-labelledby=empresas-t><h3 id=empresas-t>Tus empresas ({len(entries)})</h3>"
+                       + (groups or "<p class=hint>Aún no hay empresas. Pega arriba el enlace de la primera.</p>")
                        + "</section>")
         items = self._more_sources(csrf, entries, h)
         wanted_source = h.q.get("fuente")
