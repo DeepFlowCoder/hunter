@@ -107,7 +107,7 @@ Large boards still use the same per-response ceiling:
   Small API responses still use the same listed jobs, locations, remote status and published compensation.
 
 These Greenhouse and Lever multi-request reads have five minutes. Host waits and retry delays may not
-start a request beyond that deadline. Each attempt uses at most the time left, and a late result is rejected.
+start a request beyond that deadline. A deadline during a body transfer interrupts that response, even if it is still receiving bytes.
 A failed board contributes no roles.
 
 Microsoft has stricter limits: requests ask for two results, wait at least five
@@ -309,10 +309,11 @@ person confirms the preview.
   normal reader under a 30-request budget for the whole preview and one retry.
   Greenhouse validates and counts its index without detail reads. If a filtered count exceeds the
   daily detail cap, the person can narrow and recount before saving. Without filters that cap applies
-  only if the full download does not fit, so the preview states this condition. Exhausting the preview budget
-  leaves the final count unknown, not a daily failure: the person can still add the source. A daily
-  reader limit or a malformed page does not turn a partial Lever list into a complete preview.
-  The detection/preview POST runs outside the app lock.
+  only if the full download does not fit, so the preview states this condition. On a board larger than
+  the detail cap, changing the title or city filters at confirmation runs the preview again before saving.
+  Exhausting the preview budget leaves the final count unknown, not a daily failure: the person can still
+  add the source. A daily reader limit or a malformed page does not turn a partial Lever list into a
+  complete preview. Detection and counting run outside the app lock; saving the confirmed entry takes it.
 - **Per-company filters.** `cities` (the person's own cities and remote work in
   their country, plus whatever the entry already stores — the `geos` vocabulary) filters any board through
   the same rules as own-site geography; on own-site it replaces `geos`, which

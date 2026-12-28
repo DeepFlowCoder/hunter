@@ -30,7 +30,7 @@ class Views:
             rutas.Route("POST", "/fuentes/conexiones", self.conexiones, upload=SPOOL_CONEXIONES),
             rutas.Route("POST", "/gmail/cliente/subir", self.gmail_cliente_subir, upload=SPOOL_BODY),
             rutas.Route("POST", "/fuentes/revisar", self.fuentes_revisar, lock="own"),
-            rutas.Route("POST", "/fuentes/agregar", self.fuentes_agregar),
+            rutas.Route("POST", "/fuentes/agregar", self.fuentes_agregar, lock="own"),
             rutas.Route("POST", "/fuentes/empresa", self.fuentes_empresa_guardar),
             rutas.Route("POST", "/fuentes/horario", self.fuentes_horario),
             rutas.Route("POST", "/fuentes/getonboard", self.fuentes_getonboard),
@@ -349,13 +349,18 @@ class Views:
         if not pending.get("entry") or pending.get("url") != (form.get("url") or "").strip():
             h._flash("err", "Vuelve a revisar el enlace antes de agregar la empresa.")
             return h._redirect("/fuentes")
-        if pending["preview"]["detail_limit"] == "exceeded":
-            return h._redirect("/fuentes/nueva")
         company = (form.get("company") or "").strip()
         own = pending["entry"].get("ats") == "own-site"
         entry = {"company": company, **apply_filters(pending["entry"], source_filters(form, own, self._choices(pending["entry"])))}
+        preview = pending["preview"]
+        if (entry.get("ats") == "greenhouse" and preview["posted"] > discover.GREENHOUSE_DETAIL_CAP
+                and any(entry.get(k) != pending["entry"].get(k) for k in ("cities", "title_include", "title_exclude"))):
+            return self.fuentes_revisar(h, {**form, "recontar": "1"})
+        if preview["detail_limit"] == "exceeded":
+            return h._redirect("/fuentes/nueva")
         try:
-            add_target(self.app.targets_path, entry)
+            with self.app.lock:
+                add_target(self.app.targets_path, entry)
         except ValueError as e:
             h._flash("err", str(e))
             return h._redirect("/fuentes/nueva")

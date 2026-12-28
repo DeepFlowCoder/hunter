@@ -111,7 +111,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _urllib_open(url, timeout, *, data=None):
+def _urllib_open(url, timeout, *, data=None, remaining=None):
     """Public GET or JSON search POST; no cookies, auth or redirects."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT,
                                                "Accept": "application/json, text/html;q=0.9",
@@ -119,10 +119,7 @@ def _urllib_open(url, timeout, *, data=None):
                                  data=data)
     try:
         with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as r:
-            body = r.read(MAX_RESPONSE_BYTES + 1)
-            if len(body) > MAX_RESPONSE_BYTES:
-                raise ResponseTooLarge(url)
-            return r.status, dict(r.headers), body
+            return r.status, dict(r.headers), large_boards.read_body(r, url, MAX_RESPONSE_BYTES, remaining)
     except urllib.error.HTTPError as e:
         with e:
             return e.code, dict(e.headers or {}), b""
@@ -137,7 +134,7 @@ class PoliteClient:
 
     def __init__(self, opener=None, sleep=time.sleep, clock=time.monotonic,
                  min_interval=MIN_INTERVAL, timeout=TIMEOUT, retries=RETRIES, backoff=BACKOFF, wall_clock=time.time):
-        self.opener = opener or _urllib_open
+        self.opener, self._uses_urllib = opener or _urllib_open, opener is None or opener is _urllib_open
         self.sleep, self.clock = sleep, clock
         self.min_interval, self.timeout = min_interval, timeout
         self.retries, self.backoff = retries, backoff
@@ -218,8 +215,8 @@ class PoliteClient:
                     self._deferred_at[host] = self.clock() + remaining
                     self._deferred[host] = ("try later: HTTP 429 (source rate limited)", until if published else None)
             if host in self._deferred:
-                reason, deadline = self._deferred[host]
-                raise FetchError(url, reason, 429, deadline)
+                reason, retry_at = self._deferred[host]
+                raise FetchError(url, reason, 429, retry_at)
             if host == MICROSOFT_HOST and self._requests.get(host, 0) >= MICROSOFT_REQUEST_CAP:
                 raise FetchError(url, "try later: Microsoft per-run request cap reached")
             if host in self._limits and self._requests.get(host, 0) >= self._limits[host][1]:
@@ -230,8 +227,10 @@ class PoliteClient:
             self._requests[host] = self._requests.get(host, 0) + 1
             retry_after = None
             try:
-                status, headers, body = (self.opener(url, timeout) if data is None
-                                         else self.opener(url, timeout, data=data))
+                options = {} if data is None else {"data": data}
+                if deadline is not None and self._uses_urllib:
+                    options["remaining"] = lambda: large_boards.time_left(self.clock, url, deadline)
+                status, headers, body = self.opener(url, timeout, **options)
             except (urllib.error.URLError, OSError) as e:  # timeouts, DNS, resets
                 reason, status = f"network error: {e}", None
             else:
@@ -252,13 +251,13 @@ class PoliteClient:
                     if retry_after is not None:
                         reason += f"; Retry-After {retry_after:g}s"
                     duration = DEFERRED_WAIT if retry_after is None else retry_after
-                    deadline = None if retry_after is None else now + retry_after
-                    self._deferred[host] = reason, deadline
+                    retry_at = None if retry_after is None else now + retry_after
+                    self._deferred[host] = reason, retry_at
                     self._deferred_at[host] = self.clock() + duration
-                    if deadline is not None or host != MICROSOFT_HOST:
+                    if retry_at is not None or host != MICROSOFT_HOST:
                         self._seen_until[host] = now + duration
-                        self.waits.remember(host, now + duration, deadline is not None, now)
-                    raise FetchError(url, reason, status, deadline)
+                        self.waits.remember(host, now + duration, retry_at is not None, now)
+                    raise FetchError(url, reason, status, retry_at)
                 if status not in RETRY_STATUS:
                     raise FetchError(url, reason, status)  # 404 etc: retrying won't help
                 retry_after = source_waits.retry_after(headers, self.wall_clock())
@@ -371,12 +370,15 @@ def parse_greenhouse(payload, company, board) -> list[Role]:
     for j in (payload or {}).get("jobs") or []:
         loc = ((j.get("location") or {}).get("name") or "").strip()
         remote = True if "remote" in loc.lower() else None
+        url = j.get("absolute_url")
+        if url is not None and not isinstance(url, str):
+            raise FetchError(greenhouse_list_url(board), "source changed: invalid Greenhouse posting URL")
         roles.append(Role(
             source="greenhouse", company=company, board=board,
             external_id=str(j.get("id") or ""), title=(j.get("title") or "").strip(),
             location=loc, remote=remote, workplace="remote" if remote else "",
             comp=None,  # the list endpoint publishes no pay fields; pay text stays in the JD
-            url=j.get("absolute_url") or "",
+            url=url or "",
             posted_at=_date(j.get("first_published") or j.get("updated_at")),
             description=html_to_text(j.get("content") or "")))
     return roles
