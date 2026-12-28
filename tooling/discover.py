@@ -173,19 +173,20 @@ class PoliteClient:
         del self._deferred[host]
         return True
 
-    def _wait_for_host(self, host):
+    def _wait_for_host(self, host, url, deadline):
         last = self._last.get(host)
         if last is not None:
             gap = self.clock() - last
             interval = max(self.min_interval, self._limits.get(host, (0, 0))[0],
                            MICROSOFT_INTERVAL if host == MICROSOFT_HOST else 0)
             if gap < interval:
+                large_boards.time_left(self.clock, url, deadline, wait=interval - gap)
                 self.sleep(interval - gap)
-        self._last[host] = self.clock()
 
-    def get_json(self, url) -> Any:
-        body = self.get_text(url)
-        return self._json(url, body)
+    def get_json(self, url, *, deadline=None) -> Any:
+        payload = self._json(url, self.get_text(url, deadline=deadline))
+        large_boards.time_left(self.clock, url, deadline)
+        return payload
 
     def post_json(self, url, payload) -> Any:
         """Workday's public search uses POST; share every GET transport limit."""
@@ -198,7 +199,7 @@ class PoliteClient:
         except ValueError as e:
             raise FetchError(url, f"invalid JSON: {e}")
 
-    def get_text(self, url, *, data=None) -> str:
+    def get_text(self, url, *, data=None, deadline=None) -> str:
         """Shared bounded transport for public HTML, JSON and search POSTs."""
         host = urllib.parse.urlsplit(url).netloc
         if is_never_fetch(url):
@@ -211,12 +212,14 @@ class PoliteClient:
                 raise FetchError(url, "try later: Microsoft per-run request cap reached")
             if host in self._limits and self._requests.get(host, 0) >= self._limits[host][1]:
                 raise FetchError(url, "try later: per-run request cap reached")
-            self._wait_for_host(host)
+            self._wait_for_host(host, url, deadline)
+            timeout = min(self.timeout, large_boards.time_left(self.clock, url, deadline))
+            self._last[host] = self.clock()
             self._requests[host] = self._requests.get(host, 0) + 1
             retry_after = None
             try:
-                status, headers, body = (self.opener(url, self.timeout) if data is None
-                                         else self.opener(url, self.timeout, data=data))
+                status, headers, body = (self.opener(url, timeout) if data is None
+                                         else self.opener(url, timeout, data=data))
             except (urllib.error.URLError, OSError) as e:  # timeouts, DNS, resets
                 reason, status = f"network error: {e}", None
             else:
@@ -244,7 +247,9 @@ class PoliteClient:
                 retry_after = _retry_after(headers)
             if attempt == self.retries:
                 raise FetchError(url, f"{reason} after {self.retries + 1} attempts", status)
-            self.sleep(min(retry_after if retry_after is not None else delay, MAX_RETRY_AFTER))
+            pause = min(retry_after if retry_after is not None else delay, MAX_RETRY_AFTER)
+            large_boards.time_left(self.clock, url, deadline, wait=pause)
+            self.sleep(pause)
             delay *= 2
         raise AssertionError("unreachable")  # pragma: no cover
 
@@ -927,10 +932,17 @@ def ingest(roles, today=None, dry_run=False) -> dict[str, Any]:
     return stats
 
 
+def greenhouse_summaries(read, company, board) -> list[Role]:
+    url = greenhouse_list_url(board)
+    payload = large_boards.greenhouse_index(read, url)
+    with large_boards.posting_shape(url):
+        return parse_greenhouse(payload, company, board)
+
+
 def fetch_greenhouse(client, target) -> list[Role]:
     """Use the light index before details when filters or the response ceiling require it."""
     board, company = target["board"], target["company"]
-    filtered = any(target.get(k) for k in ("title_include", "title_exclude", "location_include", "cities"))
+    filtered = large_boards.greenhouse_filtered(target)
     if not filtered:
         try:
             return parse_greenhouse(client.get_json(greenhouse_url(board)), company, board)
@@ -938,7 +950,7 @@ def fetch_greenhouse(client, target) -> list[Role]:
             pass
     url = greenhouse_list_url(board)
     read = large_boards.bounded_reader(client)
-    roles = parse_greenhouse(large_boards.greenhouse_index(read, url), company, board)
+    roles = greenhouse_summaries(read, company, board)
     if not filtered and not roles:
         raise FetchError(url, "source changed: oversized Greenhouse board returned no postings")
     kept = [r for r in roles if keep_role(r, target)] if filtered else roles
@@ -951,7 +963,8 @@ def fetch_greenhouse(client, target) -> list[Role]:
         if not isinstance(detail, dict) or str(detail.get("id")) != role.external_id:
             raise FetchError(url, "source changed: Greenhouse detail id changed")
         content = detail.get("content")
-        role.description = html_to_text(content) if isinstance(content, str) else ""
+        with large_boards.posting_shape(url):
+            role.description = html_to_text(content) if isinstance(content, str) else ""
         if not role.description:
             raise FetchError(url, "source changed: Greenhouse missing detail content")
     return roles
@@ -975,8 +988,7 @@ def fetch_target(client, target) -> list[Role]:
                 raise FetchError(url, "Ashby size limit: no verified public paginated feed") from exc
             if target["ats"] != "lever":
                 raise
-            roles = [role for page in large_boards.lever_pages(client, url, target["board"])
-                     for role in parse(page, target["company"], target["board"])]
+            roles = large_boards.lever_roles(client, url, target["board"], target["company"], parse)
         else:
             roles = parse(payload, target["company"], target["board"])
     for r in roles:

@@ -71,8 +71,8 @@ Targets with `ats: own-site` use the company routes in
 [`tooling/career_sites.py`](../tooling/career_sites.py), case/accent insensitive,
 without changing the private targets file. `Amazon / AWS` selects Amazon too.
 An explicit registered token (for example `bbva` or `amazon`) supports a different
-display name. Arbitrary hosts/tokens are never probed. Clara reuses the verified
-Greenhouse reader, keeping its Greenhouse source/board identity for dedup.
+display name. Arbitrary hosts/tokens are never probed. Clara reads the complete Greenhouse response directly
+and keeps its Greenhouse source/board identity for dedup. This own-site route does not use the index fallback.
 Companies without a reader appear in **Fuentes** as **no se lee automáticamente**
 with the system/reason, even before the first search or with an old report.
 Runtime failures of supported readers still show their actual error.
@@ -91,7 +91,7 @@ boards from running.
 
 Large boards still use the same per-response ceiling:
 
-- **Greenhouse.** A title, location or city filter selects the light index first. Without a filter,
+- **Direct Greenhouse entries.** A title, location or city filter selects the light index first. Without a filter,
   only an oversized response triggers this second path. Hunter checks the [index](https://docs.greenhouse.io/job-board.html)
   for distinct IDs and the published total when present. It applies the saved filters locally, then requests
   the matching details (at most 200), checking each ID and description. Above 200 it asks the person to
@@ -106,8 +106,9 @@ Large boards still use the same per-response ceiling:
   [partner feed](https://developers.ashbyhq.com/docs/dedicated-partner-job-feeds) requires enrollment and employer opt-in.
   Small API responses still use the same listed jobs, locations, remote status and published compensation.
 
-Multi-request reads stop scheduling new calls after five minutes and reject a final response that arrives
-past that deadline. Each call retains the usual timeout and retry rules. A failed board contributes no roles.
+These Greenhouse and Lever multi-request reads have five minutes. Host waits and retry delays may not
+start a request beyond that deadline. Each attempt uses at most the time left, and a late result is rejected.
+A failed board contributes no roles.
 
 Microsoft has stricter limits: requests ask for two results, wait at least five
 seconds between calls, and stop at 40 HTTP attempts per client/run, including
@@ -303,9 +304,12 @@ person confirms the preview.
 - **Preview.** `sources.preview` builds the target with `discover.make_target`
   (same validation as `load_targets`, file `defaults:` included) and runs the
   normal reader under a 30-request budget for the whole preview and one retry.
-  Greenhouse counts from its list without detail reads. Running out of budget
-  says the portal is too big to count and suggests narrowing; it is not a
-  failure. The detection/preview POST runs outside the app lock.
+  Greenhouse validates and counts its index without detail reads. If a filtered count exceeds the
+  daily detail cap, the person can narrow and recount before saving. Without filters that cap applies
+  only if the full download does not fit, so the preview states this condition. Exhausting the preview budget
+  leaves the final count unknown, not a daily failure: the person can still add the source. A daily
+  reader limit or a malformed page does not turn a partial Lever list into a complete preview.
+  The detection/preview POST runs outside the app lock.
 - **Per-company filters.** `cities` (the person's own cities and remote work in
   their country, plus whatever the entry already stores — the `geos` vocabulary) filters any board through
   the same rules as own-site geography; on own-site it replaces `geos`, which
