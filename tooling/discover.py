@@ -991,17 +991,7 @@ def fetch_target(client, target) -> list[Role]:
         roles = fetch_greenhouse(client, target)
     else:
         url_for, parse = ADAPTERS[target["ats"]]
-        url = url_for(target["board"])
-        try:
-            payload = client.get_json(url)
-        except ResponseTooLarge as exc:
-            if target["ats"] == "ashby":
-                raise FetchError(url, "Ashby size limit: no verified public paginated feed") from exc
-            if target["ats"] != "lever":
-                raise
-            roles = large_boards.lever_roles(client, url, target["board"], target["company"], parse)
-        else:
-            roles = parse(payload, target["company"], target["board"])
+        roles = large_boards.read_postings(client, target, url_for(target["board"]), parse)
     for r in roles:
         r.meta = dict(target.get("meta") or {})
     return roles
