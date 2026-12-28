@@ -280,6 +280,9 @@ def test_add_large_board_distinguishes_a_known_limit_from_an_unfinished_count(ru
 
     running.app.client_factory = client_factory
     saved = Path(running.targets).read_bytes()
+    if ats == "lever":
+        entry = b.get("/fuentes")[2]
+        assert "Revisar enlace" in entry and "verás cuántas vacantes traería" not in entry
     b.post("/fuentes/revisar", form)
     if ats == "greenhouse":
         unfiltered = b.get("/fuentes/nueva")[2]

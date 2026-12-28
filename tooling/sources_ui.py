@@ -127,8 +127,7 @@ class Views:
                    f"placeholder=\"https://jobs.lever.co/empresa\">"
                    f"<div class=row><button class=t>Revisar enlace</button></div></form>"
                    f"<p class=hint>Hunter reconoce Greenhouse, Lever, Ashby, Workday, Teamtailor, Eightfold, "
-                   f"BambooHR y las páginas de empleo de Google, Amazon y Microsoft. Antes de guardar verás "
-                   f"cuántas vacantes traería.</p></section>")
+                   f"BambooHR y las páginas de empleo de Google, Amazon y Microsoft.</p></section>")
         groups = "".join(f"<details{' open' if kind == 'err' else ''}><summary>{labels[kind]} ({len(rows)})</summary>"
                          + "".join(rows) + "</details>" for kind, rows in grouped.items() if rows)
         targets_box = (f"<section class=\"box sources\" aria-labelledby=empresas-t><h3 id=empresas-t>Tus empresas ({len(entries)})</h3>"
