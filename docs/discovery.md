@@ -113,7 +113,7 @@ A failed board contributes no roles.
 Microsoft has stricter limits: requests ask for two results, wait at least five
 seconds between calls, and stop at 40 HTTP attempts per client/run, including
 retries and detail requests. HTTP 429 immediately defers the host for the rest
-of the run and reports **try later**, with the numeric `Retry-After` when present.
+of the run and reports **try later**, with the server’s `Retry-After` when present.
 There is no same-run retry, including for another Microsoft target. Deferring
 avoids retrying before any `Retry-After` expires. Other temporary failures use
 exponential backoff. The daily command creates a fresh client each run;
@@ -247,6 +247,8 @@ Citi board; the standalone `Banamex` route restricts employer identity as above.
   these tenants publish `workLocationOption`, while Microsoft's known broken
   search flag remains ignored. Microsoft's special five-second/40-attempt policy
   stays confined to its host; the new tenants use the shared limits below.
+  For Softtek only, a numeric zero (`postedTs: 0.0`) in a list or detail means
+  the date was not published. Hunter leaves it blank rather than recording January 1970.
   No partial target is returned.
 - **BambooHR:** require `meta.totalCount == len(result)` for the public list;
   read each title-matching posting's detail and verify its canonical share URL.
@@ -263,12 +265,13 @@ All four use the same `PoliteClient` as board discovery: 20s/request, 2 MB/respo
 fixed hosts, no redirects (even same-host), never LinkedIn, no cookies or auth.
 New hosts have a 200-attempt run budget and 1s minimum interval;
 searches have the existing 100-page cap. A 429 defers that host, reporting
-`Retry-After` when numeric; `discover.run` then gives each deferred target one
+`Retry-After` in seconds or as an HTTP date; `discover.run` then gives each deferred target one
 retry after every other target (`PoliteClient.retry_later`), waiting until `Retry-After` (else 60s) has
-passed since the 429. A `Retry-After` over 120s, a second 429 or Microsoft gets
+passed since the 429. A remaining wait over 120s, a second 429 or Microsoft gets
 no retry and reports **try later**. A shared host (Citi/Banamex) gets one retry
-per run. The summary keeps a `retried` entry, and the app's search a
-"leída en un reintento" line when it recovers. Budgets persist across duplicate
+per run. A private file beside the reports keeps each host’s deadline across searches, including restarts;
+a retry never extends that deadline without a new response. These pauses travel with the search reports.
+The summary keeps a `retried` entry, and the search notes when a retry recovered. Budgets persist across duplicate
 targets. Failed pages/details return no partial target.
 Both `geos` and `location_include` must pass; unavailable geography/remote evidence
 never broadens eligibility. Contract tests use synthetic HTTP fixtures only in
@@ -318,7 +321,11 @@ person confirms the preview.
   annotation. Unknown cities fail the entry. "Puestos que te interesan / que no"
   are `title_include` / `title_exclude`; an empty field removes the key so the
   file's `defaults` apply again.
-- **Status.** Per company, from the last 14 non-dry-run daily reports: last
+- **Status.** Fuentes groups the configured companies by completed read (including zero matches),
+  deferred read, failure, manual capture or not yet read. A new report marks each unsuccessful read
+  as `deferred` or `error`; older reports identify pauses by the transport’s HTTP 429 reason. The last
+  successful date carries forward across failed searches, including replacements on the same day.
+  Per company, from the last 14 daily reports (ignoring dry runs): last
   good read and how many vacancies passed its filters (and how many were new
   that day), or the latest failure in plain Spanish (`sources.plain_failure`;
   the raw reason stays in the report and search log). Own-site companies without
@@ -352,7 +359,7 @@ Fuentes tests in `tests/test_app.py`.
    the earlier filename, so the winner is re-derivable), and the morning
    report shows the winning profile next to the lane. Keep the rubric shape
    and thresholds identical across profiles so scores stay comparable.
-3. **Try it without writing anything:**
+3. **Try it without saving vacancies or a report** (a server-requested pause still applies to the next search):
    `python3 -m tooling.discover run --dry-run`
 
 ## The daily command

@@ -1036,11 +1036,11 @@ def test_fuentes_status_says_last_read_vacancies_and_failures_in_plain_words(run
     _report(running, "2026-11-29", targets=[{"company": "Example Co", "found": 3, "kept": 2}],
             failed=[{"company": "Salesforce", "error": "try later: HTTP 429 (source rate limited)"}])
     page = running.browser.get("/fuentes")[2]
-    assert "No se pudo leer el 29 nov 2026: La página pidió esperar" in page
+    assert "En espera el 29 nov 2026: La página pidió esperar" in page
     assert "Última lectura buena: 28 nov 2026" in page
     assert "Leída el 29 nov 2026 · 2 vacantes con tus filtros" in page
     assert "try later" not in page and "HTTP 429" not in page
-    assert "1 se lee sin problemas; 1 necesita atención." in page and "Ver las otras (1)" in page
+    assert "Leídas (1)" in page and "En espera (1)" in page
 
 
 def test_fuentes_offers_get_on_board_with_its_credit_and_adds_it_only_with_a_country(running):
@@ -1394,8 +1394,7 @@ def test_search_summary_keeps_a_line_for_a_board_read_on_its_deferred_retry(runn
     running.app.search._run()
     st = running.app.search.status
     assert tries[-1] == "Example Co" and tries.count("Example Co") == 2
-    assert ("Bolsa · Example Co", "leída en un reintento al final de la búsqueda tras: "
-            "try later: HTTP 429 (source rate limited)", True) in st["lines"]
+    assert ("Bolsa · Example Co", "Leída al reintentar al final de la búsqueda.", True) in st["lines"]
     assert any(label == "Bolsas" and text.endswith("0 con error") for label, text, _ in st["lines"])
 
 

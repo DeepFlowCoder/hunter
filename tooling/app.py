@@ -106,7 +106,11 @@ class Search:
         """A source that did not answer (`source`), or the search itself failing. A page that would not answer reads in
         the person's words, without its address; the raw reason goes to the private log."""
         self.status["unread"] += source
-        plain = sources.plain_failure(error.reason) if isinstance(error, discover.FetchError) else None
+        plain = None
+        if isinstance(error, discover.FetchError):
+            plain = sources.plain_failure(error.reason, error.status == 429, error.retry_at)
+            if error.status == 429:
+                self.status.setdefault("waiting", []).append(label)
         self._line(label, text or plain or f"{type(error).__name__}: {error}", False)
         if not failures.record(label, error):
             self._line("Diagnóstico", "No pude guardar la traza privada de la búsqueda", False)
@@ -161,13 +165,11 @@ class Search:
                     s = discover.run(a.targets_path, client=a.client_factory(), lock=a.lock,
                                      log=io.StringIO(),
                                      on_error=lambda target, error: self._error(f"Bolsa · {target['company']}", error))
-                    self._line("Bolsas", f"{ui_text.n(len(s['new']), 'nueva', 'nuevas')}, {len(s['failed'])} con error",
-                               not s["failed"])
+                    self._line(*sources.board_summary(s))
                     self.status["read"] += len(s["targets"])
                     for r in s.get("retried") or []:
                         if r["recovered"]:  # an unrecovered one already has its error line
-                            self._line(f"Bolsa · {r['company']}",
-                                       f"leída en un reintento al final de la búsqueda tras: {r['error']}")
+                            self._line(f"Bolsa · {r['company']}", sources.RECOVERED)
                 with self._source("Descripciones"):
                     s = linkedin_alerts.resolve_pending(targets_path=a.targets_path,
                                                         client=a.client_factory(), lock=a.lock)

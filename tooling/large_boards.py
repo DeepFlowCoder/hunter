@@ -12,8 +12,9 @@ LEVER_PAGE_BUDGET = 100
 
 
 class FetchError(Exception):
-    def __init__(self, url, reason, status=None):
+    def __init__(self, url, reason, status=None, retry_at=None):
         super().__init__(f"{reason} ({url})")
+        self.retry_at = retry_at
         self.url, self.reason, self.status = url, reason, status
 
 
@@ -93,6 +94,18 @@ def greenhouse_index(read, url):
             raise FetchError(url, "source changed: missing Greenhouse title")
         seen.add(job_id)
     return payload
+
+
+def read_postings(client, target, url, parse):
+    try:
+        payload = client.get_json(url)
+    except ResponseTooLarge as exc:
+        if target["ats"] == "ashby":
+            raise FetchError(url, "Ashby size limit: no verified public paginated feed") from exc
+        if target["ats"] != "lever":
+            raise
+        return lever_roles(client, url, target["board"], target["company"], parse)
+    return parse(payload, target["company"], target["board"])
 
 
 def lever_roles(client, url, board, company, parse):

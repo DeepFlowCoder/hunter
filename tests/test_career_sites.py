@@ -1,10 +1,11 @@
 """Public search contract tests: all HTTP and waits are injected, never live."""
+from datetime import datetime, timezone
 import json
 
 import pytest
 import yaml
 
-from tooling import career_sites as sites, discover
+from tooling import career_sites as sites, discover, sources
 from tests.support_own_site import target, client_for
 from tests.support_career_sites import http_client
 
@@ -159,6 +160,56 @@ def test_eightfold_contract_detail_geo_and_pagination(board):
     assert roles[0].description == "AI delivery" and roles[0].url == f"https://{sites.EIGHTFOLD[board][0]}/careers/job/42"
     assert len(calls) == 2 and sleeps == [1]
     assert client._limits[sites.EIGHTFOLD[board][0]][1] == sites.REQUEST_CAP
+
+
+def softtek_responses():
+    # Two excerpts from Softtek's public Mexico listing and details; count and locations are trimmed.
+    site = sites.EIGHTFOLD["softtek"]
+    positions = [
+        {"id": 893398295028, "name": "Fullstack Engineer Proficient", "locations": ["Mexico"], "postedTs": 1794825480},
+        {"id": 893391118908, "name": "Arquitecto de soluciones SAP", "locations": ["Mexico"], "postedTs": 0.0},
+    ]
+    responses = {sites.eightfold_url(site, "MX"): {"status": 200, "data": {"count": 2, "positions": positions}}}
+    for row, excerpt in zip(positions, ["Required – Technical Skills", "Arquitecto de Soluciones Preventa SAP"]):
+        responses[sites.eightfold_url(site, None, detail=row["id"])] = {
+            "status": 200, "data": {**row, "jobDescription": excerpt}}
+    return responses
+
+
+def test_softtek_keeps_the_whole_page_when_a_position_has_no_posting_date():
+    client, _, _ = client_for(softtek_responses())
+    dated, undated = discover.fetch_target(client, target("softtek", ["Mexico"]))
+    assert (dated.external_id, dated.posted_at) == ("893398295028", "2026-11-16")
+    assert (undated.external_id, undated.title, undated.location, undated.posted_at, undated.description) == (
+        "893391118908", "Arquitecto de soluciones SAP", "Mexico", "", "Arquitecto de Soluciones Preventa SAP")
+
+
+@pytest.mark.parametrize("override,reason", [
+    ({"id": 893398295028}, "detail id changed"), ({"name": ""}, "invalid Microsoft job"),
+    ({"locations": []}, "invalid Microsoft job"), ({"jobDescription": ""}, "missing Microsoft description"),
+    ({"postedTs": False}, "invalid Microsoft date"), ({"postedTs": 1.5}, "invalid Microsoft date"),
+])
+def test_softtek_invalid_second_detail_rejects_the_whole_target(env, override, reason):
+    responses = softtek_responses()
+    second_detail = sites.eightfold_url(sites.EIGHTFOLD["softtek"], None, detail=893391118908)
+    responses[second_detail]["data"].update(override)
+    client, calls, _ = client_for(responses)
+    with open(env.targets, "w") as stream:
+        stream.write("- {company: Softtek, ats: own-site, geos: [Mexico]}\n")
+    summary = discover.run(env.targets, client=client)
+    assert calls[-1] == second_detail
+    assert reason in summary["failed"][0]["error"]
+    assert summary["new"] == [] and not env.opps.exists()
+
+
+@pytest.mark.parametrize("board", ["microsoft", "mercadolibre"])
+def test_other_pcsx_boards_still_reject_a_float_zero(board):
+    responses = softtek_responses()
+    row = responses[sites.eightfold_url(sites.EIGHTFOLD["softtek"], None, detail=893391118908)]["data"]
+    client, _, _ = http_client(lambda url, _: {"status": 200, "data":
+                               row if "position_details" in url else {"positions": [row], "count": 1}})
+    with pytest.raises(discover.FetchError, match="invalid Microsoft date"):
+        discover.fetch_target(client, target(board, ["Mexico"]))
 
 
 def test_eightfold_changed_detail_and_other_cities_fail_closed():
@@ -397,9 +448,11 @@ def test_workday_429_waits_then_retries_once_after_other_targets(env, capsys):
 def test_workday_429_twice_reports_try_later_once_with_bounded_calls(env):
     summary, _, _, errors, searches = sanofi_run(env, [429, 429])
     assert len(searches) == 2 and errors == ["Sanofi"] and len(summary["new"]) == 1
-    assert summary["failed"] == [{"company": "Sanofi", "ats": "own-site", "board": "sanofi",
-                                  "error": "try later: HTTP 429 (source rate limited); Retry-After 30s"
-                                           " (after one deferred retry)"}]
+    failure, = summary["failed"]
+    assert failure["retry_at"] > 0
+    assert {k: v for k, v in failure.items() if k != "retry_at"} == {
+        "company": "Sanofi", "outcome": "deferred", "ats": "own-site", "board": "sanofi",
+        "error": "try later: HTTP 429 (source rate limited); Retry-After 30s (after one deferred retry)"}
     assert summary["retried"][0]["recovered"] is False
 
 
@@ -424,3 +477,33 @@ def test_deferred_retry_is_one_per_host_and_never_microsoft():
     with pytest.raises(discover.FetchError, match="Microsoft rate limited"):
         client.get_json(discover.microsoft_url("ES"))
     assert client.retry_later(discover.MICROSOFT_HOST) is False
+
+
+@pytest.mark.parametrize('header', ['600', 'Mon, 28 Dec 2026 12:10:00 GMT'])
+def test_a_new_search_honors_the_remaining_host_pause_and_keeps_last_read(env, header):
+    """An interrupted Workday board must not become an empty read or start early after restarting Hunter."""
+    url = SANOFI + "/jobs"
+    now = datetime(2026, 12, 28, 12, tzinfo=timezone.utc).timestamp()
+    entry = {'company': 'Sanofi', 'ats': 'own-site', 'geos': ['Madrid']}
+    with open(env.targets, 'w') as stream:
+        yaml.safe_dump([entry], stream)
+
+    def search(offset, response):
+        client, calls, sleeps = http_client(lambda u, b: response if b is not None else wd_detail())
+        client.wall_clock = lambda: now + offset + client.clock()
+        report = discover.run(env.targets, client=client, today='2026-12-28')
+        return report, [u for u, _, _ in calls], sleeps
+
+    first, _, _ = search(0, wd_page(facets=[]))
+    assert len(first['new']) == 1
+    paused, calls, sleeps = search(0, (429, {'Retry-After': header}, b''))
+    assert calls == [url] and not sleeps and not paused['targets']
+    status = sources.statuses([entry], env.reports, str)['Sanofi']
+    assert status.kind == 'wait' and status.last_read == '2026-12-28'
+    early, calls, sleeps = search(479, wd_page(facets=[]))
+    assert not calls and not sleeps and early['failed'][0]['retry_at'] == now + 600
+    resumed, calls, sleeps = search(480, wd_page(facets=[]))
+    assert calls.count(url) == 1 and sleeps[0] == 120
+    assert resumed['retried'][0]['recovered'] and not resumed['failed']
+    assert not resumed['new'] and resumed['dup_id'] == 1
+    assert sources.statuses([entry], env.reports, str)['Sanofi'].kind == 'ok'
