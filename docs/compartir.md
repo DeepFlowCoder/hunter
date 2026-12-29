@@ -132,9 +132,15 @@ things for the iPhone, after the Mac release is published.
 deployment policy allows only tags matching `v*`, so no pull request, branch or workflow on main can read them. They
 are set without anyone reading them, like `HUNTER_LLAVE_ACTUALIZACIONES`. The key needs the
 **Admin** role: forum reports agree that App Manager cannot use cloud-managed distribution certificates, and
-`testflight_upload.sh` says so when xcodebuild answers "Cloud signing permission error". The App Store Connect app
-record for `io.github.deepflowcoder.hunter` is created once by hand (the API cannot create it); `testflight.py` names
-that if it is missing. Name the internal group «Interno», or keep it the only internal group.
+`testflight_upload.sh` says so when xcodebuild answers "Cloud signing permission error".
+
+**Setting it up, once, in this order.** First the App ID `io.github.deepflowcoder.hunter` (Certificates, Identifiers
+& Profiles), because App Store Connect's New App offers only registered bundle ids. Then the app record for it, by hand,
+since the API cannot create one (`testflight.py` says so when it is missing). «Hunter» was taken on the App Store, so
+the record is named «Hunter: búsqueda de empleo», a name only TestFlight and the store show. Then an internal group
+named «Interno», or a single internal group of any name; when the group has automatic distribution, `testflight.py`
+leaves adding the build to Apple. Last the key: the Account Holder requests access once in Users and Access →
+Integrations → App Store Connect API, then generates a team key with Admin access, whose `.p8` downloads only once.
 
 **Builds expire after 90 days.** `testflight-renew.yml` runs daily on main without any secret and starts
 `testflight-rebuild.yml` on the newest stable tag (the environment refuses main, so the rebuild runs on the tag).
