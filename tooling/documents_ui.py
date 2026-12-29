@@ -168,20 +168,29 @@ class Views:
                 + f'<form method=post action=/documentos/finder>{_hidden(h.sess["csrf"], seccion="maestro")}'
                   '<button>Abrir en Finder</button></form></div>')
 
-    def maestro(self, h, text=None, error=None):
+    def maestro(self, h, text=None, error=None, back=""):
         """The master's editor: what the person typed, the CV they just picked (read, never saved yet) or the
-        master as it is. Nothing is written until «Guardar CV maestro»."""
+        master as it is. Nothing is written until «Guardar CV maestro».
+
+        A note sentence the person called true (drafting_ui.to_master leaves it in the session) comes added at the
+        end of the text, once; `back` is the note's page, where saving returns."""
         picked = h.sess.get("maestro_leido")
+        adding = h.sess.pop("maestro_agregar", None) if text is None else None
         if text is None:
             text = picked if picked is not None else (
                 cv_master.path().read_text(encoding="utf-8") if cv_master.exists() else "")
+        if adding:
+            text, back = text.rstrip("\n") + "\n- " + adding["line"] + "\n", adding["volver"]
         note = ('<p class=flash>Leí tu CV en este Mac, sin ninguna IA. Revisa que el texto esté completo y en orden '
                 'antes de guardarlo.</p>' if picked is not None else '')
+        if adding:
+            note += (f'<p class=flash>Agregué al final: «{_e(adding["line"])}». Muévela al puesto donde ocurrió si '
+                     'quieres y guarda; después vuelves a tu nota.</p>')
         body = ((f'<p class="flash err">{_e(error)}</p>' if error else '')
                 + head_html("Tu CV maestro", "Todo lo que Hunter redacta por ti sale de este texto, y cada afirmación "
                                              "se verifica contra él.")
                 + note
-                + f'<form method=post action=/documentos/maestro class=box>{_hidden(h.sess["csrf"])}'
+                + f'<form method=post action=/documentos/maestro class=box>{_hidden(h.sess["csrf"], **({"volver": back} if back else {}))}'
                   '<label for=texto>Texto de tu CV</label>'
                   f'<textarea id=texto name=texto rows=24 spellcheck=false>{_e(text)}</textarea>'
                   '<details><summary>Cómo darle formato</summary><p class=hint>«# » antes de tu nombre en la primera '
@@ -190,22 +199,22 @@ class Views:
                   'Si escribes [email] o [phone] en lugar de tus datos, Hunter los llena con Mis datos al imprimir '
                   'y no los manda a la IA.</p></details>'
                   '<div class=row><button class=p>Guardar CV maestro</button>'
-                  '<a class=btn href="/documentos?seccion=maestro">Cancelar</a></div>'
+                  f'<a class=btn href="{_e(back or "/documentos?seccion=maestro")}">Cancelar</a></div>'
                 + ('<p class=hint>Se guarda antes una copia del actual, con su fecha, en la carpeta anteriores.</p>'
                    if cv_master.exists() else '')
                 + '</form>')
         h.page("/documentos", "Tu CV maestro", body, parent=("/documentos?seccion=maestro", "Documentos"))
 
     def guardar_maestro(self, h, form):
-        text = form.get("texto", "")
+        text, back = form.get("texto", ""), h._back(form, "")
         try:
             changed = cv_master.save(text, core._today())
         except (ValueError, OSError) as exc:
-            return self.maestro(h, text, str(exc))
+            return self.maestro(h, text, str(exc), back)
         h.sess.pop("maestro_leido", None)
-        h._flash("ok", "CV maestro guardado." if changed
+        h._flash("ok", ("CV maestro guardado. Tu nota se verificó de nuevo con él." if back else "CV maestro guardado.") if changed
                  else "Sin cambios: tu CV maestro ya decía eso.")
-        h._redirect("/documentos?seccion=maestro")
+        h._redirect(back or "/documentos?seccion=maestro")
 
     def maestro_subir(self, h):
         """The CV picked or dropped for the master: read from a scratch file that is gone before the reply, and

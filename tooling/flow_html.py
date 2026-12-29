@@ -115,7 +115,8 @@ def apply_steps_html(row, res, csrf, step="1", nonce=None):
         if prepared:
             out.append(f'<p><a class="btn {"p" if with_cv else "t"}" href="{base}2#postular">Listo, abrir la vacante</a></p>')
     elif step == "2":
-        out.append('<h3>Abre y llena</h3>')
+        out.append('<h3>Abre y llena</h3><p>Aquí mandas tu postulación desde la página de la empresa: Hunter llena tus '
+                   'datos, tu CV y, si ya la aprobaste, tu nota.</p>')
         href = applications.official_url(row)
         if nonce is not None and prefill.apply_url(row):  # nonce is None where the Mac window cannot be (the phone)
             out.append(fill_here_html(row["key"], nonce, primary=True))

@@ -5,7 +5,8 @@
 
 `synthetic` is the search of tests/measure_ux.py; `correo` is that search plus the mail of a process the person began
 outside Hunter; `empty` is a Mac that has never run Hunter (the folder a person imports Tus datos into). Both are isolated like tests/bench_screens.py: no real data, Keychain, model or network.
-It prints one JSON line {"port", "keys", "home"} when it serves, then one {"entry"} per line read on stdin, and
+It prints one JSON line {"port", "keys", "marked", "home"} when it serves (`marked` is the second role being prepared,
+whose recorded note comes back marked), then one {"entry"} per line read on stdin, and
 runs until its stdin closes.
 Not collected by pytest (no test_ prefix).
 """
@@ -30,6 +31,20 @@ REPLY = {
                    {"source": "M3", "text": "Built a capacity model in SQL that cut waiting times by 12%."}],
     "likely_questions": [],
 }
+# A second role being prepared, whose recorded note keeps two fact sentences the master does not back: one says a
+# true fact in other words, one a figure the master lacks. The stand-in answers each posting with its own reply.
+MARKED_LINE = "Lead forecasting for retail planning across stores."
+MARKED_JD = f"# Synthetic\n---\n{MARKED_LINE}\nRemote, Mexico.\n"
+MARKED_REPLY = {
+    "cv_changes": [{"before": "Led a team of 6 analysts across 3 regions.", "source": "M3",
+                    "after": "Built a capacity model in SQL that cut waiting times by 12%.", "move_up": False,
+                    "jd_quote": MARKED_LINE, "why": "Shows planning."}],
+    "cover_note": [{"source": "", "text": "Hola equipo: me interesa la vacante."},
+                   {"source": "M3", "text": "Built a capacity model in SQL that cut waiting times by 12%."},
+                   {"source": "M4", "text": "I coordinated 6 analysts spread over 3 countries."},
+                   {"source": "M4", "text": "I have trained 20 analysts in forecasting."}],
+    "likely_questions": [],
+}
 
 
 def serve(app):
@@ -41,10 +56,12 @@ def serve(app):
 def synthetic(home):
     from tests import measure_ux
     app, _, keys, _ = measure_ux.start(home)
-    from tooling import app_core, applications, discover, documents, drafting, gmail_alerts
+    from tooling import app_core, applications, discover, documents, drafting, gmail_alerts, workflow
     from tests.support_discover import fake_client
     key = keys[60]  # measure_ux leaves it as To Apply: a role being prepared
     row = app_core.find_row(key, app.targets_path)
+    marked = next(k for k in keys[63:] if not app_core.find_row(k, app.targets_path).get("status"))
+    workflow.decide(marked, "To Apply", measure_ux.bench.TODAY)
     documents.CV_ROOT.mkdir(parents=True, exist_ok=True)
     (documents.CV_ROOT / "maestro.md").write_text(MASTER, encoding="utf-8")
     variants = pathlib.Path(os.environ["CV_VARIANTS_DIR"])
@@ -52,16 +69,19 @@ def synthetic(home):
     variant = "Data-GTM"  # the variant the synthetic profile names for this role
     (variants / f"{variant}.md").write_text(VARIANT, encoding="utf-8")
     applications.VARIANTS_DIR = variants
-    jd = documents.role_root(row) / "JD.md"
-    jd.parent.mkdir(parents=True, exist_ok=True)
-    jd.write_text(JD, encoding="utf-8")
+    for role, text in ((row, JD), (app_core.find_row(marked, app.targets_path), MARKED_JD)):
+        jd = documents.role_root(role) / "JD.md"
+        jd.parent.mkdir(parents=True, exist_ok=True)
+        jd.write_text(text, encoding="utf-8")
     # The recorded reply replaces the network call and a synthetic string the Keychain read: no model, no key.
-    drafting.coach.call_api = lambda text, key, **kw: (kw["usage"].update(input_tokens=19, output_tokens=13), json.dumps(REPLY))[1]
+    drafting.coach.call_api = lambda text, key, **kw: (kw["usage"].update(input_tokens=19, output_tokens=13),
+                                                       json.dumps(MARKED_REPLY if MARKED_LINE in text else REPLY))[1]
     gmail_alerts.Keychain.get = lambda self, account: "synthetic-test-credential"
     board = json.dumps([{"id": "r1", "text": "Program Lead", "categories": {"location": "Madrid, Spain"}}]).encode()
     app.client_factory = lambda: fake_client(overrides={discover.lever_url("ejemplo"): (200, {}, board)})
     # The link a person sends from ＋ answers 404, recorded: the page that does not exist.
     app.capture_client_factory = lambda: discover.PoliteClient(opener=lambda url, timeout: (404, {}, b""), retries=0)
+    app.marked = marked
     return app, keys
 
 
@@ -97,7 +117,7 @@ def main(argv):
     app, keys = {"synthetic": synthetic, "correo": correo}.get(mode, empty)(home)
     if mode not in ("synthetic", "correo"):
         serve(app)
-    print(json.dumps({"port": app.port, "keys": keys[60:63], "home": str(home)}), flush=True)
+    print(json.dumps({"port": app.port, "keys": keys[60:63], "marked": getattr(app, "marked", ""), "home": str(home)}), flush=True)
     # A one-time entry link is spent by the first browser that follows it: each line on stdin mints another.
     for _ in sys.stdin:
         print(json.dumps({"entry": app.mint_entry()}), flush=True)

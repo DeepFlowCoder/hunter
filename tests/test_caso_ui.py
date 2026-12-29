@@ -56,7 +56,7 @@ def test_a_note_edited_into_an_unbacked_claim_is_marked_and_says_it_cannot_be_ap
     saved = drafting.drafts(row, "application")[-1]
     drafting.edit(row, {**ev.world()["result"]}, saved["id"], "note", "Gané 300 premios internacionales de logística.")
     html = card(caso_world, key)
-    assert "sin respaldo" in html and "corrígela para poder aprobarla" in html
+    assert "1 frase sin respaldo: quítala o agrégala a tu CV maestro para aprobarla" in html
 
 
 def test_a_failed_step_says_why_and_offers_the_reviewed_path(caso_world, scores):
