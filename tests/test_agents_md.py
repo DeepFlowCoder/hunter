@@ -24,7 +24,7 @@ CLAUDE_SKILLS = ROOT / ".claude" / "skills"
 
 # Shrink-only. When AGENTS.md ends up more than SLACK below CAP, lower CAP to the new size plus SLACK at most; never
 # raise it: move a feature's detail into its docs/ page instead. CAP started under the 40 KB ceiling the maintainer set.
-CAP = 32_000
+CAP = 31_722
 SLACK = 4_000
 
 # Gitignored and absent from a clone: a path under them names the person's data, never a repository file.
