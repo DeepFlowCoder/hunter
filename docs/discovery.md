@@ -23,8 +23,8 @@ of LinkedIn or Indeed.
 
 | ATS | Endpoint |
 |---|---|
-| Greenhouse | `boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true`; a target with title/location filters reads `/jobs` without content, then `/jobs/<id>` only for roles that pass them |
-| Lever | `api.lever.co/v0/postings/<token>?mode=json` |
+| Greenhouse | `boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true`; a filtered target or one over the size limit reads `/jobs` without content, then `/jobs/<id>` only for roles that pass them |
+| Lever | `api.lever.co/v0/postings/<token>?mode=json`; oversized responses use `limit` and `skip` |
 | Ashby | `api.ashbyhq.com/posting-api/job-board/<token>?includeCompensation=true` |
 | Amazon (`own-site`) | `amazon.jobs/en/search.json?base_query=&loc_query=Spain&country=ESP&offset=0&result_limit=100` |
 | Google (`own-site`) | `www.google.com/about/careers/applications/jobs/results/?location=Spain&page=1&hl=en` (embedded JSON in public HTML) |
@@ -71,8 +71,8 @@ Targets with `ats: own-site` use the company routes in
 [`tooling/career_sites.py`](../tooling/career_sites.py), case/accent insensitive,
 without changing the private targets file. `Amazon / AWS` selects Amazon too.
 An explicit registered token (for example `bbva` or `amazon`) supports a different
-display name. Arbitrary hosts/tokens are never probed. Clara reuses the verified
-Greenhouse reader, keeping its Greenhouse source/board identity for dedup.
+display name. Arbitrary hosts/tokens are never probed. Clara reads the complete Greenhouse response directly
+and keeps its Greenhouse source/board identity for dedup. This own-site route does not use the index fallback.
 Companies without a reader appear in **Fuentes** as **no se lee automáticamente**
 with the system/reason, even before the first search or with an old report.
 Runtime failures of supported readers still show their actual error.
@@ -89,13 +89,26 @@ A board that fails (bad token, outage) is
 reported in the run summary and the morning report. It never stops the other
 boards from running.
 
-Large Greenhouse boards (MongoDB, Fever) exceed the 2 MB cap with `content=true`.
-The cap is not raised: a filtered target reads the list without descriptions,
-then requests each kept role's detail (verified id, at most 200 per board; more
-fails with "narrow title_include"). An unfiltered target needs every
-description, so it keeps the single `content=true` request; on an oversized
-board that still fails with **response exceeds size limit**, and the fix is a
-`title_include` filter.
+Large boards still use the same per-response ceiling:
+
+- **Direct Greenhouse entries.** A title, location or city filter selects the light index first. Without a filter,
+  only an oversized response triggers this second path. Hunter checks the [index](https://docs.greenhouse.io/job-board.html)
+  for distinct IDs and the published total when present. It applies the saved filters locally, then requests
+  the matching details (at most 200), checking each ID and description. Above 200 it asks the person to
+  narrow their filters; it neither changes them nor saves a truncated result.
+- **Lever.** After an oversized response, Hunter uses the [public pagination contract](https://github.com/lever/postings-api#get-a-list-of-job-postings).
+  It starts at 20 postings per page, halves the page size on overflow and advances by the number returned.
+  Only an empty page after postings confirms the end. Overlapping IDs, a hosted URL from a different board or posting, an invalid page, or exhaustion of
+  the 100-page-request budget (including attempts at smaller sizes) fails the board, not the other targets.
+- **Ashby.** The [public posting API](https://developers.ashbyhq.com/docs/public-job-posting-api) has no documented pagination.
+  An oversized list remains an explicit failure. Hunter does not extract hosted HTML as a substitute: its
+  [robots rules](https://jobs.ashbyhq.com/robots.txt) are not permission, and the documented
+  [partner feed](https://developers.ashbyhq.com/docs/dedicated-partner-job-feeds) requires enrollment and employer opt-in.
+  Small API responses still use the same listed jobs, locations, remote status and published compensation.
+
+These Greenhouse and Lever multi-request reads have five minutes. Host waits and retry delays may not
+start a request beyond that deadline. A deadline during a body transfer interrupts that response, even if it is still receiving bytes.
+A failed board contributes no roles.
 
 Microsoft has stricter limits: requests ask for two results, wait at least five
 seconds between calls, and stop at 40 HTTP attempts per client/run, including
@@ -294,9 +307,13 @@ person confirms the preview.
 - **Preview.** `sources.preview` builds the target with `discover.make_target`
   (same validation as `load_targets`, file `defaults:` included) and runs the
   normal reader under a 30-request budget for the whole preview and one retry.
-  Greenhouse counts from its list without detail reads. Running out of budget
-  says the portal is too big to count and suggests narrowing; it is not a
-  failure. The detection/preview POST runs outside the app lock.
+  Greenhouse validates and counts its index without detail reads. If a filtered count exceeds the
+  daily detail cap, the person can narrow and recount before saving. Without filters that cap applies
+  only if the full download does not fit, so the preview states this condition. On a board larger than
+  the detail cap, changing the title or city filters at confirmation runs the preview again before saving.
+  Exhausting the preview budget leaves the final count unknown, not a daily failure: the person can still
+  add the source. A daily reader limit or a malformed page does not turn a partial Lever list into a
+  complete preview. Detection and counting run outside the app lock; saving the confirmed entry takes it.
 - **Per-company filters.** `cities` (the person's own cities and remote work in
   their country, plus whatever the entry already stores — the `geos` vocabulary) filters any board through
   the same rules as own-site geography; on own-site it replaces `geos`, which

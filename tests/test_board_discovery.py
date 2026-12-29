@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import sqlite3
+import urllib.parse
 import urllib.request
 import urllib.response
 
@@ -114,6 +115,22 @@ def test_host_outage_does_not_multiply_retries_by_candidate_or_company():
     assert len(calls) == count
 
 
+def test_oversized_identity_response_stops_speculative_probes_for_that_provider(monkeypatch):
+    bodies = {urllib.parse.urlsplit(url).netloc: body for url, (_, _, body) in _identity_responses().items()}
+    monkeypatch.setattr(discover, "MAX_RESPONSE_BYTES", min(map(len, bodies.values())) - 1)
+    hosts = []
+
+    def open_response(self, request, *, timeout):
+        hosts.append(request.host)
+        return urllib.response.addinfourl(io.BytesIO(bodies[request.host]), Message(), request.full_url, 200)
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", open_response)
+    resolver = li.Resolver([], discover.PoliteClient(min_interval=0), today=TODAY, dry_run=True)
+    for company in ("Example Co", "DemoOrg S.L."):
+        assert resolver.roles_for(company) is None
+    assert sorted(hosts) == sorted(bodies)
+
+
 def test_cached_identity_is_rechecked_and_outage_does_not_erase_board():
     good = _identity_responses()
     assert li.Resolver([], fake_client(overrides=good), today=TODAY).roles_for("SampleCorp")
@@ -157,12 +174,12 @@ def test_ingest_discovers_unknown_company_and_keeps_the_score_gate(env, tmp_path
         assert con.execute("SELECT COUNT(*) FROM opportunities WHERE status='To Apply'").fetchone()[0] == 0
 
 
-def test_fixture_database_before_after_measurement(env, tmp_path, capsys):
+def test_fixture_database_before_after_measurement(env, tmp_path):
     # Four real fixture cards, saved without JDs as the old unknown-company path did.
     cards, _ = li.parse(_eml())
     discover.ingest([li.card_role(c, c["company"]) for c in cards[:4]], today=TODAY)
-    before = triage.run_daily(make_profile())["needs_jd"]
-    assert len(before) == 4
+    before = triage.run_daily(make_profile())
+    assert (len(before["needs_jd"]), len(before["scored"])) == (4, 0)
     targets = tmp_path / "missing.yaml"
     responses = {
         **_identity_responses(),
@@ -186,8 +203,8 @@ def test_fixture_database_before_after_measurement(env, tmp_path, capsys):
     assert all(not discover.is_never_fetch(url) for url in calls)
     assert not li.resolve_pending(targets_path=str(targets), today=TODAY,
                                   client=fake_client(overrides=responses))["resolved"]
-    print("fixture measurement: needs_jd 4 -> 2; resolved 0 -> 2")
-    assert "needs_jd 4 -> 2" in capsys.readouterr().out
+    print(f"fixture measurement: needs_jd {len(before['needs_jd'])} -> {len(after['needs_jd'])}; "
+          f"scored {len(before['scored'])} -> {len(after['scored'])}; resolved {len(result['resolved'])}")
 
 
 def test_discovered_postings_use_the_existing_location_disambiguation():

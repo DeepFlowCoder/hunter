@@ -11,7 +11,7 @@ a JD.md so `triage.py daily` scores it unchanged.
 
 Sources (public posting APIs, no credentials):
   greenhouse  https://boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true, or for a
-              filtered target the list without content plus /jobs/<id> for kept roles
+              filtered or oversized board the list without content plus /jobs/<id> for kept roles
   lever       https://api.lever.co/v0/postings/<token>?mode=json
   ashby       https://api.ashbyhq.com/posting-api/job-board/<token>?includeCompensation=true
   own-site    Amazon, Google, Microsoft; verified Workday, Eightfold, BambooHR,
@@ -48,7 +48,8 @@ if __name__ == "__main__":
     # tooling.discover. Register it under that name, or Role and FetchError load twice and stop matching.
     sys.modules.setdefault("tooling.discover", sys.modules[__name__])
 
-from tooling import geography, pipeline_db, source_reports, source_waits, state_file
+from tooling import geography, large_boards, pipeline_db, source_reports, source_waits, state_file
+from tooling.large_boards import FetchError, ResponseTooLarge
 from tooling.role_render import render_jd, render_readme
 from tooling.geography import CITY_ALIASES, COUNTRIES, fold as _fold, has as _has, in_geo as _in_geo  # noqa: F401 (reached as d.CITY_ALIASES, d._fold, d._has by career_sites and referrals.fingerprint)
 
@@ -102,13 +103,6 @@ class Role:
         return asdict(self)
 
 
-class FetchError(Exception):
-    def __init__(self, url, reason, status=None, retry_at=None):
-        super().__init__(f"{reason} ({url})")
-        self.retry_at = retry_at
-        self.url, self.reason, self.status = url, reason, status
-
-
 # ---------- polite HTTP ----------
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -117,7 +111,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _urllib_open(url, timeout, *, data=None):
+def _urllib_open(url, timeout, *, data=None, remaining=None):
     """Public GET or JSON search POST; no cookies, auth or redirects."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT,
                                                "Accept": "application/json, text/html;q=0.9",
@@ -125,10 +119,7 @@ def _urllib_open(url, timeout, *, data=None):
                                  data=data)
     try:
         with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as r:
-            body = r.read(MAX_RESPONSE_BYTES + 1)
-            if len(body) > MAX_RESPONSE_BYTES:
-                raise FetchError(url, "response exceeds size limit")
-            return r.status, dict(r.headers), body
+            return r.status, dict(r.headers), large_boards.read_body(r, url, MAX_RESPONSE_BYTES, remaining)
     except urllib.error.HTTPError as e:
         with e:
             return e.code, dict(e.headers or {}), b""
@@ -143,7 +134,7 @@ class PoliteClient:
 
     def __init__(self, opener=None, sleep=time.sleep, clock=time.monotonic,
                  min_interval=MIN_INTERVAL, timeout=TIMEOUT, retries=RETRIES, backoff=BACKOFF, wall_clock=time.time):
-        self.opener = opener or _urllib_open
+        self.opener, self._uses_urllib = opener or _urllib_open, opener is None or opener is _urllib_open
         self.sleep, self.clock = sleep, clock
         self.min_interval, self.timeout = min_interval, timeout
         self.retries, self.backoff = retries, backoff
@@ -182,19 +173,20 @@ class PoliteClient:
         del self._deferred[host]
         return True
 
-    def _wait_for_host(self, host):
+    def _wait_for_host(self, host, url, deadline):
         last = self._last.get(host)
         if last is not None:
             gap = self.clock() - last
             interval = max(self.min_interval, self._limits.get(host, (0, 0))[0],
                            MICROSOFT_INTERVAL if host == MICROSOFT_HOST else 0)
             if gap < interval:
+                large_boards.time_left(self.clock, url, deadline, wait=interval - gap)
                 self.sleep(interval - gap)
-        self._last[host] = self.clock()
 
-    def get_json(self, url) -> Any:
-        body = self.get_text(url)
-        return self._json(url, body)
+    def get_json(self, url, *, deadline=None) -> Any:
+        payload = self._json(url, self.get_text(url, deadline=deadline))
+        large_boards.time_left(self.clock, url, deadline)
+        return payload
 
     def post_json(self, url, payload) -> Any:
         """Workday's public search uses POST; share every GET transport limit."""
@@ -207,7 +199,7 @@ class PoliteClient:
         except ValueError as e:
             raise FetchError(url, f"invalid JSON: {e}")
 
-    def get_text(self, url, *, data=None) -> str:
+    def get_text(self, url, *, data=None, deadline=None) -> str:
         """Shared bounded transport for public HTML, JSON and search POSTs."""
         host = urllib.parse.urlsplit(url).netloc
         if is_never_fetch(url):
@@ -223,24 +215,28 @@ class PoliteClient:
                     self._deferred_at[host] = self.clock() + remaining
                     self._deferred[host] = ("try later: HTTP 429 (source rate limited)", until if published else None)
             if host in self._deferred:
-                reason, deadline = self._deferred[host]
-                raise FetchError(url, reason, 429, deadline)
+                reason, retry_at = self._deferred[host]
+                raise FetchError(url, reason, 429, retry_at)
             if host == MICROSOFT_HOST and self._requests.get(host, 0) >= MICROSOFT_REQUEST_CAP:
                 raise FetchError(url, "try later: Microsoft per-run request cap reached")
             if host in self._limits and self._requests.get(host, 0) >= self._limits[host][1]:
                 raise FetchError(url, "try later: per-run request cap reached")
-            self._wait_for_host(host)
+            self._wait_for_host(host, url, deadline)
+            timeout = min(self.timeout, large_boards.time_left(self.clock, url, deadline))
+            self._last[host] = self.clock()
             self._requests[host] = self._requests.get(host, 0) + 1
             retry_after = None
             try:
-                status, headers, body = (self.opener(url, self.timeout) if data is None
-                                         else self.opener(url, self.timeout, data=data))
+                options = {} if data is None else {"data": data}
+                if deadline is not None and self._uses_urllib:
+                    options["remaining"] = lambda: large_boards.time_left(self.clock, url, deadline)
+                status, headers, body = self.opener(url, timeout, **options)
             except (urllib.error.URLError, OSError) as e:  # timeouts, DNS, resets
                 reason, status = f"network error: {e}", None
             else:
                 if 200 <= status < 300:
                     if len(body) > MAX_RESPONSE_BYTES:
-                        raise FetchError(url, "response exceeds size limit", status)
+                        raise ResponseTooLarge(url, status)
                     try:
                         return body.decode("utf-8")
                     except UnicodeError as e:
@@ -255,19 +251,21 @@ class PoliteClient:
                     if retry_after is not None:
                         reason += f"; Retry-After {retry_after:g}s"
                     duration = DEFERRED_WAIT if retry_after is None else retry_after
-                    deadline = None if retry_after is None else now + retry_after
-                    self._deferred[host] = reason, deadline
+                    retry_at = None if retry_after is None else now + retry_after
+                    self._deferred[host] = reason, retry_at
                     self._deferred_at[host] = self.clock() + duration
-                    if deadline is not None or host != MICROSOFT_HOST:
+                    if retry_at is not None or host != MICROSOFT_HOST:
                         self._seen_until[host] = now + duration
-                        self.waits.remember(host, now + duration, deadline is not None, now)
-                    raise FetchError(url, reason, status, deadline)
+                        self.waits.remember(host, now + duration, retry_at is not None, now)
+                    raise FetchError(url, reason, status, retry_at)
                 if status not in RETRY_STATUS:
                     raise FetchError(url, reason, status)  # 404 etc: retrying won't help
                 retry_after = source_waits.retry_after(headers, self.wall_clock())
             if attempt == self.retries:
                 raise FetchError(url, f"{reason} after {self.retries + 1} attempts", status)
-            self.sleep(min(retry_after if retry_after is not None else delay, MAX_RETRY_AFTER))
+            pause = min(retry_after if retry_after is not None else delay, MAX_RETRY_AFTER)
+            large_boards.time_left(self.clock, url, deadline, wait=pause)
+            self.sleep(pause)
             delay *= 2
         raise AssertionError("unreachable")  # pragma: no cover
 
@@ -372,12 +370,15 @@ def parse_greenhouse(payload, company, board) -> list[Role]:
     for j in (payload or {}).get("jobs") or []:
         loc = ((j.get("location") or {}).get("name") or "").strip()
         remote = True if "remote" in loc.lower() else None
+        url = j.get("absolute_url")
+        if url is not None and not isinstance(url, str):
+            raise FetchError(greenhouse_list_url(board), "source changed: invalid Greenhouse posting URL")
         roles.append(Role(
             source="greenhouse", company=company, board=board,
             external_id=str(j.get("id") or ""), title=(j.get("title") or "").strip(),
             location=loc, remote=remote, workplace="remote" if remote else "",
             comp=None,  # the list endpoint publishes no pay fields; pay text stays in the JD
-            url=j.get("absolute_url") or "",
+            url=url or "",
             posted_at=_date(j.get("first_published") or j.get("updated_at")),
             description=html_to_text(j.get("content") or "")))
     return roles
@@ -942,32 +943,41 @@ def ingest(roles, today=None, dry_run=False) -> dict[str, Any]:
     return stats
 
 
-def fetch_greenhouse(client, target) -> list[Role]:
-    """Large boards (MongoDB, Fever) exceed MAX_RESPONSE_BYTES with content=true.
-
-    A filtered target reads the list without content, then one detail per role
-    that passes its filters; the other roles come back without a description.
-    Unfiltered, every role needs its description, so one content=true request
-    stays cheapest.
-    """
-    board, company = target["board"], target["company"]
-    if not any(target.get(k) for k in ("title_include", "title_exclude", "location_include")):
-        return parse_greenhouse(client.get_json(greenhouse_url(board)), company, board)
+def greenhouse_summaries(read, company, board) -> list[Role]:
     url = greenhouse_list_url(board)
-    roles = parse_greenhouse(client.get_json(url), company, board)
-    kept = [r for r in roles if r.title and r.external_id and keep_role(r, target)]
+    payload = large_boards.greenhouse_index(read, url)
+    with large_boards.posting_shape(url):
+        return parse_greenhouse(payload, company, board)
+
+
+def fetch_greenhouse(client, target) -> list[Role]:
+    """Use the light index before details when filters or the response ceiling require it."""
+    board, company = target["board"], target["company"]
+    filtered = large_boards.greenhouse_filtered(target)
+    if not filtered:
+        try:
+            return parse_greenhouse(client.get_json(greenhouse_url(board)), company, board)
+        except ResponseTooLarge:
+            pass
+    url = greenhouse_list_url(board)
+    read = large_boards.bounded_reader(client)
+    roles = greenhouse_summaries(read, company, board)
+    if not filtered and not roles:
+        raise FetchError(url, "source changed: oversized Greenhouse board returned no postings")
+    kept = [r for r in roles if keep_role(r, target)] if filtered else roles
     if len(kept) > GREENHOUSE_DETAIL_CAP:
         raise FetchError(url, f"{len(kept)} roles pass the filters (cap {GREENHOUSE_DETAIL_CAP}); "
                               "narrow title_include")
     for role in kept:
-        # The id becomes a URL path segment: never let the source shape it.
-        if not role.external_id.isdigit():
-            raise FetchError(url, "source changed: invalid Greenhouse job id")
         url = greenhouse_job_url(board, role.external_id)
-        detail = client.get_json(url)
+        detail = read(url)
         if not isinstance(detail, dict) or str(detail.get("id")) != role.external_id:
             raise FetchError(url, "source changed: Greenhouse detail id changed")
-        role.description = html_to_text(detail.get("content") or "")
+        content = detail.get("content")
+        with large_boards.posting_shape(url):
+            role.description = html_to_text(content) if isinstance(content, str) else ""
+        if not role.description:
+            raise FetchError(url, "source changed: Greenhouse missing detail content")
     return roles
 
 
@@ -981,8 +991,7 @@ def fetch_target(client, target) -> list[Role]:
         roles = fetch_greenhouse(client, target)
     else:
         url_for, parse = ADAPTERS[target["ats"]]
-        payload = client.get_json(url_for(target["board"]))
-        roles = parse(payload, target["company"], target["board"])
+        roles = large_boards.read_postings(client, target, url_for(target["board"]), parse)
     for r in roles:
         r.meta = dict(target.get("meta") or {})
     return roles
