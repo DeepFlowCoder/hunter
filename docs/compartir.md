@@ -141,6 +141,10 @@ the record is named «Hunter: búsqueda de empleo», a name only TestFlight and 
 named «Interno», or a single internal group of any name; when the group has automatic distribution, `testflight.py`
 leaves adding the build to Apple. Last the key: the Account Holder requests access once in Users and Access →
 Integrations → App Store Connect API, then generates a team key with Admin access, whose `.p8` downloads only once.
+The team also needs at least one registered device (Certificates, Identifiers & Profiles → Devices, by the iPhone's
+UDID): the archive signs for development before the export signs for the App Store, and without a device Apple makes no
+development profile, so `xcodebuild archive` stops with "Your team has no devices from which to generate a
+provisioning profile".
 
 **Builds expire after 90 days.** `testflight-renew.yml` runs daily on main without any secret and starts
 `testflight-rebuild.yml` on the newest stable tag (the environment refuses main, so the rebuild runs on the tag).
