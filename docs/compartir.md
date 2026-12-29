@@ -118,9 +118,9 @@ things for the iPhone, after the Mac release is published.
 1. Job `testflight` of `.github/workflows/version.yml` waits for `publicar`, then runs `tooling/testflight_upload.sh`:
    it generates the project with the pinned XcodeGen (as `ios.yml` does), archives with automatic cloud signing
    (`xcodebuild -allowProvisioningUpdates` with the API key), exports with `destination` set to `upload`, waits for
-   Apple to process the build and adds it to the internal TestFlight group (`tooling/testflight.py`). The bundle ids,
-   the App Group and the push capability are registered by the same signing run, from the entitlements of
-   `ios/project.yml`. A test version (`-prueba.N`) has no iPhone build: its number is not numeric.
+   Apple to process the build and adds it to the internal TestFlight group (`tooling/testflight.py`). The extensions'
+   bundle ids and the capabilities of all four are registered by the same signing run, from the entitlements of
+   `ios/project.yml`; the App Group itself is not (see «Setting it up» below). A test version (`-prueba.N`) has no iPhone build: its number is not numeric.
 2. **The iPhone shows the Mac's version.** `MARKETING_VERSION` is `tooling/version.py`'s `VERSION`; the build number
    is `version.sparkle_version`. A rebuild of the same version raises the last of three numbers (1.12, then 1.12.1,
    1.12.2), because iOS takes one to three integers and a build number must keep rising.
@@ -144,7 +144,11 @@ Integrations → App Store Connect API, then generates a team key with Admin acc
 The team also needs at least one registered device (Certificates, Identifiers & Profiles → Devices, by the iPhone's
 UDID): the archive signs for development before the export signs for the App Store, and without a device Apple makes no
 development profile, so `xcodebuild archive` stops with "Your team has no devices from which to generate a
-provisioning profile".
+provisioning profile". The App Group `group.io.github.deepflowcoder.hunter` is registered by hand too (Identifiers →
+App Groups) and assigned to the app and its three extensions (`.widget`, `.notificationservice`, `.share`) in each App
+ID's App Groups → Configure: signing with the API key registers the extensions' App IDs and turns the capability on,
+but never creates the group, and the archive then stops with "doesn't match the entitlements file's value for the
+com.apple.security.application-groups entitlement".
 
 **Builds expire after 90 days.** `testflight-renew.yml` runs daily on main without any secret and starts
 `testflight-rebuild.yml` on the newest stable tag (the environment refuses main, so the rebuild runs on the tag).
