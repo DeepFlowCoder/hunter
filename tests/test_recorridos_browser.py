@@ -215,6 +215,41 @@ def test_a_draft_goes_through_its_review_with_a_recorded_reply_and_every_claim_t
     assert "⚠" not in seen
 
 
+def test_a_marked_cover_note_is_cleared_from_step_two_and_then_saved(synthetic, person):
+    """Protects: a cover note marked «2 frases sin respaldo» on step 2 can still be approved (docs/drafting.md «Cómo se
+    rastrea cada afirmación»). Intent: the person who checked the marked sentences saw the marks stay and no way to save
+    the note, and did not know what step 2 was for. Step 2 says it, Verificar de nuevo says the marks remain, a true
+    figure goes into the master CV on the person's own save, an unwanted sentence leaves in one click, and the note saves."""
+    key = synthetic.info["marked"]
+    person.go(synthetic, f"/borrador?k={quoted(key)}")
+    person.navigated(lambda: person.press("Revisar lo que se enviará"))
+    person.page.eval("document.querySelector('input[name=confirmo]').click()")
+    person.navigated(lambda: person.press_starting("Enviar a"))
+    person.wait_to_see("Nota de presentación")
+    person.visit(f"/vacante?k={quoted(key)}&paso=2")
+    seen = person.sees()
+    assert "Aquí mandas tu postulación desde la página de la empresa" in seen
+    assert "2 frases sin respaldo: quítalas o agrégalas a tu CV maestro para aprobarla" in seen
+    person.navigated(lambda: person.press("Revisar y aprobar la nota"))
+    person.navigated(lambda: person.press("Verificar de nuevo"))
+    seen = person.sees()
+    assert "2 frases siguen sin respaldo" in seen and "Verificado de nuevo" not in seen and "Guardar nota" not in seen
+    person.navigated(lambda: person.press("Quitar esta frase"))  # the first marked one: the reworded team size
+    seen = person.sees()
+    assert "I coordinated 6 analysts" not in seen and "I have trained 20 analysts in forecasting." in seen
+    person.navigated(lambda: person.press("Es cierta: agregarla a mi CV maestro"))
+    assert "Agregué al final: «I have trained 20 analysts in forecasting.»" in person.sees()
+    assert person.page.eval("document.getElementById('texto').value").endswith("\n- I have trained 20 analysts in forecasting.\n")
+    person.navigated(lambda: person.press("Guardar CV maestro"))
+    seen = person.sees()
+    assert person.where() == f"/borrador?k={quoted(key)}"
+    assert "2 de 2 afirmaciones salen de tu CV maestro o tu banco" in seen and "Quitar esta frase" not in seen
+    person.navigated(lambda: person.press("Guardar nota"))
+    assert "Guardado en CoverLetter_" in person.sees()
+    person.visit(f"/vacante?k={quoted(key)}&paso=2")
+    assert "Aprobada por ti" in person.sees() and "sin respaldo" not in person.sees()
+
+
 def test_tus_datos_leave_one_mac_and_arrive_whole_on_a_new_one(synthetic, person, tmp_path_factory):
     """Protects: «Exportar mis datos» gives a .zip and «Importar» on a new Mac shows the same roles
     (docs/compartir.md: Tus datos)."""

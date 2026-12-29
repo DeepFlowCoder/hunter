@@ -435,6 +435,38 @@ def edit(row, result, draft_id, part, text):
     return review(row, result, saved)
 
 
+def _open_note(row, draft_id):
+    saved = load(row, draft_id)
+    if saved["kind"] != "application":
+        raise ValueError("Ese borrador no tiene nota.")
+    if saved["approved"].get("note"):
+        raise ValueError("Ya guardaste esa versión; redacta otra para cambiarla.")
+    return saved
+
+
+def unbacked(row, result, draft_id, sentence):
+    """`sentence` when the note's review flags it now; ValueError otherwise. Only such a sentence may be offered to
+    the master CV's editor, where the person decides whether it is true and saves it."""
+    saved = _open_note(row, draft_id)
+    if not any(c["status"] == "flag" and c["text"] == sentence for c in review(row, result, saved)["note"]):
+        raise ValueError("Esa frase ya no está marcada en la nota.")
+    return sentence
+
+
+def drop_sentence(row, result, draft_id, sentence):
+    """The note without one of its sentences, kept as the person's edit and checked again."""
+    saved = _open_note(row, draft_id)
+    note = saved["edited"].get("note", saved["output"]["cover_note"])
+    if sentence not in claims.sentences(note):
+        raise ValueError("Esa frase ya no está en la nota.")
+    start = note.index(sentence)
+    lines = [re.sub(r"[ \t]{2,}", " ", line).strip() for line in (note[:start] + note[start + len(sentence):]).split("\n")]
+    rest = re.sub(r"\n{3,}", "\n\n", "\n".join(line for line in lines if not re.fullmatch(r"[-*•]|\d+[.)]", line))).strip()
+    if not rest:
+        raise ValueError("Es la única frase de la nota: escribe la tuya en el cuadro o pide otra versión.")
+    return edit(row, result, draft_id, "note", rest)
+
+
 def _anchors(before, line):
     """The model's "before" must be (nearly) the whole variant line, verbatim."""
     return claims.quoted(before, line) and len(bank.norm(before)) >= 0.6 * len(bank.norm(line))

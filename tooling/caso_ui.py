@@ -82,7 +82,7 @@ def _note_parts(row, result, saved):
     changes_html = (f"<ul>{''.join(changes)}</ul>" if changes else f"<p class=hint>Sin cambios a {_edited(saved)}.</p>")
     note = (("<span class=\"chip is-ok\">Aprobada por ti</span> " if approved else "")
             + _chip(not flagged, "Pasó su revisión", f"{ui_text.n(flagged, 'frase sin respaldo', 'frases sin respaldo')}: "
-                    "corrígela para poder aprobarla")
+                    + ("quítala o agrégala" if flagged == 1 else "quítalas o agrégalas") + " a tu CV maestro para aprobarla")
             + f"<p>{_sentence_marks(state['note'])}</p>")
     return (note + f"<p><a href=\"/borrador?k={_k(row)}\">Revisar y aprobar la nota</a></p>"), changes_html
 

@@ -17,14 +17,34 @@ def _provider(use):
     return providers.PROVIDERS[second_reader.selection(use)["provider"]]
 
 
-def checks_html(checked):
+def checks_html(checked, actions=None):
+    """Each traced sentence with its source and each flagged one with its reason; `actions(check)` adds the controls
+    that clear a flag under it."""
     out = []
     for c in checked:
         if c["status"] == "ok":
             out.append(f'<p>✓ {e(c["text"])}<br><span class=hint>{e(c["source"])}: «{e(c["quote"])}»</span></p>')
         elif c["status"] == "flag":
-            out.append(f'<p class=warn><span class=visually-hidden>⚠ </span>{e(c["text"])}<br><span class=hint>{e(c["reason"])}</span></p>')
+            body = f'<span class=visually-hidden>⚠ </span>{e(c["text"])}<br><span class=hint>{e(c["reason"])}</span>'
+            out.append(f'<div class=warn>{body}{actions(c)}</div>' if actions else f'<p class=warn>{body}</p>')
     return ''.join(out)
+
+
+def unbacked_actions(h, base):
+    """The two ways out of a flagged note sentence: drop it, or take it to the master CV's editor, where the person
+    decides it is true and saves it; the note then traces it like any other line of the master."""
+    return lambda c: ('<div class=row>'
+                      f'<form method=post action=/borrador/quitar>{hidden(h, **base, frase=c["text"])}<button>Quitar esta frase</button></form>'
+                      f'<form method=post action=/borrador/maestro>{hidden(h, **base, frase=c["text"])}'
+                      '<button>Es cierta: agregarla a mi CV maestro</button></form></div>')
+
+
+def _flags_left(state, part):
+    if part.startswith('answer:'):
+        checks = next((x['checks'] for x in state['answers'] if x['id'] == part.removeprefix('answer:')), [])
+    else:
+        checks = state['note' if part == 'note' else 'message']
+    return sum(c['status'] == 'flag' for c in checks)
 
 
 def summary(checked):
@@ -42,6 +62,8 @@ class Views:
             rutas.Route("POST", "/borrador/revisar", self.review),
             rutas.Route("POST", "/borrador/redactar", self.create),
             rutas.Route("POST", "/borrador/editar", self.edit),
+            rutas.Route("POST", "/borrador/quitar", self.drop),
+            rutas.Route("POST", "/borrador/maestro", self.to_master),
             rutas.Route("POST", "/borrador/cv", self.save_cv),
             rutas.Route("POST", "/borrador/nota", self.save_note),
             rutas.Route("POST", "/borrador/respuestas", self.save_answers),
@@ -131,8 +153,10 @@ class Views:
             out.append('<button class=p>Guardar CV ajustado</button><p class=hint>Crea una versión nueva junto a tu CV editable y guarda un registro de los cambios en tu carpeta de CV.</p></form>')
         else:
             out.append('<p>Ningún cambio está rastreado; pide otra versión.</p></form>')
-        out.append('<section class=box><h3>Nota de presentación</h3>' + summary(state['note']) + checks_html(state['note']))
-        if saved['approved'].get('note'):
+        approved = saved['approved'].get('note')
+        out.append('<section class=box><h3>Nota de presentación</h3>' + summary(state['note'])
+                   + checks_html(state['note'], None if approved else unbacked_actions(h, base)))
+        if approved:
             href = applications.official_url(row)
             out.append(f'<p>✓ Guardada como <code>{e(saved["approved"]["note"])}</code>.</p>'
                        + self.pdf(h, row, saved['approved']['note'], 'de la nota') +
@@ -277,8 +301,14 @@ class Views:
             row = self.row(form)
             saved = drafting.load(row, form.get('id', ''))
             part = form.get('parte', '')
-            drafting.edit(row, self.score(row), saved['id'], part, form.get('texto') or form.get('texto_' + part.removeprefix('answer:'), ''))
-            h._flash('ok', 'Verificado de nuevo con tu CV maestro y tu banco.')
+            state = drafting.edit(row, self.score(row), saved['id'], part, form.get('texto') or form.get('texto_' + part.removeprefix('answer:'), ''))
+            left = _flags_left(state, part)
+            # Checking the same text again finds the same marks: say so, never a green «verificado» over them.
+            if left:
+                h._flash('err', f'{ui_text.n(left, "frase sigue", "frases siguen")} sin respaldo en tu CV maestro o tu banco. '
+                                'Quita cada una o, si es cierta, agrégala a tu CV maestro.')
+            else:
+                h._flash('ok', 'Verificado de nuevo con tu CV maestro y tu banco.')
         except LookupError:
             return h._plain(404, 'No encuentro esa vacante.')
         except (ValueError, OSError) as exc:
@@ -287,6 +317,31 @@ class Views:
             return h._redirect(self.url(row) if row else '/')
         h._redirect(self.url(row) + ('#respuestas' if saved['kind'] == drafting.ANSWERS else '') if saved['kind'] in ('application', drafting.ANSWERS)
                     else self.message_url(row, saved['kind'], saved['id']))
+
+    def drop(self, h, form):
+        try:
+            row = self.row(form)
+            drafting.drop_sentence(row, self.score(row), form.get('id', ''), form.get('frase', ''))
+            h._flash('ok', 'Quité la frase y verifiqué la nota de nuevo.')
+        except LookupError:
+            return h._plain(404, 'No encuentro esa vacante.')
+        except (ValueError, OSError) as exc:
+            h._flash('err', str(exc))
+        h._redirect('/borrador?k=' + urllib.parse.quote(form.get('k', ''), safe=''))
+
+    def to_master(self, h, form):
+        """A flagged sentence the person says is true goes to the master CV's editor (documents_ui.maestro), which
+        shows it added at the end and saves nothing until «Guardar CV maestro»; saving brings the person back here."""
+        try:
+            row = self.row(form)
+            line = drafting.unbacked(row, self.score(row), form.get('id', ''), form.get('frase', ''))
+        except LookupError:
+            return h._plain(404, 'No encuentro esa vacante.')
+        except (ValueError, OSError) as exc:
+            h._flash('err', str(exc))
+            return h._redirect('/borrador?k=' + urllib.parse.quote(form.get('k', ''), safe=''))
+        h.sess['maestro_agregar'] = {'line': line, 'volver': self.url(row)}
+        h._redirect('/documentos/maestro')
 
     def save_cv(self, h, form):
         self._approve(h, form, lambda row, result: drafting.approve_cv(

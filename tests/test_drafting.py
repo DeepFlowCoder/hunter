@@ -1,3 +1,4 @@
+import html
 import io
 import json
 from pathlib import Path
@@ -204,6 +205,74 @@ def test_http_drafts_copy_open_and_ask_without_sending(running, monkeypatch, stu
     page = b.get(destination)[2]
     assert "Borrador de Claude, verificado" in page and "me gustaría saber si puedes referirme" in page
     assert _db(running, "SELECT * FROM outreach") == []
+
+
+MARKED = ("I coordinated 6 analysts spread over 3 countries.", "I have trained 20 analysts in forecasting.")
+
+
+def _on(page, sentence):
+    """The forms under one flagged sentence of the note."""
+    return {"forms": [f for f in read(page).forms if f["fields"].get("frase") == sentence]}
+
+
+def test_a_marked_note_is_cleared_by_removing_or_adding_each_sentence_and_then_saved(running, monkeypatch, tmp_path):
+    """Intent: someone stuck on step 2 «Abre y llena» saw «2 frases sin respaldo», checked the note again and kept
+    both marks, a green «verificado» and no way to save it. Each marked sentence now has its two ways out: remove it,
+    or call it true and add it to the master CV in its editor, saved only on their click, after which the note traces
+    it, saves and step 2 fills it."""
+    b = running.browser
+    key = _key(running, "Senior Program Manager, Operations")
+    setup_material(app_core.find_row(key, running.targets))
+    (tmp_path / "cv-variants").mkdir(exist_ok=True)
+    (tmp_path / "cv-variants" / "Program-Regulated.md").write_text(VARIANT)
+    url = "/borrador?k=" + urllib.parse.quote(key, safe="")
+    step = "/vacante?" + urllib.parse.urlencode({"k": key, "paso": "2"})
+    csrf = b.csrf()
+    b.post("/disposicion", dict(csrf=csrf, k=key, d="aplicar", volver="/"))
+    page = b.post("/borrador/revisar", dict(csrf=csrf, k=key, tipo="application"))[2]
+    revision = re.search(r'name="revision" value="([^"]+)"', page).group(1)
+    rec.gmail_alerts.Keychain(service=rec.KEYCHAIN_SERVICE).set(rec.KEYCHAIN_ACCOUNT, "synthetic-test-credential")
+    note = [{"source": "", "text": "Hola equipo: me interesa la vacante."},
+            {"source": "M3", "text": "Built a capacity model in SQL that cut waiting times by 12%."},
+            {"source": "M4", "text": MARKED[0]}, {"source": "M4", "text": MARKED[1]}]
+    monkeypatch.setattr(drafting.coach, "call_api", fake_api({**OUTPUT, "cover_note": note}, []))
+    b.post("/borrador/redactar", dict(csrf=csrf, k=key, tipo="application", revision=revision, confirmo="si"))
+    assert finish_claude(running) == url
+    page = b.get(step)[2]
+    assert "Hunter llena tus datos, tu CV y, si ya la aprobaste, tu nota." in page
+    assert "2 frases sin respaldo: quítalas o agrégalas a tu CV maestro para aprobarla" in page
+    page = b.get(url)[2]
+    assert "Guardar nota" not in page
+    assert [len(_on(page, s)["forms"]) for s in MARKED] == [2, 2]
+    draft_id = drafting.drafts(app_core.find_row(key, running.targets))[0]["id"]
+    text = html.unescape(re.search(r'name=texto>([^<]*)</textarea>', page).group(1))
+    b.post("/borrador/editar", dict(csrf=csrf, k=key, id=draft_id, parte="note", texto=text))
+    page = b.get(url)[2]
+    assert ('<p class="flash err">2 frases siguen sin respaldo en tu CV maestro o tu banco. Quita cada una o, si es '
+            'cierta, agrégala a tu CV maestro.</p>') in page and "Verificado de nuevo" not in page
+    status, headers, _ = press(b, _on(page, MARKED[1]), "Es cierta: agregarla a mi CV maestro")
+    assert (status, headers["Location"]) == (303, "/documentos/maestro")
+    assert drafting.master_path().read_text() == MASTER
+    shown = b.get("/documentos/maestro")[2]
+    typed = html.unescape(re.search(r'name=texto rows=24 spellcheck=false>([^<]*)</textarea>', shown).group(1))
+    assert typed == MASTER + f"- {MARKED[1]}\n"  # in the editor, not saved yet
+    editor = read(shown)
+    form, _ = button(editor, "Guardar CV maestro")
+    assert form["fields"]["volver"] == url
+    status, headers, _ = press(b, editor, "Guardar CV maestro", texto=typed)
+    assert (status, headers["Location"]) == (303, url)
+    page = b.get(url)[2]
+    assert f"CV maestro · línea 6: «{MARKED[1]}»" in page and not _on(page, MARKED[1])["forms"]
+    press(b, _on(page, MARKED[0]), "Quitar esta frase")
+    page = read(b.get(url)[2])
+    assert not [f for f in page.forms if "frase" in f["fields"]]
+    press(b, page, "Guardar nota")
+    row = app_core.find_row(key, running.targets)
+    saved = documents.role_root(row) / drafting.load(row, draft_id)["approved"]["note"]
+    assert saved.read_text() == ("Hola equipo: me interesa la vacante. Built a capacity model in SQL that cut waiting "
+                                 f"times by 12%. {MARKED[1]}\n")
+    page = b.get(step)[2]
+    assert "Aprobada por ti" in page and "sin respaldo" not in page
 
 
 def test_a_message_says_what_a_draft_lacks_and_a_refused_review_stays_on_it(running):

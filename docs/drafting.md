@@ -76,11 +76,17 @@ las historias que se enviaron:
 - Also, «before» must be a line of your variant (or of your master while it stands
   in for one), and the quotes must appear in the posting.
 
-Lo que no se rastrea se marca con ⚠ y su motivo. **Nunca se guarda ni se ofrece
-para copiar:** un cambio marcado no se puede incluir, y la nota o el mensaje con
-marcas se corrige en el cuadro de edición y se verifica de nuevo. La verificación
-es conservadora: una reformulación libre o en otro idioma puede quedar marcada
-aunque sea cierta; acércala a la redacción de tu CV maestro.
+What does not trace is marked ⚠ with its reason. **It is never saved or offered for
+copying:** a marked change cannot be included, and a marked note or message is fixed
+in its edit box and checked again with **Verificar de nuevo**, which says how many
+sentences are still unbacked instead of reporting success over them. The check is
+conservative: a free rewording, or one in another language, can stay marked even
+when it is true. So each marked sentence of the note carries two ways out:
+**Quitar esta frase** removes it in one click, and **Es cierta: agregarla a mi CV
+maestro** opens the master's editor (Documentos → Maestro) with the sentence added
+at the end. Nothing is saved until **Guardar CV maestro**, which returns to the
+note, where the sentence now traces to its new line: a fact the master does not say
+goes into a draft only after the person confirms it and adds it to the master CV.
 
 ## Qué se guarda
 
