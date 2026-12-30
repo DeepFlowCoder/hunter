@@ -942,9 +942,8 @@ def remember(fields, decisions, row, today, path=None):
         if field["kind"] not in {"text", "textarea"} | CHOICE_KINDS or not _clean(field["label"]):
             continue
         group = "choice" if field["kind"] in CHOICE_KINDS else "text"
-        pid = hashlib.sha256(f"{respuestas_datos.qid(field['label'], _clean(field['label']))}|{group}".encode()).hexdigest()[:12]
-        item = respuestas_datos.pending_match(items, pid, field["label"], group)
-        entry = {"id": item["id"] if item else pid, "question": field["label"], "kind": group, "options": field["options"],
+        item, pid = respuestas_datos.pending_match(items, field["label"], group, _clean)
+        entry = {"id": pid, "question": field["label"], "kind": group, "options": field["options"],
                  "key": row["key"], "company": row.get("company") or "", "seen_on": today}
         if item:
             item.update(entry)

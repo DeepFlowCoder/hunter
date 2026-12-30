@@ -925,19 +925,22 @@ def test_two_spellings_the_menus_read_as_one_question_keep_their_own_records_and
 
 
 def test_files_of_the_earlier_version_are_kept_whole_when_the_same_questions_come_back(tmp_path):
-    # Intent: updating loses nothing: an earlier pending list (ids by the cleaned words) and two earlier answers that only the new reading tells
-    # apart are read as they were; seeing «Experience with C++» again lists it once, and C# stays its own entry.
+    # Intent: updating loses nothing. The earlier version listed «Experience with C++» under the id of its cleaned words, «experience with c»
+    # (typed here from that rule); seeing it again lists it once under that id, and «C» and «C#», which that id also fits, get entries of their own.
     pend, store = tmp_path / "preguntas.json", tmp_path / "postular.yaml"
-    earlier = lambda q: hashlib.sha256(f"{prefill._clean(q)}|choice".encode()).hexdigest()[:12]
-    entries = [{"id": earlier(q), "question": q, "kind": "choice", "options": [], "key": "old", "company": "Example", "seen_on": "2025-12-01"}
-               for q in ("Experience with C#", "Experience with C++")]
-    pend.write_text(json.dumps(entries), encoding="utf-8")
+    legacy = hashlib.sha256(b"experience with c|choice").hexdigest()[:12]
+    pend.write_text(json.dumps([{"id": legacy, "question": "Experience with C++", "kind": "choice", "options": [], "key": "old", "company": "Example", "seen_on": "2025-12-01"}]), encoding="utf-8")
     store.write_text(yaml.safe_dump({"answers": [{"question": q, "answer": a, "scope": "all", "kind": "choice"} for q, a in (("Straße?", "Yes"), ("Strasse?", "No"))]}), encoding="utf-8")
-    field = {"id": "f1", "kind": "menu", "type": "listbox", "name": "", "label": "Experience with C++", "options": []}
-    prefill.remember([field], prefill.plan([field], {**ANA, "answers": []}, "k", "workday"), {"key": "k", "company": "Example"}, "2026-01-02", pend)
-    listed = prefill.pending(pend)
-    assert sorted(x["question"] for x in listed) == ["Experience with C#", "Experience with C++"]
-    assert {x["question"]: x["id"] for x in listed} == {x["question"]: x["id"] for x in entries}
+    seen = lambda label: prefill.remember([field(label)], prefill.plan([field(label)], {**ANA, "answers": []}, "k", "workday"), {"key": "k", "company": "Example"}, "2026-01-02", pend)
+    field = lambda label: {"id": "f1", "kind": "menu", "type": "listbox", "name": "", "label": label, "options": []}
+    seen("Experience with C++")
+    assert [(x["id"], x["question"]) for x in prefill.pending(pend)] == [(legacy, "Experience with C++")]
+    seen("Experience with C")
+    seen("Experience with C#")
+    listed = {x["question"]: x["id"] for x in prefill.pending(pend)}
+    assert sorted(listed) == ["Experience with C", "Experience with C#", "Experience with C++"] and len(set(listed.values())) == 3 and listed["Experience with C++"] == legacy
+    prefill.drop_pending(listed["Experience with C"], pend)
+    assert sorted(x["question"] for x in prefill.pending(pend)) == ["Experience with C#", "Experience with C++"]
     assert [x["answer"] for x in prefill.load_data(store)["answers"]] == ["Yes", "No"]
     prefill.delete_answer(prefill.answer_id({"question": "Strasse?", "scope": "all"}), store)
     assert [x["question"] for x in prefill.load_data(store)["answers"]] == ["Straße?"]
@@ -949,6 +952,9 @@ def test_other_portals_still_update_one_answer_for_a_question_with_and_without_i
     prefill.save_answer("Preferred shift", "Day", "all", "choice", store)
     prefill.save_answer("Preferred shift (required)", "Night", "all", "choice", store)
     assert [x["answer"] for x in prefill.load_data(store)["answers"]] == ["Night"]
+    prefill.save_answer("Área preferida", "Norte", "all", "choice", store)
+    prefill.save_answer("Area preferida", "Sur", "all", "choice", store)
+    assert [x["answer"] for x in prefill.load_data(store)["answers"] if "referida" in x["question"]] == ["Sur"]
 
 
 def test_the_id_of_an_ordinary_question_is_the_one_an_earlier_version_gave_it():
