@@ -181,7 +181,9 @@ final class JourneyTests: XCTestCase {
             XCUIDevice.shared.press(.home)
             Thread.sleep(forTimeInterval: 305)
             app.activate()
-            XCTAssertTrue(waitAsks(app, 2, timeout: 20), "coming back after five minutes asks Face ID again")
+            keep(app, "7a-back")
+            let seen = asks(app)
+            XCTAssertTrue(waitAsks(app, 2, timeout: 20), "coming back after five minutes asks Face ID again; asks read \(seen)")
             keep(app, "7-locked")
             XCTAssertTrue(matchFace(until: week, timeout: 90), "Face ID opens the deck again")
         }
@@ -198,6 +200,7 @@ final class JourneyTests: XCTestCase {
             XCUIDevice.shared.press(.home)
             Thread.sleep(forTimeInterval: 3)
             app.activate()
+            keep(app, "8b-back")
             // Looked at once, right after returning: the test's start address is the download itself, so WebKit may
             // restart that load a few seconds later and present a new sheet, which is not this one outliving the trip.
             XCTAssertFalse(sheet.exists, "the sheet does not outlive leaving the app")
