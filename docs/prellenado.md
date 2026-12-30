@@ -485,9 +485,21 @@ fuera de la lista (arriba) ya están.
 ## Límites conocidos
 
 - Las listas hechas a medida solo se eligen si abren al pulsarlas y dibujan
-  `role=option` (react-select y parecidas). Los selectores propios de Workday
-  (un botón con `aria-haspopup`) no son campos de texto ni listas
-  ARIA con `input`, así que se dejan para ti.
+  `role=option` (react-select y parecidas).
+- Los menús de Workday son botones con `aria-haspopup=listbox` y avisos con
+  caja de búsqueda (`data-automation-id=multiSelectContainer`). `form.js` los
+  lee como preguntas con su etiqueta (`kind: "menu"`, sin opciones: la lista
+  solo existe abierta). Hunter solo los llena con una respuesta tuya guardada a
+  esa misma pregunta (o un dato tuyo, si existe para su etiqueta): `press()`
+  abre la lista de esa pregunta y elige la única opción cuyo texto es
+  exactamente ese; en un aviso solo escribe ese texto en su caja de búsqueda y
+  lo quita si no aparece esa opción. Un botón que ya muestra una respuesta, dos
+  opciones iguales o dos listas abiertas se dejan para ti. Fechas y «Add» son
+  tuyos, y `press()` rechaza cualquier botón Submit, Save, Next, Continue, Add o
+  Review. El modelo del formulario (`agente_formulario`) no los ve.
+- Un campo cuya etiqueta dice que es para robots («This input is for robots
+  only») nunca se llena ni aparece en lo que te toca: ni `form.js` lo lee ni
+  `prefill.descriptors` lo deja pasar.
 - Workday vuelve a llenar solo al aparecer un paso nuevo (o una pregunta nueva)
   mientras esa pestaña siga abierta desde que pulsaste **Llenar**, y solo
   controles que sigan vacíos: lo que ya escribiste o elegiste no se toca ni se

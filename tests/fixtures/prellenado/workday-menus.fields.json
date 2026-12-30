@@ -1,0 +1,42 @@
+[
+ {
+  "id": "f0",
+  "kind": "text",
+  "type": "text",
+  "name": "legalNameSection_firstName",
+  "label": "First Name",
+  "options": []
+ },
+ {
+  "id": "f1",
+  "kind": "menu",
+  "type": "prompt",
+  "name": "searchBox",
+  "label": "How Did You Hear About Us?",
+  "options": []
+ },
+ {
+  "id": "f2",
+  "kind": "menu",
+  "type": "listbox",
+  "name": "countryDropdown",
+  "label": "Country/Territory",
+  "options": []
+ },
+ {
+  "id": "f3",
+  "kind": "menu",
+  "type": "listbox",
+  "name": "phone-device-type",
+  "label": "Phone Device Type",
+  "options": []
+ },
+ {
+  "id": "f4",
+  "kind": "menu",
+  "type": "listbox",
+  "name": "addressSection_countryRegion",
+  "label": "State",
+  "options": []
+ }
+]

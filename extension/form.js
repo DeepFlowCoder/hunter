@@ -10,9 +10,16 @@
   const SKIP = new Set(["hidden", "submit", "button", "image", "reset", "password"]);
   const IGNORE = /captcha|linkedindata|honeypot/i;
   const YES_NO = /^(yes|no|s[ií])$/i;
+  // A field the page says is a trap for robots: a person never sees it, so it is never filled and never listed as theirs.
+  const ROBOTS = /\bfor\s+robots?\b|\brobots?\s+only\b/i;
+  // Workday's own lists: a button that opens a role=listbox, and a prompt whose search box takes typed text before it offers options.
+  const PROMPT = "[data-automation-id=multiSelectContainer]";
+  const isDropdown = (n) => n instanceof HTMLButtonElement && (n.getAttribute("aria-haspopup") || "").toLowerCase() === "listbox";
+  const promptOf = (n) => (n instanceof HTMLInputElement && n.getAttribute("data-automation-id") === "searchBox" ? n.closest(PROMPT) : null);
+  const PLACEHOLDER = /^(select|choose|seleccion)/i;
   // Words of the buttons that move or send an application. A refused target is
   // never pressed, whatever the page calls it.
-  const REFUSED = /\b(submit|apply|next|continue|save|send|finish|review|enviar|postular|aplicar|siguiente|continuar|guardar|finalizar)\b/i;
+  const REFUSED = /\b(submit|apply|next|continue|save|send|finish|review|add|agregar|enviar|postular|aplicar|siguiente|continuar|guardar|finalizar)\b/i;
   const LABELISH = "label, legend, [class*='label'], [class*='Label'], [class*='question'], [class*='title']";
   const native = {
     input: Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set,
@@ -171,6 +178,7 @@
     if (type === "file" || type === "checkbox") return type;
     const auto = (el.getAttribute("aria-autocomplete") || "").toLowerCase();
     const popup = (el.getAttribute("aria-haspopup") || "").toLowerCase();
+    if (promptOf(el)) return "menu";
     if (el.getAttribute("role") === "combobox" && (popup === "listbox" || popup === "true")) return "menu";
     if (el.getAttribute("role") === "combobox" || auto === "list" || auto === "both") return "combobox";
     return "text";
@@ -200,6 +208,8 @@
         continue;
       }
       const entry = { id: `f${out.length}`, kind: kindOf(el, type), type, name, label: labelOf(el, windowOnly), options: [] };
+      if (ROBOTS.test(entry.label) || ROBOTS.test(el.getAttribute("aria-label") || "")) continue;
+      if (promptOf(el)) entry.type = "prompt";
       if (windowOnly && win.ownRequired([el], entry.label)) entry.required = true;
       if (el instanceof HTMLSelectElement) {
         entry.options = [...el.options].filter((o) => o.value !== "" && (windowOnly ? offered(o, true) : !o.disabled)).map(optionText);
@@ -212,6 +222,16 @@
       entry.label = groupLabel(items, windowOnly);
       entry.options = items.map(optionLabel);
       if (windowOnly && win.ownRequired(items, entry.label)) entry.required = true;
+    }
+    // Workday's menus are buttons, not fields: each is one question whose options exist only while its list is open, so none is offered here.
+    for (const button of document.querySelectorAll("button[aria-haspopup]")) {
+      if (!isDropdown(button) || button.disabled || !visible(button) || button.closest("select")) continue;
+      const label = labelOf(button, windowOnly);
+      if (ROBOTS.test(label)) continue;
+      const entry = { id: `f${out.length}`, kind: "menu", type: "listbox", name: button.getAttribute("data-automation-id") || button.id || "", label, options: [] };
+      if (windowOnly && win.ownRequired([button], label)) entry.required = true;
+      controls.set(entry.id, button);
+      out.push(entry);
     }
     // Yes/No questions built from plain buttons (Ashby): chosen only through
     // press(), and only when the app has a saved answer for that same question.
@@ -280,6 +300,7 @@
   // The real controls behind a question: its radios, its Yes/No buttons, or the control itself.
   function realControls(target) {
     if (Array.isArray(target)) return target;
+    if (isDropdown(target)) return [target];
     if (target instanceof HTMLElement && !(target instanceof HTMLInputElement || target instanceof HTMLSelectElement
         || target instanceof HTMLTextAreaElement)) return [...target.querySelectorAll("button")];
     return [target];
@@ -293,6 +314,7 @@
   function optionsOf(target) {
     if (target instanceof HTMLSelectElement) return [...target.options].filter((o) => o.value !== "" && offered(o, wholeOptions)).map(optionText);
     if (Array.isArray(target)) return target.map(optionLabel);
+    if (isDropdown(target)) return [];
     return target instanceof HTMLElement && !(target instanceof HTMLInputElement) ? [...target.querySelectorAll("button")].map((b) => clean(b.textContent)) : [];
   }
 
@@ -354,7 +376,7 @@
     if (!ctx.owner.contains(target) && !(ctx.listbox && ctx.listbox.contains(target))) return false;
     const option = target.matches("[role=option], input[type=radio]")
       || (target.matches("button") && YES_NO.test(clean(target.textContent)));
-    const opener = target.matches("input[role=combobox]") || Boolean(target.querySelector("input[role=combobox]"));
+    const opener = target.matches("input[role=combobox], button[aria-haspopup=listbox]") || Boolean(target.querySelector("input[role=combobox]"));
     if (ctx.kind === "option" ? !option : !(opener && !option)) return false;
     for (const type of ["mousedown", "mouseup", "click"]) target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
     return true;
@@ -505,8 +527,73 @@
     return norm(ownText(control)) === norm(value);
   }
 
+  // The list a Workday menu opened: the one its aria-controls names, else the only visible role=listbox on the page; two
+  // open lists or none leave the menu to the person.
+  function openList(button) {
+    if (button.getAttribute("aria-expanded") === "false") return null;
+    const id = button.getAttribute("aria-controls");
+    if (id) {
+      const node = document.getElementById(id);
+      return node && node.getAttribute("role") === "listbox" && visible(node) ? node : null;
+    }
+    const shown = [...document.querySelectorAll("[role=listbox]")].filter(visible);
+    return shown.length === 1 ? shown[0] : null;
+  }
+
+  const SELECTED = "[data-automation-id=selectedItem]";
+
+  // Workday's menu button: open it and choose the one option whose text is the wanted one. A button that already shows an
+  // answer is the person's; the placeholder («Select One») is the only thing it may replace.
+  async function chooseDropdown(button, value, label, stop = () => false) {
+    const shows = clean(button.textContent);
+    if (shows && !PLACEHOLDER.test(shows)) return false;
+    const owner = button.parentElement || button;
+    if (!press(button, { kind: "open", owner, label })) return false;
+    let [box, wanted] = [null, null];
+    for (let tries = 0; tries < 15 && !wanted; tries += 1) {
+      await pause(100);
+      box = openList(button);
+      wanted = box && usableOption(box, value);
+      if (box && !wanted && tries >= 3) break;
+    }
+    if (stop() || !wanted || !press(wanted, { kind: "option", owner, listbox: box, label })) {
+      button.blur();
+      return false;
+    }
+    await pause(50);
+    return norm(button.textContent) === norm(value);
+  }
+
+  // Workday's multiselect prompt: type exactly the wanted text in its search box, then choose the one option that shows it.
+  // The text never goes anywhere else, and a search that finds no such option is taken back out of the box.
+  async function choosePrompt(input, value, label, stop = () => false) {
+    const owner = promptOf(input);
+    if (!owner || owner.querySelector(SELECTED)) return false;
+    input.focus();
+    native.input.call(input, value);
+    notify(input);
+    let [box, wanted] = [null, null];
+    for (let tries = 0; tries < 15 && !wanted; tries += 1) {
+      await pause(100);
+      const lists = [...document.querySelectorAll("[role=listbox]")].filter((n) => visible(n) && (owner.contains(n) || n.contains(owner) || owner.parentElement?.contains(n)));
+      box = lists.length === 1 ? lists[0] : null;
+      wanted = box && usableOption(box, value);
+      if (box && !wanted && tries >= 3) break;
+    }
+    if (stop() || !wanted || !press(wanted, { kind: "option", owner, listbox: box, label })) {
+      native.input.call(input, "");
+      notify(input);
+      input.blur();
+      return false;
+    }
+    await pause(50);
+    return [...owner.querySelectorAll(SELECTED)].some((n) => norm(n.textContent) === norm(value));
+  }
+
   // Whether the person (or an earlier fill) already answered this control.
   function answered(target) {
+    if (isDropdown(target)) return Boolean(clean(target.textContent)) && !PLACEHOLDER.test(clean(target.textContent));
+    if (promptOf(target)) return Boolean(promptOf(target).querySelector(SELECTED));
     if (Array.isArray(target)) return target.some((el) => el.checked);
     if (target instanceof HTMLInputElement && target.type === "file") return target.files.length > 0;
     if (target instanceof HTMLInputElement && target.type === "checkbox") return target.checked;
@@ -524,6 +611,8 @@
   async function fill(target, value, label, stop = () => false, strict = false, rule = false) {
     if (Array.isArray(target)) return chooseRadio(target, value, label);
     if (!target || !target.isConnected) return false;
+    if (isDropdown(target)) return chooseDropdown(target, value, label, stop);
+    if (promptOf(target)) return choosePrompt(target, value, label, stop);
     if (target instanceof HTMLInputElement && target.getAttribute("role") === "combobox" && kindOf(target, "text") === "menu") {
       return chooseMenu(target, value, label, stop, strict);
     }
@@ -592,6 +681,8 @@
       const on = target.find((el) => el.checked);
       return on ? optionLabel(on) : "";
     }
+    if (isDropdown(target)) return clean(target.textContent);
+    if (promptOf(target)) return [...promptOf(target).querySelectorAll(SELECTED)].map((n) => clean(n.textContent)).join(", ");
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return clean(target.value);
     // Two buttons pressed at once is no answer: the first one in the page is not the one that is chosen.
     const on = target ? target.querySelectorAll("button[aria-pressed=true], button[aria-checked=true]") : [];

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>My Information · Example Co · Workday</title></head>
+<body>
+<!-- Synthetic page modeled on a Workday application step: menus are buttons (aria-haspopup=listbox) whose options are drawn in a
+     role=listbox only while open, a prompt takes typed text in its search box before it shows options, and a trap field says it is for
+     robots. Test data only. -->
+<form data-react id="application-form" onsubmit="return false">
+<h2>My Information</h2>
+<div class="field"><label for="input-1">First Name</label><input id="input-1" data-automation-id="legalNameSection_firstName" type="text"></div>
+<div class="field"><label for="country">Country/Territory</label>
+  <button type="button" id="country" aria-haspopup="listbox" aria-expanded="false" data-automation-id="countryDropdown" data-options="Mexico|United States of America|Mexicano Land">Select One</button></div>
+<div class="field"><label for="device">Phone Device Type</label>
+  <button type="button" id="device" aria-haspopup="listbox" aria-expanded="false" data-automation-id="phone-device-type" data-options="Mobile|Landline">Select One</button></div>
+<div class="field"><label for="state">State</label>
+  <button type="button" id="state" aria-haspopup="listbox" aria-expanded="false" data-automation-id="addressSection_countryRegion" data-options="Nuevo Leon|Jalisco|Nuevo Leon Norte">Select One</button></div>
+<div class="field"><label for="hear-search">How Did You Hear About Us?</label>
+  <div data-automation-id="multiSelectContainer" id="hear"><input id="hear-search" data-automation-id="searchBox" type="text" autocomplete="off" data-options="LinkedIn|Referral|Job board"><div data-automation-id="selected"></div></div></div>
+<div class="field"><label for="trap">This input is for robots only. Do not fill it in.</label><input id="trap" name="website_confirm" type="text"></div>
+<button type="button" id="save-continue" data-automation-id="bottom-navigation-next-button">Save and Continue</button>
+</form>
+<script src="harness.js"></script>
+<script>
+// Workday draws a list only while its button is open and removes it once an option is chosen or the button is left.
+function openList(host, texts, onChoose) {
+  document.querySelectorAll("ul[role=listbox]").forEach((n) => n.remove());
+  const list = document.createElement("ul");
+  list.setAttribute("role", "listbox");
+  for (const text of texts) {
+    const item = document.createElement("li");
+    item.setAttribute("role", "option");
+    item.textContent = text;
+    item.addEventListener("click", () => { onChoose(text); list.remove(); });
+    list.append(item);
+  }
+  document.body.append(list);
+  return list;
+}
+for (const button of document.querySelectorAll("button[aria-haspopup=listbox]")) {
+  button.addEventListener("click", () => {
+    button.setAttribute("aria-expanded", "true");
+    openList(button, button.dataset.options.split("|"), (text) => {
+      button.textContent = text;
+      button.setAttribute("aria-expanded", "false");
+      window.reactState[button.id] = text;
+    });
+  });
+}
+const search = document.getElementById("hear-search");
+search.addEventListener("input", () => {
+  document.querySelectorAll("ul[role=listbox]").forEach((n) => n.remove());
+  const typed = search.value.trim().toLowerCase();
+  if (!typed) return;
+  const matches = search.dataset.options.split("|").filter((text) => text.toLowerCase().includes(typed));
+  const list = openList(search, matches, (text) => {
+    const chip = document.createElement("span");
+    chip.setAttribute("data-automation-id", "selectedItem");
+    chip.textContent = text;
+    document.querySelector("#hear [data-automation-id=selected]").append(chip);
+    search.value = "";
+    window.reactState.hear = text;
+  });
+  document.getElementById("hear").append(list);
+});
+</script>
+</body>
+</html>

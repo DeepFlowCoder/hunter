@@ -761,7 +761,9 @@ def test_extension_code_never_submits_opens_linkedin_or_clicks_outside_the_one_h
         'new Event("input", { bubbles: true })', 'new Event("change", { bubbles: true })',
         'new FocusEvent("focusout", { bubbles: true })']
     refused = re.search(r"const REFUSED = (.*);", form)[1]
-    assert all(word in refused for word in ("submit", "apply", "next", "continue", "save"))
+    assert all(word in refused for word in ("submit", "apply", "next", "continue", "save", "add", "review"))
+    # A Workday menu button opens only through the helper and only as a labelled question's own list; no other click path reaches it.
+    assert helper.count("button[aria-haspopup=listbox]") == 1 and "opener && !option" in helper
     assert "REFUSED.test(" in helper and "REFUSED.test(" in ticker
     assert 'addEventListener("submit", block, true)' in form
     assert "fetch(" not in form and "fetch(" not in sources["content.js"] and "fetch(" not in sources["popup.js"]

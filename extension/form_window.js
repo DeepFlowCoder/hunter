@@ -265,7 +265,7 @@ globalThis.MiBusquedaWindow = (k) => {
     return [...k.controls].filter(([id, target]) => {
       const nodes = [].concat(target);
       const entry = k.entries.get(id);
-      return entry && entry.kind !== "buttons" && nodes.every((n) => n instanceof Element) && agentSafe(entry, nodes, typed)
+      return entry && entry.kind !== "buttons" && entry.type !== "listbox" && entry.type !== "prompt" && nodes.every((n) => n instanceof Element) && agentSafe(entry, nodes, typed)
         && nodes.every(namesOneOption) && nodes.every(editable) && !answered(target) && nodes.every(inForm);
     }).map(([id]) => id);
   }

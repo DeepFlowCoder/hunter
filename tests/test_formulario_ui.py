@@ -19,8 +19,8 @@ from tests.support_formulario_ui import PDF, credential, win
 RAW = json.loads((FIXTURES / "greenhouse.fields.json").read_text(encoding="utf-8"))
 
 
-def fill(running, key, load="load-1", url=FORM_URL, cred=None, main=True, confirm=None):
-    body = {"key": key, "load": load, "url": url, "main": main, "fields": RAW, **({"confirm": confirm} if confirm else {})}
+def fill(running, key, load="load-1", url=FORM_URL, cred=None, main=True, confirm=None, fields=RAW):
+    body = {"key": key, "load": load, "url": url, "main": main, "fields": fields, **({"confirm": confirm} if confirm else {})}
     return win(running.app, "/llenar/ventana/llenar", body, cred=cred or credential(running))
 
 
@@ -357,3 +357,23 @@ def test_workday_steps_refill_only_inside_the_load_that_took_the_pass(running, r
     win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
     assert fill(running, role, load="first", url=FORM_URL)[0] == 200
     assert fill(running, role, load="first", url=FORM_URL)[0] == 403  # only Workday repeats
+
+
+def test_workday_menus_fill_only_from_a_saved_answer_and_a_robots_field_is_never_listed(running, role, monkeypatch):
+    """The window's pass offers a Workday menu only the person's saved answer to that same
+    question, leaves the rest to them, and a field that says it is for robots is neither filled nor listed as theirs."""
+    a, cred = running.app, credential(running)
+    url = "https://example.wd1.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Engineer_JR0001"
+    monkeypatch.setattr(prefill, "match", lambda url, rows, sources: app_core.find_row(role, running.targets))
+    prefill.save_answer("State", "Nuevo Leon", "all", "choice")
+    robots = {"id": "f9", "kind": "text", "type": "text", "name": "website_confirm", "label": "This input is for robots only. Do not fill it in.", "options": []}
+    raw = json.loads((FIXTURES / "workday-menus.fields.json").read_text(encoding="utf-8")) + [robots]
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
+    status, answer = fill(running, role, url=url, fields=raw)
+    assert status == 200 and answer["system"] == "workday"
+    got = {d["label"]: d for d in answer["fields"]}
+    assert (got["State"]["action"], got["State"]["value"]) == ("fill", "Nuevo Leon")
+    assert got["Country/Territory"]["action"] == got["Phone Device Type"]["action"] == "leave"  # no datum and no saved answer: the person's
+    assert not [label for label in got if "robots" in label]
+    receipt, = prefill.receipts(app_core.find_row(role, running.targets))
+    assert not [label for label, _ in receipt["left"] if "robots" in label] and not [x for x in receipt["filled"] if "robots" in x]

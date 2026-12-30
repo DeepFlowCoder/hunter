@@ -769,6 +769,7 @@ def descriptors(raw):
         options = item.get("options") or []
         kind = _text(item.get("kind"), 20)
         label = re.sub(r"\s+", " ", str(item.get("label") or "")).strip()
+        if re.search(r"\bfor\s+robots?\b|\brobots?\s+only\b", label, re.I): continue  # a bots' trap field is never the person's to fill or leave; the words of ROBOTS in form.js
         out.append({"id": item["id"], "kind": kind if kind in KINDS else "other", "type": _text(item.get("type"), 20).lower(),
                     "name": _text(item.get("name"), 200), "label": label[:MAX_LABEL_READ],
                     "options": [_text(o, MAX_OPTION_READ) for o in options[:100]] if isinstance(options, list) else [],
