@@ -53,7 +53,7 @@ env:
 
 jobs:
   ios:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -336,7 +336,7 @@ jobs:
           pkill -f tests/ios_impostor.py || true
 
   # The Release build and the icon Apple's upload check reads run on Xcode 27 and its iOS 27 SDK, which App Store Connect
-  # requires from April 2027. The simulator journey above stays on macos-26 until its iOS 27 repair lands.
+  # requires from April 2027.
   ios-release:
     runs-on: xcode-27
     timeout-minutes: 30

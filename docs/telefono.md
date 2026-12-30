@@ -261,7 +261,7 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
 The Xcode project is generated from `ios/project.yml` with XcodeGen and never committed (CI runs XcodeGen's release
 zip at the version and sha256 kept in `ios/xcodegen/SHA256SUMS`);
 `ios/HunterCore` holds the pure logic with XCTest tests (`swift test --package-path ios/HunterCore`).
-`.github/workflows/ios.yml` runs them on `macos-26` (the iOS 26.5 simulator; the Release build and icon check run in `ios-release` on `xcode-27`), builds for the simulator without a signing
+`.github/workflows/ios.yml` runs them on `xcode-27` (the iOS 27 simulator; the Release build and icon check run in their own job, `ios-release`), builds for the simulator without a signing
 identity, and runs one XCUITest journey against Hunter's real server on the runner over a synthetic
 search (`tests/ios_server.py`): pair by code (confirming the test host, which is not a `.ts.net` name),
 simulated Face ID, open Decidir, discard a card and leave (the Mac must have the decision), a short trip
