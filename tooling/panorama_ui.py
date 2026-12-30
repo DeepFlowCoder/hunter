@@ -39,7 +39,7 @@ def case_url(p, q):
 
 def stage_of(q):
     value = q.get("etapa", "")
-    return int(value) if value.isdigit() and int(value) < len(panorama.STAGES) else None
+    return int(value) if value in {str(i) for i in range(len(panorama.STAGES))} else None
 
 
 def _kinds(points):
@@ -76,12 +76,19 @@ def _tail(strength, r, comet, today):
             f'fill-opacity="{round(0.55 * strength + 0.15, 2)}"/>')
 
 
-def _point(p, pref, kinds, comet, state, detail=False):
-    """One point as SVG. The class names carry the state for the stylesheet; the data attributes are what the script
-    needs to move it (none for a point of a still picture)."""
+def _look(p, pref, kinds):
+    """The colour class and shape letter a point wears under the saved «Ver»; every drawing of a role (point, row,
+    case, legend) takes them from here so they always mean the same thing."""
     cls = CLASS_OF_STATE[p["state"]] if pref["color"] == "estado" else CLASS_OF_REC[p["rec"]]
     kind = ("c" if pref["forma"] == "igual" else SHAPE_OF_ORIGIN[p["origin"]] if pref["forma"] == "origen"
             else kinds.get(p["profile"], "c"))
+    return cls, kind
+
+
+def _point(p, pref, kinds, comet, state, detail=False):
+    """One point as SVG. The class names carry the state for the stylesheet; the data attributes are what the script
+    needs to move it (none for a point of a still picture)."""
+    cls, kind = _look(p, pref, kinds)
     r = (2.6 + (p["score"] if p["score"] is not None else 50) / 100 * 2.4) * (1.5 if detail else 1)
     marks = ["pn-pt", f"c-{cls}"]
     q = state["q"]
@@ -103,7 +110,7 @@ def _point(p, pref, kinds, comet, state, detail=False):
     pause = '<path class=glyph d="M-1.1-1.8v3.6M1.1-1.8v3.6"/>' if p["state"] == "pausa" else ""
     tail = _tail(panorama.trail(p), r, comet, p["days"] == 0)
     title = f'{p["title"]} · {p["company"]}'
-    return (f'<g class="{" ".join(marks)}" data-k="{_e(p["key"])}" transform="translate({p["x"]:.1f} {p["y"]:.1f})"{move}>'
+    return (f'<g class="{" ".join(marks)}" data-k="{_e(p["key"])}" data-tag="{_e(_tag(p, pref))}" transform="translate({p["x"]:.1f} {p["y"]:.1f})"{move}>'
             f'<g class=pn-tl transform="rotate({p["angle"]:.1f})">{tail}</g>{ring}{_shape(kind, r)}{pause}'
             f'<title>{_e(title)}</title></g>')
 
@@ -120,13 +127,12 @@ def _disc(points, stage, pref, kinds, comet, state, detail=False):
 
 
 def _mini(p, pref, kinds):
-    cls = CLASS_OF_STATE[p["state"]] if pref["color"] == "estado" else CLASS_OF_REC[p["rec"]]
-    kind = ("c" if pref["forma"] == "igual" else SHAPE_OF_ORIGIN[p["origin"]] if pref["forma"] == "origen"
-            else kinds.get(p["profile"], "c"))
+    cls, kind = _look(p, pref, kinds)
     hollow = " is-hollow" if p["state"] == "empujon" else ""
     ring = '<circle class=pn-ring r="8.5"/>' if p["state"] == "toca" else ""
-    return (f'<svg class="pn-mini c-{cls}{hollow}" viewBox="-11 -11 22 22" aria-hidden=true focusable=false>{ring}'
-            f'{_shape(kind, 5.2)}</svg>')
+    pause = '<path class=glyph d="M-1.1-1.8v3.6M1.1-1.8v3.6"/>' if p["state"] == "pausa" else ""
+    return (f'<svg class="pn-mini c-{cls}{hollow}{" is-held" if pause else ""}" viewBox="-11 -11 22 22" aria-hidden=true '
+            f'focusable=false>{ring}{_shape(kind, 5.2)}{pause}</svg>')
 
 
 def _tag(p, pref):
@@ -138,15 +144,15 @@ def _tag(p, pref):
 def _band(i, points, pref, kinds, comet, q, state, tag_point):
     n = len(points)
     name = panorama.STAGES[i]
-    label = f"{name}, {n} {'oportunidad' if n == 1 else 'oportunidades'}. Abrir su lista."
     on = stage_of(q) == i
     tag = _tag(tag_point, pref) if tag_point else ""
+    label = f"{name}, {n} {'oportunidad' if n == 1 else 'oportunidades'}{', ' + tag if tag else ''}. Abrir su lista."
     disc = _disc(points, i, pref, kinds, comet, state) if points else (
         '<svg class=disc viewBox="0 0 300 56" aria-hidden=true focusable=false>'
         f'<ellipse class="orbit empty" cx=150 cy=28 rx="{141 * panorama.WIDTHS[i]:.1f}" ry="{min(20.7, 141 * panorama.WIDTHS[i] * .38):.1f}"/></svg>')
-    return (f'<li><a class="band{" on" if on else ""}" href="{_e(lane_url(q, etapa=i, foco="", q=""))}" aria-label="{_e(label)}"'
+    return (f'<li><a class="band{" on" if on else ""}" href="{_e(lane_url(q, etapa=i, foco="", q=""))}#etapa" aria-label="{_e(label)}"'
             f'{" aria-current=true" if on else ""}><span class=band-name><b>{_e(name)}</b><span class=band-n>{n}</span>'
-            f'<span class=band-tag>{_e(tag)}</span></span>{disc}<span class=chev aria-hidden=true>›</span></a></li>')
+            f'<span class=band-tag data-rest="{_e(tag)}">{_e(tag)}</span></span>{disc}<span class=chev aria-hidden=true>›</span></a></li>')
 
 
 def _legend(points, pref, q):
@@ -177,7 +183,8 @@ def _rows(points, pref, kinds, q):
                 f'{" aria-current=true" if on else ""}>{_mini(p, pref, kinds)}<span class=pn-row-t><b>{_e(p["company"])}</b> · '
                 f'{_e(p["title"])}<span class=pn-row-s>{_e(sub)}</span></span><span class=chev aria-hidden=true>›</span></a></li>')
     shown, rest = points[:panorama.LISTED], points[panorama.LISTED:]
-    more = (f'<li class=fold><details><summary>Ver {len(rest)} más</summary><ul class=plist>{"".join(row(p) for p in rest)}</ul>'
+    opened = " open" if any(p["key"] == q.get("foco") for p in rest) else ""
+    more = (f'<li class=fold><details{opened}><summary>Ver {len(rest)} más</summary><ul class=plist>{"".join(row(p) for p in rest)}</ul>'
             '</details></li>') if rest else ""
     return f'<ul class=plist>{"".join(row(p) for p in shown)}{more}</ul>'
 
@@ -211,6 +218,14 @@ def _ver(csrf, pref):
             '<div class=row><button>Guardar</button></div></form></details>')
 
 
+def _reading(pref):
+    """The sentence that explains the drawing, from the same saved choices that draw it."""
+    color = {"estado": "el color su estado", "encaje": "el color su encaje con tu búsqueda"}[pref["color"]]
+    shape = {"origen": "la forma de dónde llegó", "tipo": "la forma el tipo de puesto",
+             "igual": "todas comparten la forma"}[pref["forma"]]
+    return f"Cada punto es una oportunidad: el lugar dice la etapa, {color} y {shape}."
+
+
 def lane(points, q, csrf, pref, comet):
     """The lane's body for these `points` (panorama.point dicts) and the request's query `q`."""
     stages = panorama.by_stage(points)
@@ -227,9 +242,8 @@ def lane(points, q, csrf, pref, comet):
     still = " data-still" if stage is not None else ""
     side = (_side(stage, in_stage, found, pref, kinds, comet, q, state) if stage is not None else
             '<p class="hint pano-hint">Toca una etapa para elegir una oportunidad por su nombre.</p>')
-    head = ('<div class=pano-bar><p class=hint>Cada punto es una oportunidad: el lugar dice la etapa, el color su estado y la forma '
-            'de dónde llegó.</p><button type=button class=pano-pause data-pause hidden aria-pressed=false>Pausar giro</button>'
-            f'{_ver(csrf, pref)}</div>')
+    pause = "" if stage is not None else '<button type=button class=pano-pause data-pause hidden aria-pressed=false>Pausar giro</button>'
+    head = (f'<div class=pano-bar><p class=hint>{_reading(pref)}</p>{pause}{_ver(csrf, pref)}</div>')
     return (f'<section class=pano data-pano{still} aria-label="Panorama de tus oportunidades">{head}'
             f'<div class=pano-grid><div class=pano-funnel><ol class=bands>{bands}</ol>{_legend(points, pref, q)}</div>{side}</div></section>')
 
@@ -243,9 +257,13 @@ def back_strip(q, points):
     if p is None:
         return ""
     pref = vistas.panorama_ver()
-    back = lane_url({}, etapa=q.get("etapa", ""), q=q.get("q", ""), foco=p["key"])
+    back = lane_url({}, etapa=q.get("etapa", ""), q=q.get("q", ""), foco=p["key"]) + ("#etapa" if q.get("etapa", "") != "" else "")
+    stage = panorama.STAGES[p["stage"]]
+    facts = " · ".join(x for x in (stage, p["location"], panorama.STATE_WORDS[p["state"]],
+                                   panorama.ORIGIN_WORDS[p["origin"]], panorama.REC_WORDS[p["rec"]],
+                                   f'{p["score"]} puntos' if p["score"] is not None else "") if x)
     return (f'<p class=pano-back><a href="{_e(back)}">‹ Panorama</a>{_mini(p, pref, _kinds(points))}'
-            f'<span><b>{_e(p["company"])}</b> · {_e(p["title"])}</span></p>')
+            f'<span><b>{_e(p["company"])}</b> · {_e(p["title"])}<span class=pn-row-s>{_e(facts)}</span></span></p>')
 
 
 SCRIPT = r"""(() => {
@@ -286,6 +304,8 @@ const paint = () => {
     p.el.setAttribute('transform', 'translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ')');
     if (p.tail && Math.hypot(dx, dy) > .01) p.tail.setAttribute('transform', 'rotate(' + (Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1) + ')');
     p.x = x; p.y = y;
+    const depth = Math.max(-1, Math.min(1, (y - p.cy) / (p.b * (p.m === 'r' ? 1 : p.r || 1))));
+    p.el.style.setProperty('--d', (.62 + .38 * (1 + depth) / 2).toFixed(2));
     if (p.glow) p.glow.setAttribute('opacity', (.48 + .48 * (1 - Math.cos(t * TAU / 3.2 + (p.m === 'r' ? p.f : p.th) * TAU)) / 2).toFixed(2));
   }
 };
@@ -299,6 +319,7 @@ const tick = now => {
   rate += (target - rate) * blend;
   if (Math.abs(rate - target) < .01) rate = target;
   paint();
+  if (target === 0 && rate === 0) return;
   frame = requestAnimationFrame(tick);
 };
 const wake = () => { if (!frame && moving()) frame = requestAnimationFrame(tick); };
@@ -307,14 +328,21 @@ root.addEventListener('pointermove', ev => {
   if (ev.pointerType === 'touch') return;
   const svg = ev.target.closest('.band') && ev.target.closest('.band').querySelector('.disc');
   near.clear(); held.clear();
+  let nearest = null, best = 30;
   if (svg) {
     const box = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
     const x = (ev.clientX - box.left) * vb.width / box.width, y = (ev.clientY - box.top) * vb.height / box.height;
-    for (const p of points) if (p.svg === svg) { const d = Math.hypot(p.x - x, p.y - y); if (d < 30) near.add(p); if (d < 8) held.add(p); }
+    for (const p of points) if (p.svg === svg) { const d = Math.hypot(p.x - x, p.y - y); if (d < 30) near.add(p); if (d < 8) held.add(p); if (d < best) { best = d; nearest = p; } }
   }
+  const band = ev.target.closest('.band'), tag = band && band.querySelector('.band-tag');
+  if (tag) tag.textContent = nearest ? nearest.el.dataset.tag : tag.dataset.rest;
   wake();
 });
-root.addEventListener('pointerleave', () => { near.clear(); held.clear(); wake(); });
+root.addEventListener('pointerleave', () => {
+  near.clear(); held.clear();
+  for (const tag of root.querySelectorAll('.band-tag')) tag.textContent = tag.dataset.rest;
+  wake();
+});
 root.addEventListener('focusin', wake); root.addEventListener('focusout', () => setTimeout(wake));
 const mark = (key, on) => { for (const el of root.querySelectorAll('.pn-pt[data-k="' + CSS.escape(key) + '"]')) el.classList.toggle('is-focus', on); };
 for (const row of root.querySelectorAll('.pn-row[data-k]')) {
@@ -322,6 +350,21 @@ for (const row of root.querySelectorAll('.pn-row[data-k]')) {
   row.addEventListener('pointerenter', () => mark(k, true)); row.addEventListener('pointerleave', () => mark(k, false));
   row.addEventListener('focus', () => mark(k, true)); row.addEventListener('blur', () => mark(k, false));
 }
+const rows = [...root.querySelectorAll('.pn-row[data-k]')];
+const here = root.querySelector('.pn-row.on');
+if (here) {
+  const land = () => { here.scrollIntoView({ block: 'center' }); here.focus({ preventScroll: true }); };
+  if (document.readyState === 'complete') land(); else addEventListener('load', land);
+}
+root.addEventListener('keydown', ev => {
+  const row = ev.target.closest && ev.target.closest('.pn-row');
+  if (ev.key === 'Escape' && row) {
+    const band = root.querySelector('.band.on'); if (band) { ev.preventDefault(); band.focus(); }
+  } else if (row && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+    const at = rows.indexOf(row), next = rows[at + (ev.key === 'ArrowDown' ? 1 : -1)];
+    if (next) { ev.preventDefault(); const fold = next.closest('details'); if (fold) fold.open = true; next.focus(); }
+  }
+});
 if (button) {
   button.hidden = reduced.matches;
   button.addEventListener('click', () => {

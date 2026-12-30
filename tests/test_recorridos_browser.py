@@ -365,8 +365,9 @@ def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_take
     before = _positions(person)
     time.sleep(1.5)
     after = _positions(person)
-    assert before.keys() == after.keys() and sum(before[k][0] != after[k][0] for k in before) >= 100
+    assert before.keys() == after.keys() and sum(before[k][0] != after[k][0] for k in before) == 140
     assert all(before[k][1] == after[k][1] for k in before)  # turning never moves a role to another stage
+    assert person.page.eval("new Set([...document.querySelectorAll('.pn-pt[data-m]')].map(e => e.style.getPropertyValue('--d'))).size") > 5  # depth dims the far side
     _tap(person, "[data-pause]")
     time.sleep(0.3)
     held = _positions(person)
@@ -388,6 +389,9 @@ def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_take
         assert "‹ Panorama" in person.sees()
         person.navigated(lambda: _tap(person, ".pano-back a"))
         assert "q=Lumbre" in person.where() and "etapa=0" in person.where() and person.page.eval("Boolean(document.querySelector('.pn-row.on'))")
+        # coming back leaves the keyboard on the row that was opened, in view
+        assert person.page.eval("document.activeElement === document.querySelector('.pn-row.on')")
+        assert person.page.eval("(() => { const r = document.activeElement.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()")
     assert cases[0][0] != cases[1][0] and "Group Program Manager" in cases[0][1] and "Strategy Program Manager" in cases[1][1]
     second = cases[1][0]
     person.visit(second)
@@ -396,3 +400,9 @@ def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_take
     assert "Strategy Program Manager" in person.sees() and "Group Program Manager" not in person.sees()
     person.visit("/?carril=panorama&etapa=0&q=Lumbre")
     assert person.page.eval("document.querySelectorAll('.pn-row').length") == 2  # the paused one still waits in Por decidir's stage, as En pausa
+    person.visit("/?carril=panorama&etapa=0")
+    wanted = person.page.eval("(() => { const d = document.querySelector('.plist details'); d.open = true; return document.querySelectorAll('.pn-row')[10].dataset.k; })()")
+    person.navigated(lambda: _tap(person, ".pn-row", 10))  # the eleventh row sits in the fold and opens its own case
+    assert wanted in person.page.eval("decodeURIComponent(location.search)")
+    person.navigated(lambda: _tap(person, ".pano-back a"))
+    assert person.page.eval("document.activeElement.dataset.k") == wanted and person.page.eval("document.querySelector('.plist details').open")

@@ -5,7 +5,6 @@ reduced-motion setting or a point out of view stops everything at once."""
 CSS = """
 .pano{display:grid;gap:var(--sp-3)}
 .pano-bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-4)}.pano-bar>.hint{flex:1 1 16rem;margin:0}
-.pano-pause{min-height:44px}
 .pano-ver{flex:0 0 100%}.pano-ver>summary{display:inline-flex;align-items:center;min-height:44px;padding:0 var(--sp-3);cursor:pointer;font-weight:600}
 .pano-ver form{display:grid;gap:var(--sp-2);padding:var(--sp-3) 0}.pano-ver fieldset{margin:0;border:0;padding:0}
 .pano-grid{display:grid;gap:var(--sp-4);grid-template-columns:minmax(0,1fr)}
@@ -20,7 +19,7 @@ background:var(--card);border:1px solid var(--line);border-radius:var(--r-2);col
 .band-tag{grid-column:1/-1;min-height:1.25em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--t-xs);color:var(--muted)}
 .disc{display:block;width:100%;height:auto;max-height:11rem;overflow:visible}
 .disc .orbit{fill:none;stroke:var(--field);stroke-opacity:.55;stroke-width:1}.disc .orbit.empty{stroke-dasharray:3 4;stroke-opacity:.35}
-.pn-pt{fill:currentColor;color:var(--muted)}.pn-pt.c-bar,.pn-mini.c-bar{color:var(--bar)}.pn-pt.c-consider,.pn-mini.c-consider{color:var(--consider)}
+.pn-pt{fill:currentColor;color:var(--muted);opacity:var(--d,1)}.pn-pt.c-bar,.pn-mini.c-bar{color:var(--bar)}.pn-pt.c-consider,.pn-mini.c-consider{color:var(--consider)}
 .pn-pt.c-muted,.pn-mini.c-muted{color:var(--muted)}
 .pn-pt .pn-tl>*{fill:currentColor}.pn-pt .pn-ring,.pn-mini .pn-ring{fill:none;stroke:currentColor;stroke-width:1.2}
 .pn-pt.is-hollow>:not(.pn-tl):not(title),.pn-mini.is-hollow>:not(.pn-ring){fill:var(--card);stroke:currentColor;stroke-width:1.8}
@@ -43,5 +42,6 @@ main .plist>li>a.pn-row:not(.btn){display:flex;width:100%;box-sizing:border-box;
 .pn-row:hover,.pn-row.on{background:var(--sunken)}.pn-row.on{box-shadow:inset 3px 0 0 var(--bar)}
 .pn-row-t{flex:1 1 auto;min-width:0}.pn-row-s{display:block;font-size:var(--t-sm);color:var(--muted)}
 .plist summary{display:flex;align-items:center;min-height:44px;padding:0 var(--sp-3);cursor:pointer}
+.pano-week{margin:var(--sp-4) 0}.pano-week summary{display:flex;align-items:center;min-height:44px;cursor:pointer}
 .pano-back{display:flex;align-items:center;gap:var(--sp-2);margin:0 0 var(--sp-3);min-height:44px}.pano-back a{display:inline-flex;align-items:center;min-height:44px;padding-right:var(--sp-2)}
 """

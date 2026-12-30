@@ -188,7 +188,7 @@ def test_the_phone_frame_has_the_mark_icons_and_one_strip_of_views(phone):
     # the moment's views are one compact segmented control; the screen's own filter stays underline tabs
     assert shells["decidir-todas"]["viewsSegments"] == ["Todas"]
     assert shells["decidir-todas"]["viewsGap"] >= 4  # a count sits off its label
-    assert shells["inicio"]["viewsSegments"] == ["Por decidir"]  # the home opens on the lane that has cards
+    assert shells["inicio"]["viewsSegments"] == ["Panorama"]  # the home opens on Panorama
     assert shells["en-curso"]["viewsSegments"] == ["En curso"]
     assert shells["historial"]["viewsSegments"] == ["Historial"]
     assert shells["banco"]["viewsSegments"] == ["Historias"]

@@ -6,11 +6,12 @@ links to its own case by key; the tracks follow the plan's counts (one up to 11,
 turn opposite ways; a trail fades with the days. Roles are invented."""
 import math
 import re
+import urllib.parse
 
 import pytest
 
-from tooling import panorama, panorama_ui, vistas, workflow
-from tests.support_app import _contrast, _db, _tokens
+from tooling import grouping, panorama, panorama_ui, phone, vistas, workflow
+from tests.support_app import Browser, _contrast, _db, _tokens
 from tests.support_discover import TODAY
 
 
@@ -25,7 +26,11 @@ def _point(n, stage=0, state="sin", company=None, title=None, **kw):
 def test_a_stage_has_the_tracks_its_count_asks_for(n, tracks, galaxy):
     geo, placed = panorama.place([_point(i) for i in range(n)], 0)
     assert geo["galaxy"] is galaxy and len(placed) == n
-    assert (len({p["ua"] for p in placed}) if not galaxy else 0) == tracks
+    if galaxy:  # two arms: each seat's angle less its own spiral's turn leaves 0 or half a turn
+        turn = lambda p: p["theta"] - 0.4 - (p["r"] - 0.217) * 2 * math.pi * 0.725 / 0.783  # noqa: E731
+        assert {round(turn(p) / math.pi) % 2 for p in placed} == {0, 1}
+    else:
+        assert len({p["ua"] for p in placed}) == tracks
     assert {p["mode"] for p in placed} == {"arm" if galaxy else "ring"}
 
 
@@ -118,7 +123,6 @@ def test_a_stage_opens_its_list_and_each_row_opens_its_own_case_by_key(running):
     links = re.findall(r'class="pn-row[^"]*" data-k="([^"]+)" href="([^"]+)"', page)
     assert links, "the deck's roles are listed"
     import html
-    import urllib.parse
     for key, href in links:
         assert f"/?carril=decidir&k={urllib.parse.quote(html.unescape(key), safe='')}&desde=panorama&etapa=0" in html.unescape(href)
     assert {html.unescape(k) for k, _ in links} <= {r[0] for r in rows}
@@ -136,7 +140,6 @@ def test_a_role_in_motion_is_a_point_of_its_stage_and_its_case_leads_back(runnin
     workflow.transition(keys[1], "Applied", "To Apply", TODAY)
     page = b.get("/?carril=panorama&etapa=2")[2]
     assert "Postulada" in page and "carril=curso&amp;k=" in page
-    import urllib.parse
     quoted = urllib.parse.quote(keys[1], safe="")
     case = b.get(f"/?carril=curso&k={quoted}&desde=panorama&etapa=2&q=")[2]
     assert "‹ Panorama" in case and f"foco={quoted}" in case.replace("%2F", "%2F")
@@ -150,3 +153,106 @@ def test_ver_saves_four_choices_and_refuses_an_unknown_one(running):
     assert vistas.panorama_ver() == {"color": "encaje", "forma": "tipo", "agrupar": "origen", "etiqueta": "puntaje"}
     b.post("/panorama/ver", {"csrf": csrf, "color": "rojo", "forma": "tipo", "agrupar": "origen", "etiqueta": "puntaje"})
     assert vistas.panorama_ver()["color"] == "encaje"  # the refused save changed nothing
+
+
+def _phone_browser(running):
+    a = running.app
+    b = Browser(a.port)
+    b.cookie = f"{a.cookie}={a.new_session(via='phone')}"
+    return b
+
+
+def _enough(vac):  # a pattern the browser sees: the phone's host name is the loopback one
+    return {f"127.0.0.1:{vac}"}
+
+
+def _case_on_phone(running, lane, key, via_panorama=True):
+    b = _phone_browser(running)
+    suffix = "&desde=panorama&etapa=2" if via_panorama else ""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(phone, "allowed_hosts", lambda cfg, port: _enough(port))
+        return b.get(f"/?carril={lane}&k={urllib.parse.quote(key, safe='')}{suffix}")[2]
+
+
+def test_a_paired_phone_opens_from_panorama_only_the_chosen_role_in_motion_or_paused(running):
+    """Review finding: En curso and Después ignored `k` on a paired phone and showed the whole queue."""
+    keys = [r[0] for r in _db(running, "SELECT key FROM opportunities")]
+    for k in keys[:2]:
+        workflow.decide(k, "To Apply", TODAY)
+        workflow.transition(k, "Applied", "To Apply", TODAY)
+    workflow.decide(keys[2], "Hold", TODAY, return_on="2026-12-05")
+    workflow.decide(keys[3], "Hold", TODAY, return_on="2026-12-05")
+    for lane, key, other in (("curso", keys[0], keys[1]), ("despues", keys[2], keys[3])):
+        page = _case_on_phone(running, lane, key)
+        assert "<section class=case" in page and "‹ Panorama" in page
+        before_case = page.split("<section class=case")[0]
+        assert "data-k=" not in before_case and f"k={urllib.parse.quote(other, safe='')}" not in before_case, lane
+    # a role that already left the list says so instead of showing the queue
+    gone = _case_on_phone(running, "curso", keys[2])
+    assert "ya salió de esta lista" in gone and "Volver a Panorama" in gone
+
+
+def test_a_case_opened_from_panorama_says_where_the_role_stands(running):
+    keys = [r[0] for r in _db(running, "SELECT key FROM opportunities")]
+    workflow.decide(keys[0], "To Apply", TODAY)
+    workflow.transition(keys[0], "Applied", "To Apply", TODAY)
+    page = _case_on_phone(running, "curso", keys[0])
+    strip = page.split("class=pano-back>")[1].split("</p>")[0]
+    assert "Postulada" in strip and "En marcha" in strip and "Bolsa o sitio" in strip
+
+
+def test_the_weeks_sentence_closes_panoramas_page_instead_of_leading_it(running):
+    page = running.browser.get("/?carril=panorama")[2]
+    assert "<h1 class=voice>Tus oportunidades</h1>" in page
+    foot = page.split("<details class=pano-week>")[1].split("</details>")[0]
+    assert "<a href=/embudo>" in foot and page.index("<section class=pano ") < page.index("<details class=pano-week>")
+
+
+def test_an_empty_search_still_opens_on_panorama_with_its_seven_empty_stages():
+    page = panorama_ui.lane([], {}, "token", vistas.panorama_ver(), "estela")
+    assert page.count("<li><a class=\"band") == 7 and all(f">{name}</b><span class=band-n>0<" in page for name in panorama.STAGES)
+
+
+def test_the_reading_of_the_drawing_follows_the_saved_choices_and_the_miniatures_share_its_symbols():
+    pref = {**vistas.panorama_ver(), "color": "encaje", "forma": "tipo"}
+    sentence = panorama_ui._reading(pref)
+    assert "encaje" in sentence and "tipo de puesto" in sentence and "estado" not in sentence
+    held = panorama_ui._mini(_point(1, state="pausa"), pref, {})
+    assert "glyph" in held and "is-held" in held
+    assert "glyph" not in panorama_ui._mini(_point(1, state="marcha"), pref, {})
+
+
+def test_the_fold_opens_on_the_focused_row_and_a_stage_link_lands_on_its_list():
+    points = [_point(i) for i in range(14)]
+    pref = vistas.panorama_ver()
+    q = {"etapa": "0", "foco": points[12]["key"]}
+    rows = panorama_ui._rows(points, pref, {}, q)
+    assert "<details open>" in rows and "<details>" not in rows
+    assert "<details>" in panorama_ui._rows(points, pref, {}, {"etapa": "0"})
+    page = panorama_ui.lane(points, {}, "token", pref, "estela")
+    assert 'href="/?carril=panorama&amp;etapa=0#etapa"' in page
+
+
+def test_an_invalid_stage_in_the_address_shows_the_whole_funnel(running):
+    for etapa in ("%C2%B2", "7", "-1", "99999999999999999999", "x"):
+        status, _, page = running.browser.get(f"/?carril=panorama&etapa={etapa}")
+        assert status == 200 and "Toca una etapa" in page, etapa
+
+
+def test_a_preference_that_is_a_list_or_an_object_reads_as_the_default(running):
+    grouping.write_state({"panorama_ver": {"color": ["encaje"], "forma": {"a": 1}}, "panorama_abre": ["mazo"],
+                          "panorama_cometa": {"x": 1}, "historial_agrupar": ["semana"]})
+    assert vistas.panorama_ver() == {"color": "estado", "forma": "origen", "agrupar": "juntas", "etiqueta": "empresa"}
+    assert (vistas.panorama_abre(), vistas.panorama_cometa(), vistas.historial_agrupar()) == ("panorama", "estela", "vacante")
+    assert running.browser.get("/")[0] == 200 and running.browser.get("/ajustes")[0] == 200
+
+
+def test_one_save_in_ajustes_writes_both_choices_or_neither(running):
+    b = running.browser
+    csrf = b.csrf()
+    b.post("/ajustes/vistas", {"csrf": csrf, "agrupar": "semana", "abre": "mazo"})
+    assert (vistas.historial_agrupar(), vistas.panorama_abre()) == ("semana", "mazo")
+    b.post("/ajustes/vistas", {"csrf": csrf, "agrupar": "vacante", "abre": "nube"})
+    assert (vistas.historial_agrupar(), vistas.panorama_abre()) == ("semana", "mazo")  # the refusal kept both as they were
+    b.post("/ajustes/vistas", {"csrf": csrf, "agrupar": "vacante"})  # an older form without the new field
+    assert (vistas.historial_agrupar(), vistas.panorama_abre()) == ("vacante", "mazo")

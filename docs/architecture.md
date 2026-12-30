@@ -11,7 +11,7 @@ no folder has moved to fit the groups.
 Each module is `tooling/<name>.py`. The groups are a reading guide, not folders: a
 module belongs to the group that matches what it does.
 
-### Screens and text (60)
+### Screens and text (63)
 
 Views, HTML builders and shared rendering: every screen the person sees, plus the
 labels, CSS, navigation tables and presentation-only wording behind them.
@@ -146,11 +146,11 @@ package checks and release probes.
 
 Notes on the counts:
 
-- The screen group has 56 modules, while `SCREENS` in `tests/test_module_boundaries.py`
-  names 43. The ten stylesheet and script modules (`ajustes_css`, `caso_css`, `en_curso_css`,
-  `fill_window`, `hidden_css`, `intake_assets`, `library_css`, `memoria_css`,
-  `sources_css`, `week_css`) and `formulario_ui`, `ui_text` and `vistas` sit in the
-  screen group but are not in that set.
+- The screen group has 63 modules, while `SCREENS` in `tests/test_module_boundaries.py`
+  names 49 (`vacante_html` among them sits in another group). The eleven stylesheet and script modules (`ajustes_css`,
+  `caso_css`, `en_curso_css`, `fill_window`, `hidden_css`, `intake_assets`, `library_css`, `memoria_css`,
+  `panorama_css`, `sources_css`, `week_css`) and `formulario_ui`, `panorama` (data and geometry, no HTML), `ui_text`
+  and `vistas` sit in the screen group but are not in that set.
 - The screen test allows seven logic-to-screen imports: `app_core` → `ui_base`,
   `copiloto` → `flow_html`, `llm_jobs` → `bank_ui`, `profile_edit` → `fit_ui` and
   `ui_base`, `survey` → `fit_ui`, and `targets_edit` → `ui_base`.

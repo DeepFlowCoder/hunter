@@ -8,12 +8,18 @@ from tooling import grouping, state_file
 HISTORIAL_AGRUPAR = (("vacante", "Por vacante: una línea por vacante"), ("semana", "Por semana: un bloque por semana"))
 
 
+def _known(value, options):
+    """`value` when it is one of the options, else the first. An imported file may hold a list or an object, which
+    cannot be looked up in a dict, so only a string is compared."""
+    return value if isinstance(value, str) and value in dict(options) else options[0][0]
+
+
 def _read(name, options, path=None):
     try:
         value = grouping.read_state(path).get(name)
     except state_file.Unreadable:
         return options[0][0]
-    return value if value in dict(options) else options[0][0]
+    return _known(value, options)
 
 
 def historial_agrupar(path=None):
@@ -45,8 +51,7 @@ def panorama_ver(path=None):
     except state_file.Unreadable:
         saved = None
     saved = saved if isinstance(saved, dict) else {}
-    return {name: saved[name] if saved.get(name) in dict(options) else options[0][0]
-            for name, options in PANORAMA_VER.items()}
+    return {name: _known(saved.get(name), options) for name, options in PANORAMA_VER.items()}
 
 
 def save_panorama_ver(values, path=None):
@@ -69,3 +74,14 @@ def save_panorama_abre(value, path=None):
     if value not in dict(PANORAMA_ABRE):
         raise ValueError("Elige una de las opciones de la lista.")
     grouping.write_state({"panorama_abre": value}, path)
+
+
+def save_settings(agrupar, abre=None, path=None):
+    """Ajustes' «Guardar»: Historial's grouping and, when the form has it, where Hunter opens, validated together and
+    written in one update so a refusal leaves neither half saved."""
+    if agrupar not in dict(HISTORIAL_AGRUPAR) or (abre is not None and abre not in dict(PANORAMA_ABRE)):
+        raise ValueError("Elige una de las opciones de la lista.")
+    changes = {"historial_agrupar": agrupar}
+    if abre is not None:
+        changes["panorama_abre"] = abre
+    grouping.write_state(changes, path)

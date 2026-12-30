@@ -189,17 +189,23 @@ class Views:
         more = len(asks) - MAIL_ASKS_SHOWN
         return shown + (f"<p class=hint>Otras {more} preguntas del correo esperan; aparecen cuando contestes estas.</p>" if more > 0 else "")
 
-    def _head(self, rows, hist, today, fresh):
+    def _head(self, rows, hist, today, fresh, foot: bool | str = False):
+        """The home's top. With `foot` (Panorama's) the top keeps the date and the lane's name, and the week's sentence
+        and rate come back as a closed `<details>` for the page's foot, never both."""
         day = workflow.date(today) or datetime.date.today()
         when = f"{decision_cards_html.WEEKDAYS[day.weekday()]} {day.day} {ui_text.MONTHS[day.month - 1]}"
         eyebrow = f"<p class=screen-eyebrow>Oportunidades · {when}</p>"
         if fresh:  # a first start has no week to tell
-            return f"<div class=home-head>{eyebrow}<h1 class=voice>{_e(WELCOME)}</h1></div>"
+            return "" if foot == "week" else f"<div class=home-head>{eyebrow}<h1 class=voice>{_e(WELCOME)}</h1></div>"
+        if foot is True:
+            return f"<div class=home-head>{eyebrow}<h1 class=voice>Tus oportunidades</h1></div>"
         s = funnel_metrics.summarize(rows, hist)
         rate = (f"<p class=hint>Llegan a primera llamada: <span class=num>{_e(ui_text.rate(s['screened'], s['submitted']))}"
                 "</span></p>" if s["submitted"] else "")
-        return (f"<div class=home-head>{eyebrow}<h1 class=voice><a href=/embudo>{_e(week_sentence(hist, today))}</a></h1>"
-                f"{rate}</div>")
+        sentence = f"<a href=/embudo>{_e(week_sentence(hist, today))}</a>"
+        if foot == "week":
+            return (f"<details class=pano-week><summary>Tu semana</summary><p class=voice>{sentence}</p>{rate}</details>")
+        return f"<div class=home-head>{eyebrow}<h1 class=voice>{sentence}</h1>{rate}</div>"
 
     @staticmethod
     def _offer(h, fresh):
@@ -417,6 +423,18 @@ class Views:
                 + "<div class=acts><a class=\"btn p\" href=\"/por-enviar\">Preparar en orden</a></div>"
                 + f"<details class=fold><summary>Ver las {n}</summary><ul class=por-preparar>{links}</ul></details>")
 
+    def _only_case(self, h, lane, items, case_of):
+        """A case opened from Panorama on a phone: just the role of `k` with its own actions, or a line saying it left the
+        funnel. None when the visit did not come from Panorama."""
+        key = h.q.get("k")
+        if h.q.get("desde") != "panorama" or not key:
+            return None
+        chosen = next((i for i in items if key in {i["row"]["key"], *(m["row"]["key"] for m in i.get("members", ()))}), None)
+        if chosen is None:
+            return ("<p class=hint>Esa oportunidad ya salió de esta lista. "
+                    f"<a href=\"{_e(panorama_ui.lane_url({}))}\">Volver a Panorama</a></p>")
+        return self._list_case(h, lane, [("", [chosen])], case_of)
+
     def _curso_lane(self, h, moving, asks, today):
         # Interview transcripts that wait for their evaluation lead the lane, folded, only when there are some.
         retro = proceso_ui.retro_notice()
@@ -424,19 +442,21 @@ class Views:
             return retro + empty_html("/", "Nada en curso", "Lo que decidas postular aparece aquí con su siguiente paso.",
                                       ("/decidir", "Ver todas"))
         groups = proceso_ui.groups(moving, today)
+        case_of = lambda i, close: (self._bundle_case(h, i, close) if i.get("members") else self._curso_case(h, i, close, asks, today))  # noqa: E731
         if h.sess.get("via") == "phone":
-            return retro + self._phone_groups(groups)
-        return retro + self._list_case(
-            h, "curso", [(g["title"], g["items"], g["fold"]) for g in groups],
-            lambda i, close: (self._bundle_case(h, i, close) if i.get("members") else self._curso_case(h, i, close, asks, today)))
+            one = self._only_case(h, "curso", [i for g in groups for i in g["items"]], case_of)
+            return retro + (one if one is not None else self._phone_groups(groups))
+        return retro + self._list_case(h, "curso", [(g["title"], g["items"], g["fold"]) for g in groups], case_of)
 
     def _despues_lane(self, h, held, today):
         if not held:
             return empty_html("/", "Nada para después",
                               "Lo que dejes para dentro de 7 días o para otra fecha vuelve aquí con su día.")
+        case_of = lambda i, close: self._despues_case(h, i, close, today)  # noqa: E731
         if h.sess.get("via") == "phone":
-            return self._phone_rows(held)
-        return self._list_case(h, "despues", (("", held),), lambda i, close: self._despues_case(h, i, close, today))
+            one = self._only_case(h, "despues", held, case_of)
+            return one if one is not None else self._phone_rows(held)
+        return self._list_case(h, "despues", (("", held),), case_of)
 
     # ---- the page ----
     def inicio(self, h):
@@ -454,7 +474,7 @@ class Views:
         held = [i for i in listed if i["group"] == "pausa"]
         if h.q.get("carril") in dict(LANES):
             lane = h.q["carril"]
-        elif vistas.panorama_abre() == "panorama" and (deck or listed):
+        elif vistas.panorama_abre() == "panorama":
             lane = "panorama"
         else:
             lane = "decidir" if deck else "curso"
@@ -467,8 +487,12 @@ class Views:
                                      recruiters=mail_recruiters.load(),
                                      gone={k: c["checked_on"] for k, c in core.posting_checks().items() if c["state"] == "closed"})
         fresh = not rows and not profiled
-        points = (self._panorama_points(deck, moving + held, profiles, today)
-                  if lane == "panorama" or h.q.get("desde") == "panorama" else [])
+        if lane == "panorama":
+            points = self._panorama_points(deck, moving + held, profiles, today)
+        elif h.q.get("desde") == "panorama":  # a case opened from Panorama needs only its own role's point
+            points = self._panorama_points(deck, moving + held, profiles, today, only=h.q.get("k"))
+        else:
+            points = []
         if lane == "panorama":
             body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa())
         elif lane == "decidir":
@@ -483,19 +507,24 @@ class Views:
         # On a first start the «Empecemos» card already offers the profile; the example warning waits for real roles.
         warning = "" if fresh and "data-card=bring" in above else h._example_warning()
         st = self.app.search.status
+        pano = lane == "panorama"
+        week = self._head(rows, hist, today, fresh, foot="week") if pano else ""
+        top = self._head(rows, hist, today, fresh, foot=pano)
         h.page(lane_href(lane), "Oportunidades",
-               h._gmail_reconnect() + warning + self._head(rows, hist, today, fresh) + above
-               + self._mail_asks(h.sess["csrf"], cards, today) + body
+               h._gmail_reconnect() + warning + top + above
+               + self._mail_asks(h.sess["csrf"], cards, today) + body + week
                + self._offer(h, fresh),
                script=(SEARCH_SCRIPT if st["running"] else "") + (panorama_ui.SCRIPT if lane == "panorama" else ""))
 
-    def _panorama_points(self, deck, listed, profiles, today):
+    def _panorama_points(self, deck, listed, profiles, today, only=None):
         """One point per role for Panorama: the deck's roles to decide, then every role in motion or paused, each with
         the group and step `proceso_ui.classify` gave it and the triage result `core.score_row` reads for it."""
+        if only is not None:
+            deck, listed = [r for r in deck if r["key"] == only], [i for i in listed if i["row"]["key"] == only]
         recruiters, receipts = mail_recruiters.followed_keys(), outreach.records()
         out = [panorama.point(r, 0, "sin", r["result"], origin_=panorama.origin(r, recruiters), days=None,
                               href=lane_href("decidir", r["key"]), step="Decidir") for r in deck]
-        rows = {r["key"]: r for r in core.enriched([i["row"] for i in listed], self.app.targets_path)}
+        rows = ({r["key"]: r for r in core.enriched([i["row"] for i in listed], self.app.targets_path)} if listed else {})
         for i in listed:
             row = rows.get(i["row"]["key"]) or i["row"]
             try:

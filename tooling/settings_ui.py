@@ -231,9 +231,7 @@ class Views:
 
     def vistas(self, h, form):
         try:
-            vistas.save(form.get("agrupar", ""))
-            if "abre" in form:
-                vistas.save_panorama_abre(form["abre"])
+            vistas.save_settings(form.get("agrupar", ""), form.get("abre"))
             h._flash("ok", "Guardado: Historial y el inicio quedan como elegiste.")
         except (ValueError, OSError) as error:
             h._flash("err", str(error))

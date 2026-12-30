@@ -525,7 +525,7 @@ def test_decidir_queue_shows_all_eligible_roles_in_score_order_your_failing_ones
 
 
 def test_home_leads_with_one_sentence_and_no_pending_counters(running):
-    page = running.browser.get("/")[2]
+    page = running.browser.get("/?carril=decidir")[2]
     head = page.split("<div class=home-head>")[1].split("</div>")[0]
     # one status sentence leads as the screen's title and opens Tu semana
     assert "<h1 class=voice><a href=/embudo>Semana tranquila por ahora: todavía no hay postulaciones nuevas.</a></h1>" in head
@@ -545,7 +545,7 @@ def test_home_sentence_and_rate_and_the_sunday_letter_stays_on_tu_semana(running
         workflow.transition(k, "Applied", "To Apply", "2026-11-18")
     workflow.transition(keys[0], "Phone Screen", "Applied", "2026-11-20")
     monkeypatch.setattr(app_core, "_today", lambda: "2026-11-22")  # a Sunday
-    page = b.get("/")[2]
+    page = b.get("/?carril=decidir")[2]
     head = page.split("<div class=home-head>")[1].split("</div>")[0]
     assert ("<h1 class=voice><a href=/embudo>Vas bien. Esta semana mandaste 3 postulaciones y tuviste 1 llamada."
             "</a></h1>") in head
