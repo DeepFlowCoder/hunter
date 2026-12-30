@@ -8,12 +8,15 @@ a stand-in opener returning the shapes of Apple's documented JSON:API replies; a
 import base64
 import datetime
 import json
+import plistlib
 import subprocess
+import sys
 import urllib.error
 from email.message import Message
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tooling import testflight as tf
 from tooling import version as hunter_version
@@ -212,11 +215,30 @@ def test_a_missing_app_record_says_to_create_it_once():
         tf.Client(lambda: "JWT", Apple(apps=False)).app()
 
 
-def _stubs(tmp_path, archive_fails=False):
-    """Programs the shell script calls, as recorders on PATH: only their argument lists are kept."""
+def _built_app(folder, kept=()):
+    """Hunter.app as a Release build lays it out: each bundle's Info.plist holds the properties ios/project.yml gives its
+    target, written binary as Xcode writes it, with the http exception dropped except from the targets in `kept`."""
+    targets = yaml.safe_load((ROOT / "ios" / "project.yml").read_text(encoding="utf-8"))["targets"]
+    app = folder / "Hunter.app"
+    for name, target in targets.items():
+        if target["type"] not in ("application", "app-extension"):
+            continue
+        info = dict(target["info"]["properties"])
+        if name not in kept:
+            info.pop("NSAppTransportSecurity", None)
+        bundle = app if target["type"] == "application" else app / "PlugIns" / f"{name}.appex"
+        bundle.mkdir(parents=True, exist_ok=True)
+        (bundle / "Info.plist").write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+    return app
+
+
+def _stubs(tmp_path, archive_fails=False, archived=None):
+    """Programs the shell script calls, as recorders on PATH that keep only their argument lists. The archive step lays
+    `archived` (a clean Release app unless given) where the archive keeps its app, and the bundle check is the real one."""
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     log = tmp_path / "calls.log"
+    archived = archived or _built_app(tmp_path / "built")
 
     def stub(name, body):
         path = bin_ / name
@@ -227,13 +249,16 @@ def _stubs(tmp_path, archive_fails=False):
     stub("shasum", "cat >/dev/null")
     stub("unzip", 'mkdir -p "$4/xcodegen/bin"; printf "#!/bin/sh\\nexit 0\\n" > "$4/xcodegen/bin/xcodegen"; chmod +x "$4/xcodegen/bin/xcodegen"')
     refusal = 'echo "Cloud signing permission error: no access to cloud-managed distribution certificates"; exit 65'
-    stub("xcodebuild", f'echo "xcodebuild $*" >> {log}\ncase "$1" in archive) {refusal if archive_fails else "exit 0"};; esac')
-    stub("python3", f'echo "python3 $*" >> {log}\nif [ "$4" = plan ]; then echo build=1.12.1; echo reason=next; fi')
+    lay = ('while [ $# -gt 0 ]; do [ "$1" = -archivePath ] && dest="$2"; shift; done; '
+           f'mkdir -p "$dest/Products/Applications" && cp -R {archived} "$dest/Products/Applications/"')
+    stub("xcodebuild", f'echo "xcodebuild $*" >> {log}\ncase "$1" in archive) {refusal if archive_fails else lay};; esac')
+    stub("python3", f'echo "python3 $*" >> {log}\nif [ "$4" = bundle ]; then exec {sys.executable} "$@"; fi\n'
+                    'if [ "$4" = plan ]; then echo build=1.12.1; echo reason=next; fi')
     return bin_, log
 
 
-def _run_script(tmp_path, args, archive_fails=False):
-    bin_, log = _stubs(tmp_path, archive_fails)
+def _run_script(tmp_path, args, archive_fails=False, archived=None):
+    bin_, log = _stubs(tmp_path, archive_fails, archived)
     env = {"PATH": f"{bin_}:/usr/bin:/bin", "HUNTER_ASC_KEY": "PRIVATE-KEY-TEXT", "HUNTER_ASC_KEY_ID": "KEYID12345",
            "HUNTER_ASC_ISSUER_ID": "issuer", "HUNTER_ASC_TEAM_ID": "TEAM123456"}
     root = ROOT
@@ -254,6 +279,49 @@ def test_the_script_passes_the_macs_version_the_planned_build_and_the_cloud_sign
     assert "-allowProvisioningUpdates" in export
     assert "python3 -E -S tooling/testflight.py finish --version 1.12 --build 1.12.1" in calls
     assert "PRIVATE-KEY-TEXT" not in done.stdout + done.stderr + calls
+
+
+def test_an_archive_whose_app_kept_the_http_exception_is_never_exported_to_testflight(tmp_path):
+    """Intent source: the task that found the Release build's http exception script running before the app's
+    Info.plist was written (ios-release failed twice with Hunter.app keeping the exception), so a TestFlight build
+    could ship with it: the upload checks its archive before the export sends anything."""
+    done, calls = _run_script(tmp_path, ["1.12"], archived=_built_app(tmp_path / "built", kept={"Hunter"}))
+    assert done.returncode == 1
+    assert "Release Hunter.app/Info.plist: http exception yes" in done.stdout.splitlines()
+    assert "xcodebuild archive" in calls
+    assert "-exportArchive" not in calls and "testflight.py finish" not in calls
+
+
+def _bundle_check(app):
+    """The check as the upload and ios.yml's Release build run it: python3 -E -S, no site-packages."""
+    return subprocess.run([sys.executable, "-E", "-S", "tooling/testflight.py", "bundle", str(app)], cwd=ROOT,
+                          capture_output=True, text=True, timeout=60)
+
+
+def test_the_bundle_check_names_the_bundle_that_kept_the_http_exception_and_passes_one_that_dropped_it(tmp_path):
+    """Intent source: as above. The kept case is what ios-release saw: the app's own Info.plist kept the exception while
+    the share and notification extensions had dropped theirs."""
+    kept = _bundle_check(_built_app(tmp_path / "kept", kept={"Hunter"}))
+    assert kept.returncode == 1
+    assert kept.stdout.splitlines() == [
+        "Release Hunter.app/Info.plist: http exception yes",
+        "Release Hunter.app/PlugIns/HunterShare.appex/Info.plist: http exception no",
+        "Release Hunter.app/PlugIns/HunterWidget.appex/Info.plist: http exception no",
+        "Release Hunter.app/PlugIns/NotificationService.appex/Info.plist: http exception no"]
+    dropped = _bundle_check(_built_app(tmp_path / "dropped"))
+    assert dropped.returncode == 0, dropped.stderr
+    assert dropped.stdout.splitlines() == [
+        "Release Hunter.app/Info.plist: http exception no",
+        "Release Hunter.app/PlugIns/HunterShare.appex/Info.plist: http exception no",
+        "Release Hunter.app/PlugIns/HunterWidget.appex/Info.plist: http exception no",
+        "Release Hunter.app/PlugIns/NotificationService.appex/Info.plist: http exception no"]
+
+
+def test_the_bundle_check_refuses_a_path_that_holds_no_built_app(tmp_path):
+    """Bug guarded: the archive keeping its app somewhere else, and the check passing with nothing checked."""
+    done = _bundle_check(tmp_path / "Hunter.xcarchive" / "Products" / "Applications" / "Hunter.app")
+    assert done.returncode == 1
+    assert "Hunter.app/Info.plist is missing" in done.stderr and not done.stdout
 
 
 def test_the_script_says_which_role_the_key_needs_when_apple_refuses_cloud_signing(tmp_path):
@@ -318,7 +386,6 @@ def test_a_build_that_takes_longer_than_a_token_lives_is_still_added_with_a_fres
 def test_every_app_and_extension_bundle_takes_the_version_the_release_passes():
     """Intent source: «the iPhone shows the same version as the Mac». Bug guarded: XcodeGen writes the literals 1.0 and
     1 into a generated Info.plist unless the target names the build settings, so every upload would be 1.0 build 1."""
-    import yaml
     targets = yaml.safe_load((ROOT / "ios" / "project.yml").read_text(encoding="utf-8"))["targets"]
     shipped = {n: t for n, t in targets.items() if t["type"] in ("application", "app-extension")}
     assert sorted(shipped) == ["Hunter", "HunterShare", "HunterWidget", "NotificationService"]
@@ -331,7 +398,6 @@ def test_every_app_and_extension_bundle_takes_the_version_the_release_passes():
 def test_the_helper_that_sits_beside_the_key_imports_only_the_standard_library():
     """Intent source: the workflows run it as python3 -E -S beside the App Store Connect key, with no package installed."""
     import ast
-    import sys
     tree = ast.parse((ROOT / "tooling" / "testflight.py").read_text(encoding="utf-8"))
     names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     names |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}

@@ -53,6 +53,9 @@ xcodebuild archive -project ios/Hunter.xcodeproj -scheme Hunter -configuration R
   DEVELOPMENT_TEAM="$HUNTER_ASC_TEAM_ID" CODE_SIGN_STYLE=Automatic \
   MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" > "$WORK/archive.log" 2>&1 || refused "$WORK/archive.log"
 
+# The archive is what the export uploads: a bundle in it that kept the debug build's http exception stops the upload here.
+python3 -E -S tooling/testflight.py bundle "$WORK/Hunter.xcarchive/Products/Applications/Hunter.app"
+
 cat > "$WORK/export.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

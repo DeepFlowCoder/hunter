@@ -117,7 +117,8 @@ things for the iPhone, after the Mac release is published.
 
 1. Job `testflight` of `.github/workflows/version.yml` waits for `publicar`, then runs `tooling/testflight_upload.sh`:
    it generates the project with the pinned XcodeGen (as `ios.yml` does), archives with automatic cloud signing
-   (`xcodebuild -allowProvisioningUpdates` with the API key), exports with `destination` set to `upload`, waits for
+   (`xcodebuild -allowProvisioningUpdates` with the API key), stops if a bundle of the archive kept the test host's
+   http exception (`tooling/testflight.py bundle`), exports with `destination` set to `upload`, waits for
    Apple to process the build and adds it to the internal TestFlight group (`tooling/testflight.py`). The extensions'
    bundle ids and the capabilities of all four are registered by the same signing run, from the entitlements of
    `ios/project.yml`; the App Group itself is not (see «Setting it up» below). App Store Connect refuses an upload whose
