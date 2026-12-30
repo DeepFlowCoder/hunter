@@ -8,12 +8,16 @@
 <form data-react id="application-form" onsubmit="return false">
 <h2>My Information</h2>
 <div class="field"><label for="input-1">First Name</label><input id="input-1" data-automation-id="legalNameSection_firstName" type="text"></div>
-<div class="field"><label for="country">Country/Territory</label>
-  <button type="button" id="country" aria-haspopup="listbox" aria-expanded="false" data-automation-id="countryDropdown" data-options="Mexico|United States of America|Mexicano Land">Select One</button></div>
-<div class="field"><label for="device">Phone Device Type</label>
-  <button type="button" id="device" aria-haspopup="listbox" aria-expanded="false" data-automation-id="phone-device-type" data-options="Mobile|Landline">Select One</button></div>
-<div class="field"><label for="state">State</label>
-  <button type="button" id="state" aria-haspopup="listbox" aria-expanded="false" data-automation-id="addressSection_countryRegion" data-options="Nuevo Leon|Jalisco|Nuevo Leon Norte">Select One</button></div>
+<div class="address">
+  <div class="field"><label class="label">Country/Territory</label>
+    <button type="button" id="country" aria-label="Country/Territory Select One Required" aria-haspopup="listbox" aria-expanded="false" data-automation-id="countryDropdown" data-options="Mexico|United States of America|Mexicano Land">Select One</button></div>
+  <div class="field"><label class="label">Phone Device Type</label>
+    <button type="button" id="device" aria-label="Phone Device Type Select One Required" aria-haspopup="listbox" aria-expanded="false" data-automation-id="phone-device-type" data-options="Mobile|Landline">Select One</button></div>
+  <div class="field"><label class="label">State</label>
+    <button type="button" id="state" aria-label="State Select One" aria-haspopup="listbox" aria-expanded="false" data-automation-id="addressSection_countryRegion" data-options="Nuevo Leon|Jalisco|Nuevo Leon Norte">Select One</button></div>
+</div>
+<div role="group" aria-labelledby="age-question"><div id="age-question">Are you age 18 or over?*</div>
+  <button type="button" id="age" aria-label="Select One Required" aria-haspopup="listbox" aria-expanded="false" data-options="Yes|No">Select One</button></div>
 <div class="field"><label for="hear-search">How Did You Hear About Us?</label>
   <div data-automation-id="multiSelectContainer" id="hear"><input id="hear-search" data-automation-id="searchBox" type="text" autocomplete="off" data-options="LinkedIn|Referral|Job board"><div data-automation-id="selected"></div></div></div>
 <div class="field"><label for="trap">This input is for robots only. Do not fill it in.</label><input id="trap" name="website_confirm" type="text"></div>
@@ -41,6 +45,7 @@ for (const button of document.querySelectorAll("button[aria-haspopup=listbox]"))
     button.setAttribute("aria-expanded", "true");
     openList(button, button.dataset.options.split("|"), (text) => {
       button.textContent = text;
+      button.setAttribute("aria-label", `${button.getAttribute("aria-label").split(" Select One")[0]} ${text} Required`);
       button.setAttribute("aria-expanded", "false");
       window.reactState[button.id] = text;
     });

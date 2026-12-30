@@ -100,7 +100,7 @@
     // before the container holds another visible control, so it never borrows
     // the label of a neighbouring question.
     for (let node = start, depth = 0; node && node !== document.body && depth < 5; node = node.parentElement, depth += 1) {
-      const others = [...node.querySelectorAll("input, select, textarea")]
+      const others = [...node.querySelectorAll("input, select, textarea, button[aria-haspopup=listbox]")]
         .some((el) => !inside.includes(el) && el.type !== "hidden" && visible(el));
       if (others) return "";
       for (const candidate of node.querySelectorAll(LABELISH)) {
@@ -122,6 +122,22 @@
     }
     return byIds(el.getAttribute("aria-labelledby")) || clean(el.getAttribute("aria-label"))
       || nearby(el.parentElement, [el]) || clean(el.getAttribute("placeholder")) || clean(el.getAttribute("title"));
+  }
+
+  // A Workday menu button's own name reads «<question> <answer> Required», so it carries the person's answer: the question comes
+  // from a real label, a group's name or the text beside it first, and from the button's name only with the answer and the mark cut off.
+  function dropdownLabel(button, strict) {
+    if (button.labels && button.labels.length) {
+      const text = clean([...button.labels].map(ownText).join(" "));
+      if (text) return text;
+    }
+    const others = String(button.getAttribute("aria-labelledby") || "").split(/\s+/).filter((id) => id && id !== button.id).join(" ");
+    const group = button.closest("[role=group]");
+    const named = byIds(others) || (group && (byIds(group.getAttribute("aria-labelledby")) || clean(group.getAttribute("aria-label"))))
+      || nearby(button.parentElement, [button], strict);
+    if (named) return named;
+    const [name, answer] = [clean(button.getAttribute("aria-label")).replace(/\s*\brequired$/i, ""), clean(button.textContent)];
+    return answer && name.endsWith(answer) ? clean(name.slice(0, -answer.length)) : name;
   }
 
   // Whether a container holds exactly the question's controls: a legend or group name over several questions names none.
@@ -226,7 +242,7 @@
     // Workday's menus are buttons, not fields: each is one question whose options exist only while its list is open, so none is offered here.
     for (const button of document.querySelectorAll("button[aria-haspopup]")) {
       if (!isDropdown(button) || button.disabled || !visible(button) || button.closest("select")) continue;
-      const label = labelOf(button, windowOnly);
+      const label = dropdownLabel(button, windowOnly);
       if (ROBOTS.test(label)) continue;
       const entry = { id: `f${out.length}`, kind: "menu", type: "listbox", name: button.getAttribute("data-automation-id") || button.id || "", label, options: [] };
       if (windowOnly && win.ownRequired([button], label)) entry.required = true;
@@ -275,7 +291,7 @@
     const items = realControls(target);
     const first = items[0];
     const form = (first && first.form) || null;
-    const label = Array.isArray(target) ? groupLabel(target, true) : first === target ? labelOf(target, true) : nearby(target, items);
+    const label = Array.isArray(target) ? groupLabel(target, true) : isDropdown(target) ? dropdownLabel(target, true) : first === target ? labelOf(target, true) : nearby(target, items);
     const input = first instanceof HTMLInputElement && (first.type === "radio" || first.type === "checkbox");
     const group = input ? peersOf(first) : [];
     const action = form && form.getAttribute("action");

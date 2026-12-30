@@ -548,7 +548,7 @@ def test_the_real_popup_offers_send_on_a_public_page_and_the_picker_on_a_known_f
 # ---------- Workday's own menus: the person asked Hunter to fill the forms of an employer's Workday site ----------
 MENU_ANSWERS = [{"question": q, "answer": a, "scope": "all", "kind": "choice"} for q, a in (
     ("Country/Territory", "Mexico"), ("Phone Device Type", "Mobile"), ("State", "Nuevo Leon"),
-    ("How Did You Hear About Us?", "LinkedIn"))]
+    ("How Did You Hear About Us?", "LinkedIn"), ("Are you age 18 or over?", "Yes"))]
 
 
 def workday_menus(chrome):
@@ -566,9 +566,13 @@ def test_workday_menus_and_prompts_are_read_as_labelled_questions_and_the_robots
     page, context, found = workday_menus(chrome)
     try:
         by_label = {f["label"]: f for f in found}
-        assert [f["kind"] for f in found if f["label"] in {q["question"] for q in MENU_ANSWERS}] == ["menu"] * 4
+        assert [f["kind"] for f in found if f["label"].rstrip("*") in {q["question"] for q in MENU_ANSWERS}] == ["menu"] * 5
         assert by_label["Phone Device Type"]["options"] == []  # a Workday list exists only while open: nothing is offered from outside
         assert not [f for f in found if "robots" in f["label"].lower()]
+        # The buttons' own names carry the answer («State Jalisco Required»): the question is the label beside or above them, so it is the
+        # same question before and after it is answered, and no button borrows the label of the one next to it.
+        page.eval("MiBusquedaForm.apply([{id: %s, action: 'fill', value: 'Mexico', label: 'x'}], null)" % json.dumps(by_label["Country/Territory"]["id"]), context, wait=True)
+        assert [f["label"] for f in page.eval("MiBusquedaForm.describe()", context)] == [f["label"] for f in found]
         assert prefill.descriptors([{"id": "f9", "kind": "text", "label": "This input is for robots only", "options": []}]) == []
     finally:
         page.close()
@@ -580,15 +584,15 @@ def test_workday_menus_take_only_the_exact_saved_option_and_press_nothing_else(c
         decisions, results = apply_plan(page, context, found, MENU_ANSWERS)
         done = {r["label"]: r["done"] for r in results if r["action"] != "leave"}
         assert done == {"Country/Territory": True, "Phone Device Type": True, "State": True, "How Did You Hear About Us?": True,
-                        "First Name": True}
+                        "Are you age 18 or over?*": True, "First Name": True}
         shown = page.eval("Object.fromEntries([...document.querySelectorAll('button[aria-haspopup]')].map((b) => [b.id, b.textContent]))")
-        assert shown == {"country": "Mexico", "device": "Mobile", "state": "Nuevo Leon"}  # "Mexicano Land" and "Nuevo Leon Norte" are other options
+        assert shown == {"country": "Mexico", "device": "Mobile", "state": "Nuevo Leon", "age": "Yes"}  # "Mexicano Land" and "Nuevo Leon Norte" are other options
         assert page.eval("document.querySelector('#hear [data-automation-id=selectedItem]').textContent") == "LinkedIn"
         assert page.eval("document.getElementById('hear-search').value") == ""
         assert page.eval("document.getElementById('trap').value") == ""
         assert not page.eval("document.querySelector('[role=listbox]')")  # no list left open
         clicks = [c for c in page.eval("window.clickLog") if c]
-        assert sorted(clicks) == sorted(["Select One"] * 3 + ["Mexico", "Mobile", "Nuevo Leon", "LinkedIn"])  # openers and options, never Save and Continue
+        assert sorted(clicks) == sorted(["Select One"] * 4 + ["Mexico", "Mobile", "Nuevo Leon", "Yes", "LinkedIn"])  # openers and options, never Save and Continue
         assert page.eval("window.submitted") == 0
         assert [d["reason"] for d in decisions if d["action"] == "leave"] == []
     finally:
@@ -658,7 +662,8 @@ def test_the_windows_reading_fills_workday_menus_the_same_way(chrome):
     try:
         found = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
         assert [(f["label"], f["kind"]) for f in found if f["kind"] == "menu"] == [
-            ("How Did You Hear About Us?", "menu"), ("Country/Territory", "menu"), ("Phone Device Type", "menu"), ("State", "menu")]
+            ("How Did You Hear About Us?", "menu"), ("Country/Territory", "menu"), ("Phone Device Type", "menu"), ("State", "menu"),
+            ("Are you age 18 or over?*", "menu")]
         decisions = prefill.plan(prefill.descriptors(found), {**ANA, "answers": MENU_ANSWERS}, "k", "workday")
         results = page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, null, {{windowOnly: true, strict: true}})", context, wait=True)
         assert {r["label"]: r["done"] for r in results if r["action"] == "fill"}["State"] is True

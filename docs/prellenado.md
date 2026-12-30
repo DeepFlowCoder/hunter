@@ -497,6 +497,19 @@ fuera de la lista (arriba) ya están.
   opciones iguales o dos listas abiertas se dejan para ti. Fechas y «Add» son
   tuyos, y `press()` rechaza cualquier botón Submit, Save, Next, Continue, Add o
   Review. El modelo del formulario (`agente_formulario`) no los ve.
+- Lo observado en una solicitud real de Workday (sin valores): el
+  nombre accesible de cada botón de menú lleva tu respuesta («Phone Device Type
+  Mobile Required»), así que la pregunta se toma de su etiqueta, del nombre de
+  su grupo o del texto a su lado, nunca de ese nombre salvo quitándole la
+  respuesta y «Required». Las preguntas de «Application Questions» son botones
+  «Select One Required» dentro de un grupo con el texto de la pregunta. Las
+  cajas de «Country Phone Code», escuelas, certificaciones y habilidades solo
+  ofrecen opciones tras pulsar Enter, y `form.js` nunca simula teclas: ahí no
+  aparece la opción, el texto se quita de la caja y la pregunta es tuya. Las
+  listas largas (84 idiomas) se eligen solo por texto exacto, nunca por posición.
+  Los selectores `data-automation-id` de los avisos (`multiSelectContainer`,
+  `searchBox`, `selectedItem`) no vienen en ese esquema y no se han visto en
+  la página real.
 - Un campo cuya etiqueta dice que es para robots («This input is for robots
   only») nunca se llena ni aparece en lo que te toca: ni `form.js` lo lee ni
   `prefill.descriptors` lo deja pasar.
