@@ -28,13 +28,9 @@ final class JourneyTests: XCTestCase {
 
         XCTContext.runActivity(named: "Pair by code, pass Face ID, open Por decidir") { _ in
             app.launch()
-            let hostField = app.textFields["host-field"]
-            XCTAssertTrue(hostField.waitForExistence(timeout: 30), "the pairing screen shows first")
-            hostField.tap()
-            hostField.typeText(host)
-            let codeField = app.textFields["code-field"]
-            codeField.tap()
-            codeField.typeText(code)
+            XCTAssertTrue(app.textFields["host-field"].waitForExistence(timeout: 30), "the pairing screen shows first")
+            enter(host, into: "host-field", in: app)
+            enter(code, into: "code-field", in: app)
             keep(app, "1-pairing")
             app.buttons["pair-button"].tap()
             // iOS 26 lists a SwiftUI alert's button twice, one nested in the other with the same name and frame,
@@ -324,6 +320,18 @@ final class JourneyTests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.3)
         }
         return nil
+    }
+
+    /// Taps the field and types once it holds the keyboard's focus. On the iOS 27.2 simulator the system's keyboard
+    /// service was interrupted seconds after the address field took focus and dropped that focus before the app
+    /// settled, which is when a tap returns, so a field without the focus by then is tapped again.
+    private func enter(_ text: String, into id: String, in app: XCUIApplication) {
+        let field = app.textFields[id]
+        let focused = app.textFields.matching(NSPredicate(format: "identifier == %@ AND hasKeyboardFocus == true", id)).firstMatch
+        for _ in 0..<3 where !focused.exists {
+            field.tap()
+        }
+        field.typeText(text)
     }
 
     /// The app's own count of Face ID requests this launch (the test build draws it invisibly).
