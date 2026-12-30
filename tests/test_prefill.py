@@ -895,8 +895,8 @@ def test_a_menu_takes_a_saved_answer_only_to_the_very_same_question():
 def test_two_answers_that_differ_only_by_a_symbol_are_both_kept_and_other_menus_keep_the_old_matching(tmp_path):
     # Intent: answering only the same question: C++ and C# are saved apart, and a menu that is not Workday's still matches «Preferred shift».
     path = tmp_path / "postular.yaml"
-    prefill.save_answer("Experience with C#", "Yes", "all", "choice", path)
-    prefill.save_answer("Experience with C++", "No", "all", "choice", path)
+    prefill.save_answer("Experience with C#", "Yes", "all", "choice", path, exact=True)
+    prefill.save_answer("Experience with C++", "No", "all", "choice", path, exact=True)
     assert sorted(x["question"] for x in prefill.load_data(path)["answers"]) == ["Experience with C#", "Experience with C++"]
     other = [{"id": "f1", "kind": "menu", "type": "combobox", "name": "", "label": "Preferred shift (required)", "options": []}]
     answers = [{"question": "Preferred shift", "answer": "Remote", "scope": "all", "kind": "choice"}]
@@ -908,8 +908,8 @@ def test_two_spellings_the_menus_read_as_one_question_keep_their_own_records_and
     # keeps its own Borrar; two that disagree are not chosen between, the panel says so, and the question is not offered again as new.
     store, pend = tmp_path / "postular.yaml", tmp_path / "preguntas.json"
     menu = {"id": "f1", "kind": "menu", "type": "listbox", "name": "", "label": "Strasse?", "options": []}
-    prefill.save_answer("Straße?", "Yes", "all", "choice", store)
-    prefill.save_answer("Strasse?", "No", "all", "choice", store)
+    prefill.save_answer("Straße?", "Yes", "all", "choice", store, exact=True)
+    prefill.save_answer("Strasse?", "No", "all", "choice", store, exact=True)
     answers = prefill.load_data(store)["answers"]
     assert [x["answer"] for x in answers] == ["Yes", "No"] and len({prefill.answer_id(x) for x in answers}) == 2
     decision = prefill.plan([menu], {**ANA, "answers": answers}, "k", "workday")
@@ -935,12 +935,14 @@ def test_files_of_the_earlier_version_are_kept_whole_when_the_same_questions_com
     field = lambda label: {"id": "f1", "kind": "menu", "type": "listbox", "name": "", "label": label, "options": []}
     seen("Experience with C++")
     assert [(x["id"], x["question"]) for x in prefill.pending(pend)] == [(legacy, "Experience with C++")]
+    seen("EXPERIENCE WITH C++")
+    assert [(x["id"], x["question"]) for x in prefill.pending(pend)] == [(legacy, "EXPERIENCE WITH C++")]
     seen("Experience with C")
     seen("Experience with C#")
     listed = {x["question"]: x["id"] for x in prefill.pending(pend)}
-    assert sorted(listed) == ["Experience with C", "Experience with C#", "Experience with C++"] and len(set(listed.values())) == 3 and listed["Experience with C++"] == legacy
+    assert sorted(listed) == ["EXPERIENCE WITH C++", "Experience with C", "Experience with C#"] and len(set(listed.values())) == 3 and listed["EXPERIENCE WITH C++"] == legacy
     prefill.drop_pending(listed["Experience with C"], pend)
-    assert sorted(x["question"] for x in prefill.pending(pend)) == ["Experience with C#", "Experience with C++"]
+    assert sorted(x["question"] for x in prefill.pending(pend)) == ["EXPERIENCE WITH C++", "Experience with C#"]
     assert [x["answer"] for x in prefill.load_data(store)["answers"]] == ["Yes", "No"]
     prefill.delete_answer(prefill.answer_id({"question": "Strasse?", "scope": "all"}), store)
     assert [x["question"] for x in prefill.load_data(store)["answers"]] == ["Straße?"]
@@ -950,11 +952,16 @@ def test_other_portals_still_update_one_answer_for_a_question_with_and_without_i
     # Intent: «los demás portales siguen como hoy»: «Preferred shift» and «Preferred shift (required)» are one answer that is replaced, not two rows.
     store = tmp_path / "postular.yaml"
     prefill.save_answer("Preferred shift", "Day", "all", "choice", store)
-    prefill.save_answer("Preferred shift (required)", "Night", "all", "choice", store)
+    prefill.save_answer("Preferred shift Required", "Night", "all", "choice", store)
     assert [x["answer"] for x in prefill.load_data(store)["answers"]] == ["Night"]
     prefill.save_answer("Área preferida", "Norte", "all", "choice", store)
     prefill.save_answer("Area preferida", "Sur", "all", "choice", store)
     assert [x["answer"] for x in prefill.load_data(store)["answers"] if "referida" in x["question"]] == ["Sur"]
+    pend = tmp_path / "preguntas.json"
+    for label in ("Preferred shift", "Preferred shift Required"):
+        shift = {"id": "f1", "kind": "select", "name": "", "label": label, "options": ["Day", "Night"]}
+        prefill.remember([shift], prefill.plan([shift], {**ANA, "answers": []}, "k", "lever"), {"key": "k", "company": "Example"}, "2026-01-01", pend)
+    assert [x["question"] for x in prefill.pending(pend)] == ["Preferred shift Required"] and "exact" not in prefill.pending(pend)[0]
 
 
 def test_the_id_of_an_ordinary_question_is_the_one_an_earlier_version_gave_it():
@@ -964,7 +971,7 @@ def test_the_id_of_an_ordinary_question_is_the_one_an_earlier_version_gave_it():
     assert prefill.answer_id(answer) == hashlib.sha256(b"is your name|all").hexdigest()[:12]
 
 
-@pytest.mark.parametrize("first, second", [("Experience with C#", "Experience with C++"), ("Version 1.2?", "Version 1-2?"), ("Can you work required overtime?", "Can you work optional overtime?"), ("Is travel required?", "Is travel optional?")])
+@pytest.mark.parametrize("first, second", [("Experience with C#", "Experience with C++"), ("Version 1.2?", "Version 1-2?"), ("Can you work required overtime?", "Can you work optional overtime?"), ("Is travel required?", "Is travel optional?"), ("Teams of < 10 people?", "Teams of > 10 people?")])
 def test_pending_questions_that_differ_only_by_a_symbol_stay_two_and_each_is_filled_from_its_own_answer(tmp_path, first, second):
     # Intent: the normal route (questions left to the person, answered in Mis datos) keeps two questions Workday tells apart (C++ and C#,
     # 1.2 and 1-2) apart from first sight to the fill, on the plan's own decisions.
@@ -974,7 +981,7 @@ def test_pending_questions_that_differ_only_by_a_symbol_stay_two_and_each_is_fil
     decisions = prefill.plan(fields, {**ANA, "answers": []}, "k", "workday")
     prefill.remember(fields, decisions, {"key": "k", "company": "Example"}, "2026-01-01", pend)
     assert sorted(x["question"] for x in prefill.pending(pend)) == sorted([first, second])
-    prefill.save_answer(first, "Yes", "all", "choice", store)
-    prefill.save_answer(second, "No", "all", "choice", store)
+    for q, answer in zip(sorted(prefill.pending(pend), key=lambda x: x["question"] != first), ("Yes", "No")):  # as the form saves a pending question: its own flag goes with it
+        prefill.save_answer(q["question"], answer, "all", q["kind"], store, exact=q.get("exact"))
     answers = prefill.load_data(store)["answers"]
     assert [d["value"] for d in prefill.plan(fields, {**ANA, "answers": answers}, "k", "workday")] == ["Yes", "No"]

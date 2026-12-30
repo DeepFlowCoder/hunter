@@ -53,8 +53,7 @@ FIELDS = (("first_name", "Nombre(s) legal(es)", 100), ("last_name", "Apellido(s)
           ("work_authorization", "Autorización de trabajo", 500), ("notice_period", "Preaviso", 200))
 URL_FIELDS = {"linkedin", "portfolio", "github"}
 REASONS = {
-    "demografica": "Pregunta demográfica voluntaria: la decides tú.",
-    "sueldo": "Sueldo esperado: es una jugada de negociación, la escribes tú.",
+    "demografica": "Pregunta demográfica voluntaria: la decides tú.", "sueldo": "Sueldo esperado: es una jugada de negociación, la escribes tú.",
     "consentimiento": "Consentimiento (marketing, SMS, WhatsApp o términos): lo decides tú.",
     "ia": "«¿Usaste IA?»: la respondes tú, con honestidad.",
     "elegibilidad": "Pregunta de elegibilidad nueva: respóndela tú. Puedes guardarla en Mis datos.",
@@ -213,10 +212,11 @@ def save_data(form, path=None):
 
 def answer_id(answer):
     origin = f"|{answer['origin']}" if answer.get("origin") else ""  # a rule and an ordinary answer to one question coexist
-    return hashlib.sha256(f"{respuestas_datos.qid(answer['question'], _clean(answer['question']))}|{answer.get('scope', 'all')}{origin}".encode()).hexdigest()[:12]
+    who = f"exact|{respuestas_datos.own(answer['question'])}" if answer.get("exact") else _clean(answer["question"])  # a Workday menu's answer is its own question's
+    return hashlib.sha256(f"{who}|{answer.get('scope', 'all')}{origin}".encode()).hexdigest()[:12]
 
 
-def save_answer(question, answer, scope, kind, path=None, origin=None):
+def save_answer(question, answer, scope, kind, path=None, origin=None, exact=False):
     """`origin` «regla» marks an answer saved from Mis respuestas fijas: only the form window's post-pass reads it."""
     question, answer = str(question or "").strip()[:300], str(answer or "").strip()
     if not question or not answer or len(answer) > 2500:
@@ -224,7 +224,7 @@ def save_answer(question, answer, scope, kind, path=None, origin=None):
     if scope == "all" and kind == "text" and MOTIVATION.search(_clean(question)):
         raise ValueError("Las respuestas de motivación son solo para esta vacante; nunca se reutilizan entre empresas.")
     data = load_data(path)
-    record = {"question": question, "answer": answer, "scope": scope, "kind": kind, **({"origin": origin} if origin else {})}
+    record = {"question": question, "answer": answer, "scope": scope, "kind": kind, **({"origin": origin} if origin else {}), **({"exact": True} if exact else {})}
     data["answers"] = [x for x in data["answers"] if answer_id(x) != answer_id(record)] + [record]
     _write_data(data, path)
     return record
@@ -942,9 +942,10 @@ def remember(fields, decisions, row, today, path=None):
         if field["kind"] not in {"text", "textarea"} | CHOICE_KINDS or not _clean(field["label"]):
             continue
         group = "choice" if field["kind"] in CHOICE_KINDS else "text"
-        item, pid = respuestas_datos.pending_match(items, field["label"], group, _clean)
+        exact = field.get("type") in {"listbox", "prompt"}
+        item, pid = respuestas_datos.pending_match(items, field["label"], group, exact, _clean)
         entry = {"id": pid, "question": field["label"], "kind": group, "options": field["options"],
-                 "key": row["key"], "company": row.get("company") or "", "seen_on": today}
+                 "key": row["key"], "company": row.get("company") or "", "seen_on": today, **({"exact": True} if exact else {})}
         if item:
             item.update(entry)
         else:

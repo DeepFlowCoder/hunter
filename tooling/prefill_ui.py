@@ -696,7 +696,7 @@ class Views:
             if q["kind"] == "choice" and q.get("options") and form.get("respuesta") not in q["options"]:
                 raise ValueError("Elige una de las opciones del formulario.")
             scope = "all" if form.get("alcance") == "all" else q["key"]
-            prefill.save_answer(q["question"], form.get("respuesta"), scope, q["kind"])
+            prefill.save_answer(q["question"], form.get("respuesta"), scope, q["kind"], exact=bool(q.get("exact")))
             prefill.drop_pending(q["id"])
             self._done(h, "ok", "Respuesta guardada: se llenará cuando la misma pregunta vuelva a aparecer.")
         except (ValueError, OSError) as exc:

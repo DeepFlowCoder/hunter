@@ -68,19 +68,11 @@ ROBOTS = re.compile(r"\bfor\s+robots?\s+only\b|\brobots?\s+only\b|\b(?:this|the)
 
 
 CONFLICT = {"conflict": True}  # what `one_answer` returns when saved answers disagree: not an answer, and not a missing one either
-DECORATION = re.compile(r"\(\s*(?:required|optional|obligatorio|opcional|requerido)\s*\)")
 
 
-def qid(question, cleaned):
-    """The identity of a question for its saved answer and its pending entry. It is never coarser than the cleaned words every portal has
-    always used, and equal to them unless the question says more than they keep: a symbol (C++ against C#), a separator between digits
-    (1.2 against 1-2), a letter outside a-z (Straße), or a bare «required»/«optional» (travel required against travel optional) is added,
-    so those keep their own answer and their own Borrar. Accents, case, punctuation between words and a parenthesised «(required)» are
-    not, so «Área preferida» and «Area preferida», or «Preferred shift (required)» and «Preferred shift», stay one answer that is replaced."""
-    text = _plain(unicodedata.normalize("NFKC", str(question or "")).lower())
-    text = re.sub(r"[^\w+#.,:/\-]|(?<!\d)[.,:/\-]|[.,:/\-](?!\d)|_", " ", DECORATION.sub(" ", text))
-    own = re.sub(r"\s+", " ", text).strip()
-    return cleaned if own == cleaned else f"{cleaned}|{own}"
+def own(question):
+    """A question as itself: lower-cased, spaces and edge punctuation aside, with every symbol kept (C++ is not C#, «< 10» is not «> 10»)."""
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(question or "")).lower()).strip(" .,:;!?\u00bf\u00a1*\"'")
 
 
 def one_answer(hits, by_menu):
@@ -91,14 +83,12 @@ def one_answer(hits, by_menu):
     return hits[-1] if hits else None
 
 
-def pending_match(items, question, group, clean):
-    """(entry, id) for a question about to be listed: the entry already listed for this very text and kind (under whatever id an earlier version
-    gave it), or one with the same identity; a new entry gets this question's id, or a distinct one when another question holds it
-    (C++ listed by an earlier version under the id the cleaned words of «C» also give)."""
-    key = lambda text: hashlib.sha256(f"{qid(text, clean(text))}|{group}".encode()).hexdigest()[:12]
-    found = next((x for x in items if x.get("question") == question and x.get("kind") == group), None) \
-        or next((x for x in items if x["id"] == key(question) and x.get("kind") == group and key(x.get("question", "")) == key(question)), None)
-    if found:
-        return found, found["id"]
-    taken = any(x["id"] == key(question) for x in items)
-    return None, hashlib.sha256(f"{key(question)}|{question}".encode()).hexdigest()[:12] if taken else key(question)
+def pending_match(items, question, group, exact, clean):
+    """(entry, id) of a question about to be listed. A Workday menu (`exact`) is its own text: the entry already listed for it, whatever id an
+    earlier version gave it, or a new id built from that text, so no other question can hold it. Any other question keeps the identity it
+    always had, the cleaned words."""
+    if exact:
+        found = next((x for x in items if x.get("kind") == group and own(x.get("question")) == own(question)), None)
+        return (found, found["id"]) if found else (None, hashlib.sha256(f"exact|{own(question)}|{group}".encode()).hexdigest()[:12])
+    pid = hashlib.sha256(f"{clean(question)}|{group}".encode()).hexdigest()[:12]
+    return next((x for x in items if x["id"] == pid), None), pid
