@@ -1,6 +1,7 @@
 """The saved shape of the standing answers (`standing` in data/postular.yaml), apart from the rules that apply them so
 that `prefill` can validate the block before writing it without importing the module that imports `prefill`."""
 import re
+import unicodedata
 
 CONSENTS = {"consent_required": "Consentimientos obligatorios (términos, privacidad, tratamiento de datos)",
             "certify_truth": "Certifico que lo que escribí es verdad",
@@ -37,3 +38,24 @@ def clean(raw):
             elif part == "salary" and key and key != "all" and value:
                 out[part][str(key)] = value
     return out
+
+
+def N(text):
+    """Comparison form of a label or option: case-folded, accents dropped only from Latin letters, dashes and spacing
+    flattened. Other scripts and symbols keep their marks: dropping them (as `bank.norm` does) would make two different
+    options the same empty string."""
+    text = unicodedata.normalize("NFKC", str(text or "")).casefold().replace("\u2019", "'")
+    out, base = [], ""
+    for char in unicodedata.normalize("NFD", text):
+        if unicodedata.category(char) == "Mn" and base.startswith("LATIN"):
+            continue
+        if unicodedata.category(char) != "Mn":
+            base = unicodedata.name(char, "")
+        out.append(char)
+    text = re.sub(r"(?<=\w)[\u2010-\u2015-](?=\w)", " ", unicodedata.normalize("NFC", "".join(out)))
+    return re.sub(r"\s+", " ", text).strip(" .,:;!?\u00bf\u00a1*\"'")
+
+
+# The words of a trap field for bots; extension/form.js keeps the same words, tests/test_prefill.py ties the two.
+ROBOTS = re.compile(r"\bfor\s+robots?\s+only\b|\brobots?\s+only\b|\b(?:this|the)\s+(?:input|field)\s+is\s+for\s+robots?\b"
+                    r"|\bif\s+you(?:'|\u2019)?re\s+(?:a\s+)?human\b", re.I)

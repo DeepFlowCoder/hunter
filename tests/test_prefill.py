@@ -10,7 +10,7 @@ import urllib.parse
 import pytest
 import yaml
 
-from tooling import app as appmod, applications, career_sites, documents, drafting, phone, prefill
+from tooling import app as appmod, applications, career_sites, documents, drafting, phone, prefill, respuestas_datos
 from tooling import app_core
 from tests.support_app import Browser, _post_while_sending
 from tests.support_discover import TODAY
@@ -765,6 +765,7 @@ def test_extension_code_never_submits_opens_linkedin_or_clicks_outside_the_one_h
     # A Workday menu button opens only through the helper and only as a labelled question's own list; no other click path reaches it.
     assert helper.count("button[aria-haspopup=listbox]") == 1 and "opener && !option" in helper
     assert "REFUSED.test(" in helper and "REFUSED.test(" in ticker
+    assert re.search(r"const ROBOTS = /(.*)/i;", form)[1] == respuestas_datos.ROBOTS.pattern  # one set of words for the page and for the server
     assert 'addEventListener("submit", block, true)' in form
     assert "fetch(" not in form and "fetch(" not in sources["content.js"] and "fetch(" not in sources["popup.js"]
     worker = sources["worker.js"]
@@ -877,3 +878,14 @@ def test_a_malformed_discarded_origin_does_not_stop_the_window_from_getting_its_
     jd.write_text("# Role\n- **URL:** https://mercadolibre.eightfold.ai/careers/job/41\n---\nbody\n", encoding="utf-8")
     row = {"url": "https://www.linkedin.com:99999/jobs/view/41", "key": "k", "jd_path": str(jd)}
     assert prefill.vacancy(row, page) == {"destinations": [page]}
+
+
+def test_a_menu_takes_a_saved_answer_only_to_the_very_same_question():
+    # Intent: a Workday menu is matched to a saved answer by its exact question: symbols count, so one language is not another.
+    menu = lambda label: [{"id": "f1", "kind": "menu", "type": "listbox", "name": "", "label": label, "options": []}]
+    answers = [{"question": "Experience with C#", "answer": "Yes", "scope": "all", "kind": "choice"}]
+    assert prefill.plan(menu("Experience with C#"), {**ANA, "answers": answers}, "k", "workday")[0]["action"] == "fill"
+    assert prefill.plan(menu("Experience with C++"), {**ANA, "answers": answers}, "k", "workday")[0]["action"] == "leave"
+    assert prefill.plan(menu("Experience with C++"), {**ANA, "answers": []}, "k", "workday")[0]["action"] == "leave"
+    trap = {"id": "f2", "kind": "radio", "label": "If you're a human, leave this empty", "options": ["A"]}
+    assert prefill.descriptors([trap]) == []

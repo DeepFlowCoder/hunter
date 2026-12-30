@@ -16,26 +16,13 @@ is not positively the role's own form (the door decides that). Eligibility is sa
 origin «regla», which only this window reads.
 """
 import re
-import unicodedata
 
 from tooling import prefill
+from tooling import respuestas_datos
 from tooling.respuestas_datos import CONSENTS, DEFAULTS, DEMOGRAPHICS, MAX_TEXT, ORIGIN, PREFER_NOT, clean  # noqa: F401
 
 
-def _N(text):
-    """Comparison form of a label or option: case-folded, accents dropped only from Latin letters, dashes and spacing
-    flattened. Other scripts and symbols keep their marks: dropping them (as `bank.norm` does) would make two different
-    options the same empty string."""
-    text = unicodedata.normalize("NFKC", str(text or "")).casefold().replace("\u2019", "'")
-    out, base = [], ""
-    for char in unicodedata.normalize("NFD", text):
-        if unicodedata.category(char) == "Mn" and base.startswith("LATIN"):
-            continue
-        if unicodedata.category(char) != "Mn":
-            base = unicodedata.name(char, "")
-        out.append(char)
-    text = re.sub(r"(?<=\w)[\u2010-\u2015-](?=\w)", " ", unicodedata.normalize("NFC", "".join(out)))
-    return re.sub(r"\s+", " ", text).strip(" .,:;!?\u00bf\u00a1*\"'")
+_N = respuestas_datos.N
 
 
 def _rx(*words):

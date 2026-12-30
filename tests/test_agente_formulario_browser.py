@@ -758,3 +758,21 @@ def test_the_fill_button_opens_nothing_when_its_visit_could_not_be_registered(br
         assert "No pude abrir el formulario" in page.eval("document.querySelector('[data-llenar-estado]').textContent")
     finally:
         page.close()
+
+
+def test_a_workday_menu_and_a_prompt_are_never_shown_to_the_agent_beside_an_ordinary_question(tmp_path_factory):
+    # Intent: the form agent reads only controls the person's rules and the agent's own tools know; a Workday listbox button and a
+    # prompt's search box belong to the saved answers alone, so neither is in the scope although each is in a Workday form.
+    with workday_page(tmp_path_factory, WORKDAY_STUB) as page:
+        page.eval("document.getElementById('save-continue').click()")
+        page.wait("document.getElementById('input-7').value === window.linkedin", timeout=15)
+        page.wait(f"!({PANEL_TEXT}).includes('está revisando')")
+        page.eval("""document.getElementById('input-7').closest('form').insertAdjacentHTML('beforeend', `
+          <div class="field"><label for="menu-state">State</label><button type="button" id="menu-state" aria-haspopup="listbox" aria-label="State Select One">Select One</button></div>
+          <div class="field"><label for="menu-hear">How Did You Hear About Us?</label>
+            <div data-automation-id="multiSelectContainer"><input id="menu-hear" data-automation-id="searchBox" type="text"></div></div>`)""")
+        kinds = page.eval("Object.fromEntries(MiBusquedaForm.describe().map((f) => [f.label, f.type]))")
+        assert kinds["State"] == "listbox" and kinds["How Did You Hear About Us?"] == "prompt"
+        page.eval("document.getElementById('input-7').value = ''")  # the agent's own answer is cleared: an ordinary question is in scope
+        shown = page.eval("(() => { const f = MiBusquedaForm.describe(); const ids = MiBusquedaForm.scopeIds(); return f.filter((x) => ids.includes(x.id)).map((x) => x.label); })()")
+        assert "LinkedIn Profile" in shown and "State" not in shown and "How Did You Hear About Us?" not in shown

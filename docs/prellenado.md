@@ -486,33 +486,30 @@ fuera de la lista (arriba) ya están.
 
 - Las listas hechas a medida solo se eligen si abren al pulsarlas y dibujan
   `role=option` (react-select y parecidas).
-- Los menús de Workday son botones con `aria-haspopup=listbox` y avisos con
-  caja de búsqueda (`data-automation-id=multiSelectContainer`). `form.js` los
-  lee como preguntas con su etiqueta (`kind: "menu"`, sin opciones: la lista
-  solo existe abierta). Hunter solo los llena con una respuesta tuya guardada a
-  esa misma pregunta (o un dato tuyo, si existe para su etiqueta): `press()`
-  abre la lista de esa pregunta y elige la única opción cuyo texto es
-  exactamente ese; en un aviso solo escribe ese texto en su caja de búsqueda y
-  lo quita si no aparece esa opción. Un botón que ya muestra una respuesta, dos
-  opciones iguales o dos listas abiertas se dejan para ti. Fechas y «Add» son
-  tuyos, y `press()` rechaza cualquier botón Submit, Save, Next, Continue, Add o
-  Review. El modelo del formulario (`agente_formulario`) no los ve.
-- Lo observado en una solicitud real de Workday (sin valores): el
-  nombre accesible de cada botón de menú lleva tu respuesta («Phone Device Type
-  Mobile Required»), así que la pregunta se toma de su etiqueta, del nombre de
-  su grupo o del texto a su lado, nunca de ese nombre salvo quitándole la
-  respuesta y «Required». Las preguntas de «Application Questions» son botones
-  «Select One Required» dentro de un grupo con el texto de la pregunta. Las
-  cajas de «Country Phone Code», escuelas, certificaciones y habilidades solo
-  ofrecen opciones tras pulsar Enter, y `form.js` nunca simula teclas: ahí no
-  aparece la opción, el texto se quita de la caja y la pregunta es tuya. Las
-  listas largas (84 idiomas) se eligen solo por texto exacto, nunca por posición.
-  Los selectores `data-automation-id` de los avisos (`multiSelectContainer`,
-  `searchBox`, `selectedItem`) no vienen en ese esquema y no se han visto en
-  la página real.
-- Un campo cuya etiqueta dice que es para robots («This input is for robots
-  only») nunca se llena ni aparece en lo que te toca: ni `form.js` lo lee ni
-  `prefill.descriptors` lo deja pasar.
+- Workday's own menus are buttons with `aria-haspopup=listbox`, and its prompts are search boxes inside a
+  `data-automation-id=multiSelectContainer`. They are read only on a Workday tenant's page in the top frame
+  (`inWorkday` in `form.js`), as questions with their label (`kind: "menu"`, no options: the list exists only while
+  open). Hunter fills one only from a saved answer to that same question (or from a datum of the person's when one
+  exists for its label). `press()` opens that question's own list and chooses the single option whose text equals the
+  answer exactly (case, accents and edge punctuation aside, so C++ is not C#); in a prompt it types only that text into
+  the search box and takes it back out when that option does not appear. A menu that already shows an answer, a prompt
+  whose box is not empty, two equal options, or two lists that appear at once are left to the person. Dates and «Add»
+  are theirs, and `press()` refuses any Submit, Save, Next, Continue, Add or Review button. The form agent
+  (`agente_formulario`) never sees them (`scopeIds` leaves out both kinds).
+- What Workday's application steps look like, as read without values: a menu button's accessible name carries the
+  answer («Phone Device Type Mobile Required»), so the question is taken from its label, from the name of its group
+  (only when that group holds this one menu) or from the text beside it, never from the accessible name unless that name
+  ends in the visible answer and «Required». The questions of «Application Questions» are «Select One Required» buttons
+  inside a group that holds the question text. The searches of «Country Phone Code», schools, certifications and skills
+  list options only after Enter, and `form.js` never simulates a key: no option appears there, the text is taken back
+  out of the box and the question stays the person's. A long list (84 languages) is chosen only by exact text, never by
+  position. The `data-automation-id` values of the prompts (`multiSelectContainer`, `searchBox`, `selectedItem`) are not
+  in that reading and have not been seen on a real page.
+- A field whose label says it is for robots («This input is for robots only») is never filled and never listed as the
+  person's to do, whatever kind of control it is: neither `form.js` nor `prefill.descriptors` lets it through (they share
+  the words of `respuestas_datos.ROBOTS`, which a test ties). A real question that only mentions robots is kept.
+- A Workday step has no native form once the person is signed in (the page sends it by script), so the window's identity
+  check and the standing answers of Respuestas fijas do not reach those steps yet; only the saved answers above apply.
 - Workday vuelve a llenar solo al aparecer un paso nuevo (o una pregunta nueva)
   mientras esa pestaña siga abierta desde que pulsaste **Llenar**, y solo
   controles que sigan vacíos: lo que ya escribiste o elegiste no se toca ni se

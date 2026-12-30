@@ -52,7 +52,7 @@ def load(chrome, system, world, script=FORM_JS):
     return page, context
 
 
-@pytest.mark.parametrize("system", ["greenhouse", "lever", "ashby", "greenhouse-menus", "greenhouse-reglas", "workday", "workday-menus", *NEW_SYSTEMS])
+@pytest.mark.parametrize("system", ["greenhouse", "lever", "ashby", "greenhouse-menus", "greenhouse-reglas", "workday", *NEW_SYSTEMS])
 def test_describe_reads_labels_and_options_never_values(chrome, system):
     page, context = load(chrome, system, "content-script", WINDOW_JS if system == "greenhouse-reglas" else FORM_JS)
     try:
@@ -551,8 +551,32 @@ MENU_ANSWERS = [{"question": q, "answer": a, "scope": "all", "kind": "choice"} f
     ("How Did You Hear About Us?", "LinkedIn"), ("Are you age 18 or over?", "Yes"))]
 
 
-def workday_menus(chrome):
-    page, context = load(chrome, "workday-menus", "content-script")
+WORKDAY_HOST = "example.wd1.myworkdayjobs.com"  # the scripts read Workday's menus only on a Workday tenant's page
+
+
+@pytest.fixture(scope="module")
+def workday(tmp_path_factory):
+    """A Chrome that resolves a Workday tenant's host to a local server of the fixtures, so the page reads as a tenant's own."""
+    handler = type("Quiet", (http.server.SimpleHTTPRequestHandler,), {
+        "log_message": lambda *a: None, "__init__": lambda self, *a, **k: http.server.SimpleHTTPRequestHandler.__init__(self, *a, directory=str(FIXTURES), **k)})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    browser = Chrome(tmp_path_factory.mktemp("chrome-workday"), extra=("--host-resolver-rules=MAP *.myworkdayjobs.com 127.0.0.1",))
+    yield browser, server.server_address[1]
+    browser.close()
+    server.shutdown()
+
+
+def load_workday(workday, name="workday-menus", script=FORM_JS):
+    browser, port = workday
+    page = browser.open(f"http://{WORKDAY_HOST}:{port}/{name}.html")
+    context = page.isolated()
+    page.eval(script, context)
+    return page, context
+
+
+def workday_menus(workday, script=FORM_JS):
+    page, context = load_workday(workday, script=script)
     found = page.eval("MiBusquedaForm.describe()", context)
     return page, context, found
 
@@ -562,8 +586,8 @@ def apply_plan(page, context, found, answers):
     return decisions, page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, null)", context, wait=True)
 
 
-def test_workday_menus_and_prompts_are_read_as_labelled_questions_and_the_robots_field_is_not(chrome):
-    page, context, found = workday_menus(chrome)
+def test_workday_menus_and_prompts_are_read_as_labelled_questions_and_the_robots_field_is_not(workday):
+    page, context, found = workday_menus(workday)
     try:
         by_label = {f["label"]: f for f in found}
         assert [f["kind"] for f in found if f["label"].rstrip("*") in {q["question"] for q in MENU_ANSWERS}] == ["menu"] * 5
@@ -578,15 +602,15 @@ def test_workday_menus_and_prompts_are_read_as_labelled_questions_and_the_robots
         page.close()
 
 
-def test_workday_menus_take_only_the_exact_saved_option_and_press_nothing_else(chrome):
-    page, context, found = workday_menus(chrome)
+def test_workday_menus_take_only_the_exact_saved_option_and_press_nothing_else(workday):
+    page, context, found = workday_menus(workday)
     try:
         decisions, results = apply_plan(page, context, found, MENU_ANSWERS)
         done = {r["label"]: r["done"] for r in results if r["action"] != "leave"}
         assert done == {"Country/Territory": True, "Phone Device Type": True, "State": True, "How Did You Hear About Us?": True,
                         "Are you age 18 or over?*": True, "First Name": True}
         shown = page.eval("Object.fromEntries([...document.querySelectorAll('button[aria-haspopup]')].map((b) => [b.id, b.textContent]))")
-        assert shown == {"country": "Mexico", "device": "Mobile", "state": "Nuevo Leon", "age": "Yes"}  # "Mexicano Land" and "Nuevo Leon Norte" are other options
+        assert shown == {"country": "Mexico", "device": "Mobile", "state": "Nuevo Leon", "age": "Yes", "month": "Select One"}  # the date button is untouched; "Mexicano Land" and "Nuevo Leon Norte" are other options
         assert page.eval("document.querySelector('#hear [data-automation-id=selectedItem]').textContent") == "LinkedIn"
         assert page.eval("document.getElementById('hear-search').value") == ""
         assert page.eval("document.getElementById('trap').value") == ""
@@ -594,13 +618,13 @@ def test_workday_menus_take_only_the_exact_saved_option_and_press_nothing_else(c
         clicks = [c for c in page.eval("window.clickLog") if c]
         assert sorted(clicks) == sorted(["Select One"] * 4 + ["Mexico", "Mobile", "Nuevo Leon", "Yes", "LinkedIn"])  # openers and options, never Save and Continue
         assert page.eval("window.submitted") == 0
-        assert [d["reason"] for d in decisions if d["action"] == "leave"] == []
+        assert [d["label"] for d in decisions if d["action"] == "leave"] == ["Country Phone Code"]  # no saved answer: the person's
     finally:
         page.close()
 
 
-def test_a_prompt_gets_only_the_exact_text_and_a_miss_is_taken_back_out_of_its_search_box(chrome):
-    page, context, found = workday_menus(chrome)
+def test_a_prompt_gets_only_the_exact_text_and_a_miss_is_taken_back_out_of_its_search_box(workday):
+    page, context, found = workday_menus(workday)
     try:
         hear = next(f for f in found if f["label"].startswith("How Did"))
         for wanted in ("Linked", "Job"):  # a part of an option is not the option
@@ -614,30 +638,42 @@ def test_a_prompt_gets_only_the_exact_text_and_a_miss_is_taken_back_out_of_its_s
         page.close()
 
 
-def test_a_workday_menu_never_replaces_an_answer_or_picks_between_twins_or_a_second_open_list(chrome):
-    page, context, found = workday_menus(chrome)
+def test_a_workday_menu_never_replaces_an_answer_or_picks_between_twins_or_a_second_open_list(workday):
+    page, context, found = workday_menus(workday)
     try:
         by_label = {f["label"]: f["id"] for f in found}
-        def one(label, value):
+        def results(label, value):
             return page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(by_label[label])}, action: 'fill', value: {json.dumps(value)}, label: 'x'}}], null)",
-                             context, wait=True)[0]["done"]
+                             context, wait=True)
+        def one(label, value):
+            return results(label, value)[0]["done"]
         page.eval("document.getElementById('device').textContent = 'Landline'")  # the person's own answer
-        assert one("Phone Device Type", "Mobile") is False and page.eval("document.getElementById('device').textContent") == "Landline"
+        assert results("Phone Device Type", "Mobile") == []  # neither written nor listed as left undone
+        assert page.eval("document.getElementById('device').textContent") == "Landline"
+        page.eval("document.getElementById('country').textContent = 'Select a country'")  # an answer that merely starts like the placeholder
+        assert results("Country/Territory", "Mexico") == [] and page.eval("document.getElementById('country').textContent") == "Select a country"
         page.eval("document.getElementById('state').dataset.options = 'Jalisco|Jalisco'")  # two options that read the same
         assert one("State", "Jalisco") is False
-        page.eval("document.getElementById('state').dataset.options = 'Jalisco'")
-        page.eval("""const other = window.stray = document.createElement('ul'); other.setAttribute('role', 'listbox');
-          const o = document.createElement('li'); o.setAttribute('role', 'option'); o.textContent = 'Jalisco'; other.append(o); document.body.append(other);""")
-        # the page's own handler removes other lists when it draws its own, so the stray comes back after it
-        page.eval("document.getElementById('state').addEventListener('click', () => document.body.append(window.stray))")
-        assert one("State", "Jalisco") is False  # two lists are open: which one is this menu's is unknown
+        # A list of another question is open before this menu is pressed and holds the wanted text; this menu's own list does not.
+        page.eval("""document.getElementById('state').dataset.options = 'Zacatecas';
+          const other = window.stray = document.createElement('ul'); other.setAttribute('role', 'listbox');
+          const o = document.createElement('li'); o.setAttribute('role', 'option'); o.textContent = 'Jalisco'; other.append(o); document.body.append(other);
+          o.addEventListener('click', () => { window.strayChosen = true; });""")
+        page.eval("document.getElementById('state').addEventListener('click', () => document.body.append(window.stray))")  # the page's own draw removed it
+        assert one("State", "Jalisco") is False and page.eval("window.strayChosen") is None
+        # Two lists appear on the press: which one is this menu's is unknown, so none is chosen.
+        page.eval("""document.getElementById('state').dataset.options = 'Jalisco';
+          document.getElementById('state').addEventListener('click', () => {
+            const twin = document.createElement('ul'); twin.setAttribute('role', 'listbox');
+            const t = document.createElement('li'); t.setAttribute('role', 'option'); t.textContent = 'Jalisco'; twin.append(t); document.body.append(twin); });""")
+        assert one("State", "Jalisco") is False
         assert "state" not in page.eval("window.reactState")
     finally:
         page.close()
 
 
-def test_the_click_helper_opens_a_workday_menu_but_refuses_a_button_that_sends_or_moves(chrome):
-    page, context, found = workday_menus(chrome)
+def test_the_click_helper_opens_a_workday_menu_but_refuses_a_button_that_sends_or_moves(workday):
+    page, context, found = workday_menus(workday)
     try:
         setup = ("const q = document.getElementById('country').parentElement; const make = (text, attrs = {}) => {"
                  "const b = document.createElement('button'); b.textContent = text; b.setAttribute('aria-haspopup', 'listbox');"
@@ -657,12 +693,12 @@ def test_the_click_helper_opens_a_workday_menu_but_refuses_a_button_that_sends_o
         page.close()
 
 
-def test_the_windows_reading_fills_workday_menus_the_same_way(chrome):
-    page, context = load(chrome, "workday-menus", "content-script", WINDOW_JS)
+def test_the_windows_reading_fills_workday_menus_the_same_way(workday):
+    page, context = load_workday(workday, script=WINDOW_JS)
     try:
         found = page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
         assert [(f["label"], f["kind"]) for f in found if f["kind"] == "menu"] == [
-            ("How Did You Hear About Us?", "menu"), ("Country/Territory", "menu"), ("Phone Device Type", "menu"), ("State", "menu"),
+            ("How Did You Hear About Us?", "menu"), ("Country Phone Code", "menu"), ("Country/Territory", "menu"), ("Phone Device Type", "menu"), ("State", "menu"),
             ("Are you age 18 or over?*", "menu")]
         decisions = prefill.plan(prefill.descriptors(found), {**ANA, "answers": MENU_ANSWERS}, "k", "workday")
         results = page.eval(f"MiBusquedaForm.apply({json.dumps(decisions)}, null, {{windowOnly: true, strict: true}})", context, wait=True)
@@ -670,5 +706,73 @@ def test_the_windows_reading_fills_workday_menus_the_same_way(chrome):
         assert page.eval("document.getElementById('state').textContent") == "Nuevo Leon"
         assert page.eval("document.getElementById('trap').value") == ""
         assert page.eval("window.submitted") == 0 and "Save and Continue" not in page.eval("window.clickLog")
+    finally:
+        page.close()
+
+
+def test_a_search_that_needs_enter_gets_nothing_typed_and_no_key_is_ever_sent(workday):
+    # Intent: a prompt that lists options only after Enter stays the person's; Hunter never simulates a key press.
+    page, context, found = workday_menus(workday)
+    try:
+        code = next(f for f in found if f["label"] == "Country Phone Code")
+        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(code['id'])}, action: 'fill', value: 'Mexico (+52)', label: 'x'}}], null)", context, wait=True)
+        assert results[0]["done"] is False
+        assert page.eval("document.getElementById('phone-code').value") == ""
+        assert page.eval("window.keyEvents") == 0
+        assert page.eval("!document.querySelector('#code [data-automation-id=selectedItem]') && !document.querySelector('[role=listbox]')") is True
+    finally:
+        page.close()
+
+
+def test_a_date_button_a_shared_group_name_and_a_page_outside_workday_read_as_nothing_wrong(workday, chrome):
+    # Intent: Month, Day and Year buttons are dates, which are never filled; a group name shared by several menus is not their
+    # question; and the same markup on a page that is not a Workday tenant's gives no menu at all.
+    page, context, found = workday_menus(workday)
+    try:
+        assert "Month" not in [f["label"] for f in found] and "Address" not in [f["label"] for f in found]
+        assert {f["label"] for f in found if f["name"] in {"countryDropdown", "phone-device-type", "addressSection_countryRegion"}} == {
+            "Country/Territory", "Phone Device Type", "State"}
+    finally:
+        page.close()
+    other = chrome.open((FIXTURES / "workday-menus.html").resolve().as_uri())
+    try:
+        other.eval(FORM_JS)
+        assert [f["label"] for f in other.eval("MiBusquedaForm.describe()") if f["kind"] == "menu"] == []
+    finally:
+        other.close()
+
+
+def test_a_step_of_only_menus_counts_as_a_form_and_an_answered_menu_is_not_left_pending(workday):
+    # Intent: a Workday step made only of menus is a form the window watches; a menu the person already answered is no
+    # result at all, so the panel never says it is theirs to do.
+    page, context, found = workday_menus(workday)
+    try:
+        page.eval("document.querySelectorAll('input').forEach((n) => n.remove())", context)
+        assert page.eval("MiBusquedaForm.hasForm()", context) is True
+        page.eval("document.getElementById('state').textContent = 'Jalisco'")
+        state = next(f for f in found if f["label"] == "State")
+        assert page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(state['id'])}, action: 'fill', value: 'Nuevo Leon', label: 'x'}}], null)", context, wait=True) == []
+    finally:
+        page.close()
+
+
+def test_a_robots_trap_is_dropped_in_every_kind_but_a_question_about_robots_is_kept(workday):
+    # Intent: a trap field is never listed whatever it is drawn as; a real question that merely mentions robots stays.
+    page, context, found = workday_menus(workday)
+    try:
+        page.eval("""const host = document.getElementById('application-form');
+          host.insertAdjacentHTML('beforeend', `
+            <label><input type="checkbox" name="trap_box"> If you're human, leave this box empty</label>
+            <fieldset><legend>This field is for robots only</legend><label><input type="radio" name="trap_radio" value="a"> A</label>
+              <label><input type="radio" name="trap_radio" value="b"> B</label></fieldset>
+            <div role="group" aria-labelledby="trap-q"><div id="trap-q">This input is for robots only</div>
+              <button type="button" id="trap-button" aria-haspopup="listbox" aria-label="Select One Required" data-options="Yes|No">Select One</button></div>
+            <div class="field"><label for="real">Have you developed software for robots?</label><input id="real" type="text"></div>`)""", context)
+        labels = [f["label"] for f in page.eval("MiBusquedaForm.describe()", context)]
+        assert "Have you developed software for robots?" in labels
+        assert not [x for x in labels if "robots only" in x.lower() or "human" in x.lower()]
+        assert prefill.descriptors([{"id": "f9", "kind": "radio", "label": "This field is for robots only", "options": ["A", "B"]},
+                                    {"id": "f8", "kind": "text", "label": "Have you developed software for robots?", "options": []}]) == [
+            {"id": "f8", "kind": "text", "type": "", "name": "", "label": "Have you developed software for robots?", "options": []}]
     finally:
         page.close()

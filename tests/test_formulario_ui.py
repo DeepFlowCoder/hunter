@@ -360,8 +360,8 @@ def test_workday_steps_refill_only_inside_the_load_that_took_the_pass(running, r
 
 
 def test_workday_menus_fill_only_from_a_saved_answer_and_a_robots_field_is_never_listed(running, role, monkeypatch):
-    """The window's pass offers a Workday menu only the person's saved answer to that same
-    question, leaves the rest to them, and a field that says it is for robots is neither filled nor listed as theirs."""
+    """The window's pass offers a Workday menu only the person's saved answer to that same question, leaves the rest to
+    them, and a field that says it is for robots is neither filled nor listed as theirs."""
     a, cred = running.app, credential(running)
     url = "https://example.wd1.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Engineer_JR0001"
     monkeypatch.setattr(prefill, "match", lambda url, rows, sources: app_core.find_row(role, running.targets))

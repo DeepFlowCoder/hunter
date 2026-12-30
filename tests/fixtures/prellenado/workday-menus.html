@@ -8,7 +8,7 @@
 <form data-react id="application-form" onsubmit="return false">
 <h2>My Information</h2>
 <div class="field"><label for="input-1">First Name</label><input id="input-1" data-automation-id="legalNameSection_firstName" type="text"></div>
-<div class="address">
+<div class="address" role="group" aria-label="Address">
   <div class="field"><label class="label">Country/Territory</label>
     <button type="button" id="country" aria-label="Country/Territory Select One Required" aria-haspopup="listbox" aria-expanded="false" data-automation-id="countryDropdown" data-options="Mexico|United States of America|Mexicano Land">Select One</button></div>
   <div class="field"><label class="label">Phone Device Type</label>
@@ -20,6 +20,9 @@
   <button type="button" id="age" aria-label="Select One Required" aria-haspopup="listbox" aria-expanded="false" data-options="Yes|No">Select One</button></div>
 <div class="field"><label for="hear-search">How Did You Hear About Us?</label>
   <div data-automation-id="multiSelectContainer" id="hear"><input id="hear-search" data-automation-id="searchBox" type="text" autocomplete="off" data-options="LinkedIn|Referral|Job board"><div data-automation-id="selected"></div></div></div>
+<div class="field"><label for="phone-code">Country Phone Code</label>
+  <div data-automation-id="multiSelectContainer" id="code"><input id="phone-code" data-automation-id="searchBox" type="text" autocomplete="off" data-needs-enter="1" data-options="Mexico (+52)|United States of America (+1)"><div data-automation-id="selected"></div></div></div>
+<div class="field"><label>Month</label><button type="button" id="month" aria-label="Month Select One" aria-haspopup="listbox" aria-expanded="false" data-options="01|02">Select One</button></div>
 <div class="field"><label for="trap">This input is for robots only. Do not fill it in.</label><input id="trap" name="website_confirm" type="text"></div>
 <button type="button" id="save-continue" data-automation-id="bottom-navigation-next-button">Save and Continue</button>
 </form>
@@ -51,6 +54,10 @@ for (const button of document.querySelectorAll("button[aria-haspopup=listbox]"))
     });
   });
 }
+window.keyEvents = 0;
+document.addEventListener("keydown", () => { window.keyEvents += 1; }, true);
+// A prompt marked data-needs-enter lists nothing until Enter is pressed, as Workday's phone code, school and skills searches do.
+for (const search of document.querySelectorAll("input[data-needs-enter]")) search.addEventListener("input", () => {});
 const search = document.getElementById("hear-search");
 search.addEventListener("input", () => {
   document.querySelectorAll("ul[role=listbox]").forEach((n) => n.remove());
