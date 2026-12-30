@@ -83,6 +83,11 @@ def one_answer(hits, by_menu):
     return hits[-1] if hits else None
 
 
+def bare(text):
+    """`N` without a closing «(required)», «[optional]» or «*» mark: the presentation an ordinary portal adds, never part of a Workday question."""
+    return re.sub(r"\s*(?:[(\[]\s*(?:required|optional|obligatorio|opcional)\s*[)\]]|\*+)\s*$", "", N(text))
+
+
 def pending_match(items, question, group, exact, clean):
     """(entry, id) of a question about to be listed. A Workday menu (`exact`) is its own text: the entry marked for it, or an unmarked one an
     earlier version listed under the id it gave that question, else a new id built from that text. Any other question keeps the identity it
@@ -94,5 +99,5 @@ def pending_match(items, question, group, exact, clean):
                       and (x.get("exact") or (x["id"] == legacy and not x.get("plain")))), None)
         return (found, found["id"]) if found else (None, hashlib.sha256(f"exact|{own(question)}|{group}".encode()).hexdigest()[:12])
     alt = hashlib.sha256(f"plain|{clean(question)}|{group}".encode()).hexdigest()[:12]
-    item = next((x for x in items if x["id"] in (legacy, alt) and not x.get("exact") and (x.get("plain") or group == "text" or N(x.get("question")) == N(question))), None)
+    item = next((x for x in items if x["id"] in (legacy, alt) and not x.get("exact") and (x.get("plain") or group == "text" or bare(x.get("question")) == bare(question))), None)
     return item, item["id"] if item else alt if any(x["id"] == legacy for x in items) else legacy
