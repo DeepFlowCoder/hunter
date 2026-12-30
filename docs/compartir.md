@@ -112,7 +112,7 @@ que salga una estable más nueva.
 
 ## The iPhone app on TestFlight (built and signed in GitHub Actions)
 
-Nobody needs Xcode: the macOS 26 runners of GitHub carry it, and Apple signs in its cloud. A version tag does three
+Nobody needs Xcode: the `xcode-27` runners of GitHub carry it (Xcode 27, the iOS 27 SDK that App Store Connect requires), and Apple signs in its cloud. A version tag does three
 things for the iPhone, after the Mac release is published.
 
 1. Job `testflight` of `.github/workflows/version.yml` waits for `publicar`, then runs `tooling/testflight_upload.sh`:

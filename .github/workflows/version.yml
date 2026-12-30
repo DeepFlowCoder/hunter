@@ -176,7 +176,7 @@ jobs:
     # run ever sees it. A test version has no iPhone build (its number is not numeric): it is skipped.
     needs: publicar
     if: ${{ !contains(github.ref_name, '-prueba.') }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 90
     environment: testflight
     # One build number at a time: the daily renewal never races the release for the same number.

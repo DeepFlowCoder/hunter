@@ -71,10 +71,10 @@ def _workflow(name):
 
 def test_the_iphone_upload_rides_the_release_after_it_is_published_and_skips_test_versions():
     """Intent source: the task «GitHub firma la app y sube cada versión a TestFlight»: a job of version.yml on
-    macos-26, nothing uploads without the version approval (the tag), the key in a tag-only environment.
+    xcode-27, nothing uploads without the version approval (the tag), the key in a tag-only environment.
     Bug guarded: the job starting before the release exists, or on a test version whose number is not numeric."""
     job = _jobs("version.yml")["testflight"]
-    assert job["runs-on"] == "macos-26"
+    assert job["runs-on"] == "xcode-27"
     assert job["needs"] == "publicar"
     assert job["environment"] == "testflight"
     assert "-prueba." in job["if"]
@@ -122,3 +122,13 @@ def test_the_release_upload_and_the_rebuild_share_one_concurrency_group_per_tag(
     release = _jobs("version.yml")["testflight"]["concurrency"]
     rebuild = _workflow("testflight-rebuild.yml")["jobs"]["rebuild"]["concurrency"]
     assert release == rebuild == {"group": "testflight-${{ github.ref_name }}"}
+
+
+def test_the_release_build_and_its_icon_check_run_on_xcode_27_and_the_simulator_journey_stays_on_macos_26():
+    """Intent source: the task «GitHub compila la app de iPhone con el SDK de iOS 27» (App Store Connect requires the iOS 27
+    SDK from April 2027); the simulator journey stays on macos-26 until its iOS 27 repair lands. Bug guarded: the Release
+    build or the icon check moving back to a macos-26 runner, or the journey job rebuilding the Release app."""
+    jobs = _jobs("ios.yml")
+    assert jobs["ios-release"]["runs-on"] == "xcode-27"
+    assert jobs["ios"]["runs-on"] == "macos-26"
+    assert "dd-release" not in str(jobs["ios"])

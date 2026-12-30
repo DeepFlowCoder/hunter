@@ -43,7 +43,8 @@ final class ShareTests: XCTestCase {
     /// opened nothing is made again, up to four tries.
     private func openShareSheet(in safari: XCUIApplication, sheet: XCUIElement) -> Bool {
         let share = safari.buttons["ShareButton"].firstMatch
-        let more = safari.buttons["More"].firstMatch
+        // iOS 27's bottom bar names the same menu «Page Menu», identifier MoreMenuButton; iOS 26 names it «More».
+        let more = safari.buttons.matching(NSPredicate(format: "identifier == 'MoreMenuButton' OR label == 'More'")).firstMatch
         // The compact bar keeps Share in «More», whose rows come as cells or buttons. Static text is left out because
         // the tip's own text names the Share menu, and tapping it opens nothing.
         let shareItem = safari.descendants(matching: .any).matching(NSCompoundPredicate(andPredicateWithSubpredicates: [
