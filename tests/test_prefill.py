@@ -889,3 +889,14 @@ def test_a_menu_takes_a_saved_answer_only_to_the_very_same_question():
     assert prefill.plan(menu("Experience with C++"), {**ANA, "answers": []}, "k", "workday")[0]["action"] == "leave"
     trap = {"id": "f2", "kind": "radio", "label": "If you're a human, leave this empty", "options": ["A"]}
     assert prefill.descriptors([trap]) == []
+
+
+def test_two_answers_that_differ_only_by_a_symbol_are_both_kept_and_other_menus_keep_the_old_matching(tmp_path):
+    # Intent: answering only the same question: C++ and C# are saved apart, and a menu that is not Workday's still matches «Preferred shift».
+    path = tmp_path / "postular.yaml"
+    prefill.save_answer("Experience with C#", "Yes", "all", "choice", path)
+    prefill.save_answer("Experience with C++", "No", "all", "choice", path)
+    assert sorted(x["question"] for x in prefill.load_data(path)["answers"]) == ["Experience with C#", "Experience with C++"]
+    other = [{"id": "f1", "kind": "menu", "type": "combobox", "name": "", "label": "Preferred shift (required)", "options": []}]
+    answers = [{"question": "Preferred shift", "answer": "Remote", "scope": "all", "kind": "choice"}]
+    assert prefill.plan(other, {**ANA, "answers": answers}, "k", "lever")[0]["value"] == "Remote"

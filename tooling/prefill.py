@@ -214,7 +214,7 @@ def save_data(form, path=None):
 
 def answer_id(answer):
     origin = f"|{answer['origin']}" if answer.get("origin") else ""  # a rule and an ordinary answer to one question coexist
-    return hashlib.sha256(f"{_clean(answer['question'])}|{answer.get('scope', 'all')}{origin}".encode()).hexdigest()[:12]
+    return hashlib.sha256(f"{_clean(answer['question'])}{''.join(re.findall(r'[+#&@%]', answer['question']))}|{answer.get('scope', 'all')}{origin}".encode()).hexdigest()[:12]
 
 
 def save_answer(question, answer, scope, kind, path=None, origin=None):
@@ -822,7 +822,7 @@ def _value(key, data):
 
 def _saved(field, answers):
     group = "choice" if field["kind"] in CHOICE_KINDS else "text"
-    norm = respuestas_datos.N if field["kind"] == "menu" else _clean  # a menu's question keeps symbols: C++ is not C#
+    norm = respuestas_datos.N if field["kind"] == "menu" and field.get("type") in {"listbox", "prompt"} else _clean  # Workday's menus keep symbols: C++ is not C#
     return next((x for x in reversed(answers) if norm(x["question"]) == norm(field["label"]) and x.get("kind", group) == group), None)
 
 

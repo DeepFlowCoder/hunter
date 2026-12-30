@@ -491,7 +491,7 @@ fuera de la lista (arriba) ya están.
   (`inWorkday` in `form.js`), as questions with their label (`kind: "menu"`, no options: the list exists only while
   open). Hunter fills one only from a saved answer to that same question (or from a datum of the person's when one
   exists for its label). `press()` opens that question's own list and chooses the single option whose text equals the
-  answer exactly (case, accents and edge punctuation aside, so C++ is not C#); in a prompt it types only that text into
+  answer exactly (case, accents and edge punctuation aside, so C++ is not C#; Mis datos keeps both answers apart), but only from a list tied to that question (named by its `aria-controls`, `aria-owns` or `aria-labelledby`, or drawn inside the question's own container): an untied new list is not chosen. In a prompt it types only that text into
   the search box and takes it back out when that option does not appear. A menu that already shows an answer, a prompt
   whose box is not empty, two equal options, or two lists that appear at once are left to the person. Dates and «Add»
   are theirs, and `press()` refuses any Submit, Save, Next, Continue, Add or Review button. The form agent

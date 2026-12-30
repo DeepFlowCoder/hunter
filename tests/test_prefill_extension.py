@@ -614,7 +614,7 @@ def test_workday_menus_take_only_the_exact_saved_option_and_press_nothing_else(w
         assert page.eval("document.querySelector('#hear [data-automation-id=selectedItem]').textContent") == "LinkedIn"
         assert page.eval("document.getElementById('hear-search').value") == ""
         assert page.eval("document.getElementById('trap').value") == ""
-        assert not page.eval("document.querySelector('[role=listbox]')")  # no list left open
+        assert page.eval("document.querySelector('[role=listbox]') === null") is True  # no list left open
         clicks = [c for c in page.eval("window.clickLog") if c]
         assert sorted(clicks) == sorted(["Select One"] * 4 + ["Mexico", "Mobile", "Nuevo Leon", "Yes", "LinkedIn"])  # openers and options, never Save and Continue
         assert page.eval("window.submitted") == 0
@@ -632,7 +632,7 @@ def test_a_prompt_gets_only_the_exact_text_and_a_miss_is_taken_back_out_of_its_s
                                 context, wait=True)
             assert results[0]["done"] is False
             assert page.eval("document.getElementById('hear-search').value") == ""
-            assert not page.eval("document.querySelector('[data-automation-id=selectedItem]')")
+            assert page.eval("document.querySelector('[data-automation-id=selectedItem]') === null") is True
         assert [c for c in page.eval("window.clickLog") if c] == []  # no option was pressed
     finally:
         page.close()
@@ -710,16 +710,53 @@ def test_the_windows_reading_fills_workday_menus_the_same_way(workday):
         page.close()
 
 
-def test_a_search_that_needs_enter_gets_nothing_typed_and_no_key_is_ever_sent(workday):
-    # Intent: a prompt that lists options only after Enter stays the person's; Hunter never simulates a key press.
+def test_a_search_that_needs_enter_is_typed_into_and_taken_back_and_no_key_is_ever_sent(workday):
+    # Intent: a prompt that lists options only after Enter stays the person's; Hunter types the exact text, sees no option, takes the
+    # text back out, and never simulates a key press.
     page, context, found = workday_menus(workday)
     try:
         code = next(f for f in found if f["label"] == "Country Phone Code")
         results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(code['id'])}, action: 'fill', value: 'Mexico (+52)', label: 'x'}}], null)", context, wait=True)
         assert results[0]["done"] is False
-        assert page.eval("document.getElementById('phone-code').value") == ""
+        assert page.eval("window.codeLog") == ["Mexico (+52)", ""]  # the box received the exact text, then was emptied
         assert page.eval("window.keyEvents") == 0
-        assert page.eval("!document.querySelector('#code [data-automation-id=selectedItem]') && !document.querySelector('[role=listbox]')") is True
+        assert page.eval("document.querySelector('#code [data-automation-id=selectedItem]') === null && document.querySelector('[role=listbox]') === null") is True
+        assert page.eval("window.reactState.code === undefined") is True
+    finally:
+        page.close()
+
+
+def test_a_prompt_answered_by_the_person_while_it_waits_is_left_alone(workday):
+    # Intent: an option the person chooses in a search box while Hunter waits for its list is never replaced by another.
+    page, context, found = workday_menus(workday)
+    try:
+        hear = next(f for f in found if f["label"].startswith("How Did"))
+        page.eval("""window.person = true;
+          document.getElementById('hear-search').addEventListener('input', () => {
+            if (window.person && document.getElementById('hear-search').value === 'LinkedIn') {
+              window.person = false;
+              document.getElementById('hear-search').dispatchEvent(new Event('input', {bubbles: true}));  // an untrusted echo is not a key of the person's
+              const chip = document.createElement('span'); chip.setAttribute('data-automation-id', 'selectedItem'); chip.textContent = 'Referral';
+              document.querySelector('#hear [data-automation-id=selected]').append(chip);  // the person chose another option meanwhile
+            }
+          }, true)""")
+        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(hear['id'])}, action: 'fill', value: 'LinkedIn', label: 'x'}}], null)", context, wait=True)
+        assert results[0]["done"] is False
+        assert page.eval("[...document.querySelectorAll('#hear [data-automation-id=selectedItem]')].map((n) => n.textContent)") == ["Referral"]
+        assert [c for c in page.eval("window.clickLog") if c] == []  # no option was pressed over their choice
+    finally:
+        page.close()
+
+
+def test_a_list_drawn_away_from_its_question_is_never_chosen(workday):
+    # Intent: «that question's own list»: a new list that is tied to nothing of this question is not its list, and no option is pressed.
+    page, context, found = workday_menus(workday)
+    try:
+        state = next(f for f in found if f["label"] == "State")
+        page.eval("""document.getElementById('state').dataset.options = 'Jalisco';
+          document.getElementById('state').addEventListener('click', () => { document.querySelectorAll('ul[role=listbox]').forEach((n) => document.body.append(n)); });""")
+        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(state['id'])}, action: 'fill', value: 'Jalisco', label: 'State'}}], null)", context, wait=True)
+        assert results[0]["done"] is False and page.eval("'state' in window.reactState") is False
     finally:
         page.close()
 
@@ -774,5 +811,43 @@ def test_a_robots_trap_is_dropped_in_every_kind_but_a_question_about_robots_is_k
         assert prefill.descriptors([{"id": "f9", "kind": "radio", "label": "This field is for robots only", "options": ["A", "B"]},
                                     {"id": "f8", "kind": "text", "label": "Have you developed software for robots?", "options": []}]) == [
             {"id": "f8", "kind": "text", "type": "", "name": "", "label": "Have you developed software for robots?", "options": []}]
+    finally:
+        page.close()
+
+
+def test_a_date_part_is_manual_by_its_words_and_an_ordinary_menu_under_a_similar_id_is_not(workday):
+    # Intent: «Dates ... stay the person's»; the words of a date are read whole, so «Month*» is a date and «candidate» is not.
+    page, context, found = workday_menus(workday)
+    try:
+        page.eval("""document.querySelector('#month').parentElement.querySelector('label').textContent = 'Month*';
+          document.getElementById('state').closest('.field').setAttribute('data-automation-id', 'candidateSection');
+          document.getElementById('device').closest('.field').setAttribute('data-automation-id', 'dateSectionMonth');""", context)
+        labels = [f["label"] for f in page.eval("MiBusquedaForm.describe()", context)]
+        assert "State" in labels and "Phone Device Type" not in labels and not [x for x in labels if x.startswith("Month")]
+    finally:
+        page.close()
+
+
+def test_a_menu_the_page_reuses_for_another_question_while_it_opens_is_not_chosen(workday):
+    # Intent: the option is pressed only while the button still asks the question that was decided.
+    page, context, found = workday_menus(workday)
+    try:
+        country = next(f for f in found if f["label"] == "Country/Territory")
+        page.eval("document.getElementById('country').addEventListener('click', () => { document.querySelector('label.label').textContent = 'Citizenship'; })")
+        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(country['id'])}, action: 'fill', value: 'Mexico', label: 'Country/Territory'}}], null)", context, wait=True)
+        assert results[0]["done"] is False and page.eval("document.getElementById('country').textContent") == "Select One"
+    finally:
+        page.close()
+
+
+def test_a_step_with_one_search_box_and_no_menu_is_a_form_and_is_told_from_the_next_by_its_question(workday):
+    # Intent: a Workday step made of a single prompt is a form the window watches, and two prompts are two questions.
+    page, context, found = workday_menus(workday)
+    try:
+        page.eval("document.querySelectorAll('button[aria-haspopup]').forEach((n) => n.remove()); document.querySelectorAll('input:not([data-automation-id=searchBox])').forEach((n) => n.remove()); document.getElementById('code').remove()", context)
+        assert page.eval("MiBusquedaForm.hasForm()", context) is True
+        page.eval("window.steps = 0; MiBusquedaForm.watchSteps(() => { window.steps += 1; })", context)
+        page.eval("document.querySelector('label[for=hear-search]').textContent = 'Which school?'", context)
+        assert page.eval("new Promise((done) => setTimeout(() => done(window.steps), 1500))", context, wait=True) == 1
     finally:
         page.close()

@@ -11,7 +11,7 @@
   const IGNORE = /captcha|linkedindata|honeypot/i;
   const YES_NO = /^(yes|no|s[ií])$/i;
   // A field the page itself says is a trap for robots (not a question that names robots): a person never sees it, so it is never
-  // filled and never listed as theirs. The same words as `FOR_ROBOTS` in tooling/prefill.py.
+  // filled and never listed as theirs. The same words as `ROBOTS` in tooling/respuestas_datos.py (a test ties the two).
   const ROBOTS = /\bfor\s+robots?\s+only\b|\brobots?\s+only\b|\b(?:this|the)\s+(?:input|field)\s+is\s+for\s+robots?\b|\bif\s+you(?:'|\u2019)?re\s+(?:a\s+)?human\b/i;
   // Workday's own lists, recognised only on a Workday tenant's page: a button that opens a role=listbox, and a prompt whose search box
   // takes typed text before it offers options. Only the page's top frame counts.
@@ -22,11 +22,22 @@
   // Only a whole «nothing chosen» text counts as empty: an answer that merely starts with «Select» is the person's.
   const EMPTY_MENU = /^(?:select one|select|choose one|choose|seleccionar|selecciona una opci[oó]n|seleccione una opci[oó]n)?$/i;
   // A month, year or calendar picker belongs to its date, which stays the person's.
-  const isDate = (button, label) => /^(?:month|year|day|mes|a[nñ]o|d[ií]a)$/i.test(label) || /\b(?:date|calendar|fecha|calendario)\b/i.test(label)
-    || Boolean(button.closest("[data-automation-id*=date i], [data-automation-id*=calendar i]"));
-  // Question and option equality as tooling/respuestas_fijas.py judges it: whole text, case-folded, accents dropped only from Latin letters.
+  // An automation id names a date only by whole words (dateSectionMonth), so «candidate» is no date.
+  const dateWord = (id) => id.replace(/([a-z])([A-Z])/g, "$1 $2").split(/[^a-z0-9]+/i).some((w) => /^(?:date|calendar)$/i.test(w));
+  function isDate(button, label) {
+    const bare = label.replace(/\s*\*$|\s+required$/gi, "").trim();
+    if (/^(?:month|year|day|mes|a[nñ]o|d[ií]a)$/i.test(bare) || /\b(?:date|calendar|fecha|calendario)\b/i.test(label)) return true;
+    for (let node = button; node && node !== document.body; node = node.parentElement) {
+      if (dateWord(node.getAttribute("data-automation-id") || "")) return true;
+    }
+    return false;
+  }
+  // Question and option equality, as `_N` of tooling/respuestas_datos.py judges it: whole text, NFKC, lower-cased, accents dropped only from
+  // Latin letters, a dash between letters read as a space, the right quote as an apostrophe, edge punctuation ignored. The one difference
+  // is case folding (toLowerCase keeps ß where Python folds it to ss), which can only make two equal texts unequal, never the reverse.
   const same = (a, b) => {
-    const form = (t) => clean(t).normalize("NFKC").toLowerCase().normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC").replace(/^[\s.,:;!?\u00bf\u00a1*"']+|[\s.,:;!?\u00bf\u00a1*"']+$/g, "");
+    const form = (t) => clean(t).normalize("NFKC").toLowerCase().replace(/\u2019/g, "'").normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC")
+      .replace(/(?<=[\p{L}\p{N}_])[\u2010-\u2015-](?=[\p{L}\p{N}_])/gu, " ").replace(/\s+/g, " ").replace(/^[\s.,:;!?\u00bf\u00a1*"']+|[\s.,:;!?\u00bf\u00a1*"']+$/g, "");
     return form(a) === form(b) && form(a) !== "";
   };
   // Words of the buttons that move or send an application. A refused target is
@@ -570,16 +581,18 @@
   const listboxes = () => new Set([...document.querySelectorAll("[role=listbox]")].filter(visible));
   const SELECTED = "[data-automation-id=selectedItem]";
 
-  // The list this control opened: the one its aria-controls or aria-owns names, else the one list that was not on the page before
-  // the control was pressed. A list that was already open, or two new ones, belong to no one in particular: none is chosen.
-  function listFor(control, before) {
+  // The list this control opened: the one its aria-controls or aria-owns names, else the one list that was not on the page before the
+  // control was pressed and that is tied to the question: named by the control's id (aria-labelledby) or drawn inside the question's own
+  // container. A list that was already open, two new ones or a new one tied to nothing belong to no one in particular: none is chosen.
+  function listFor(control, before, owner) {
     const ids = `${control.getAttribute("aria-controls") || ""} ${control.getAttribute("aria-owns") || ""}`.split(/\s+/).filter(Boolean);
     if (ids.length) {
       const named = ids.map((id) => document.getElementById(id)).filter((n) => n && n.getAttribute("role") === "listbox" && visible(n));
       return named.length === 1 ? named[0] : null;
     }
+    const tied = (n) => owner.contains(n) || (control.id && String(n.getAttribute("aria-labelledby") || "").split(/\s+/).includes(control.id));
     const fresh = [...listboxes()].filter((n) => !before.has(n));
-    return fresh.length === 1 ? fresh[0] : null;
+    return fresh.length === 1 && tied(fresh[0]) ? fresh[0] : null;
   }
 
   // Waits up to a second and a half for the option, and gives up early only on a list that already shows options without the wanted one.
@@ -594,14 +607,16 @@
     return stop() ? { box, wanted: null } : { box, wanted };
   }
 
-  // Workday's menu button: open it and choose the one option whose text is the wanted one. A button that already shows an
-  // answer is the person's, and the control is checked again before the option is pressed.
+  // Workday's menu button: open it and choose the one option whose text is the wanted one. A button that already shows an answer is
+  // the person's, and the button, its answer and its question are checked again before the option is pressed: a page may reuse the
+  // button for another question while the list opens.
   async function chooseDropdown(button, value, label, stop = () => false) {
-    if (!usable(button) || !EMPTY_MENU.test(clean(button.textContent))) return false;
+    const free = () => usable(button) && EMPTY_MENU.test(clean(button.textContent)) && same(dropdownLabel(button, true), label);
+    if (!free()) return false;
     const [owner, before] = [button.parentElement || button, listboxes()];
     if (!press(button, { kind: "open", owner, label })) return false;
-    const { box, wanted } = await awaitOption(() => (button.isConnected ? listFor(button, before) : null), value, stop);
-    if (!wanted || !usable(button) || !EMPTY_MENU.test(clean(button.textContent)) || !press(wanted, { kind: "option", owner, listbox: box, label })) {
+    const { box, wanted } = await awaitOption(() => (button.isConnected ? listFor(button, before, owner) : null), value, stop);
+    if (!wanted || !free() || !press(wanted, { kind: "option", owner, listbox: box, label })) {
       button.blur();
       return false;
     }
@@ -610,22 +625,32 @@
   }
 
   // Workday's multiselect prompt: type exactly the wanted text in an empty search box, then choose the one new option that shows
-  // it. The text goes nowhere else, and a search that finds no such option is taken back out only while the text is still Hunter's.
+  // it. The text goes nowhere else. Anything the person does meanwhile (a key of their own in the box, an option chosen, the question
+  // replaced) ends the attempt without choosing, and the text is taken back out only while it is still the one Hunter typed.
   async function choosePrompt(input, value, label, stop = () => false) {
     const owner = promptOf(input);
     if (!owner || !usable(input) || input.readOnly || input.value !== "" || owner.querySelector(SELECTED)) return false;
     const before = listboxes();
+    let theirs = false;
+    const watch = (e) => { if (e.isTrusted) theirs = true; };  // Hunter's own events are untrusted, a person's are not
+    input.addEventListener("input", watch, true);
     input.focus();
     native.input.call(input, value);
     notify(input);
-    const { box, wanted } = await awaitOption(() => (input.isConnected ? listFor(input, before) : null), value, stop);
-    if (!wanted || input.value !== value || !usable(input) || !press(wanted, { kind: "option", owner, listbox: box, label })) {
-      if (input.value === value) {
-        native.input.call(input, "");
-        notify(input);
+    try {
+      const { box, wanted } = await awaitOption(() => (input.isConnected ? listFor(input, before, owner) : null), value, stop);
+      const mine = () => !theirs && input.isConnected && input.value === value && usable(input) && !input.readOnly && !owner.querySelector(SELECTED)
+        && same(labelOf(input, true), label);
+      if (!wanted || !mine() || !press(wanted, { kind: "option", owner, listbox: box, label })) {
+        if (!theirs && input.isConnected && input.value === value) {
+          native.input.call(input, "");
+          notify(input);
+        }
+        input.blur();
+        return false;
       }
-      input.blur();
-      return false;
+    } finally {
+      input.removeEventListener("input", watch, true);
     }
     await pause(50);
     return [...owner.querySelectorAll(SELECTED)].some((n) => same(n.textContent, value));
@@ -845,7 +870,7 @@
     // A Workday menu is told apart by its question, the identity describe() gives it, never by an id the page renumbers.
     const signature = () => [...document.querySelectorAll("input, select, textarea, button[aria-haspopup=listbox]")]
       .filter((el) => el.type !== "hidden" && visible(el) && (!(el instanceof HTMLButtonElement) || isDropdown(el)))
-      .map((el) => (el instanceof HTMLButtonElement ? dropdownLabel(el) : el.getAttribute("data-automation-id") || el.name || el.id)).join("|");
+      .map((el) => (el instanceof HTMLButtonElement ? dropdownLabel(el) : promptOf(el) ? labelOf(el) : el.getAttribute("data-automation-id") || el.name || el.id)).join("|");
     let last = signature();
     let timer = 0;
     let runs = 0;
@@ -1084,7 +1109,7 @@
 
   function hasForm() {
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2
-      || (inWorkday() && [...document.querySelectorAll("button[aria-haspopup=listbox]")].some(visible));
+      || (inWorkday() && [...document.querySelectorAll("button[aria-haspopup=listbox], [data-automation-id=searchBox]")].some(visible));
   }
 
   // Whether the person can see this control or, for a radio or checkbox the page draws its own way, its label: nothing
