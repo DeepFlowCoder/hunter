@@ -30,14 +30,14 @@ final class DeckClient {
     }
 
     func fetch(key: String? = nil) async throws -> DeckPage {
-        let (data, status) = try await perform(URLRequest(url: endpoint.deck(key: key), timeoutInterval: 15))
+        let (data, status) = try await perform(URLRequest(url: endpoint.deck(key: key), timeoutInterval: endpoint.timeout(15)))
         if status == 401 || status == 403 { throw DeckClientError.unpaired }
         guard status == 200, let page = try? DeckPage.decode(data) else { throw DeckClientError.bad }
         return page
     }
 
     func send(_ batch: [DeckDecision], csrf: String) async throws -> [DeckResult] {
-        var request = URLRequest(url: endpoint.decisions, timeoutInterval: 20)
+        var request = URLRequest(url: endpoint.decisions, timeoutInterval: endpoint.timeout(20))
         request.httpMethod = "POST"
         request.httpBody = try DeckWire.body(csrf: csrf, batch: batch)
         request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")

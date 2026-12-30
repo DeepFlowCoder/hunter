@@ -271,7 +271,7 @@ final class AppModel {
 
     private func show(_ path: String) {
         if webStarted {
-            if let url = endpoint?.page(path) { bridge.load(url) }
+            if let endpoint, let url = endpoint.page(path) { bridge.load(url, timeout: endpoint.timeout(15)) }
         } else {
             webPath = path
             webStarted = true

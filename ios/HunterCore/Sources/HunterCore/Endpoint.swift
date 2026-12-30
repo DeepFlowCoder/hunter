@@ -14,6 +14,12 @@ public struct Endpoint: Equatable {
         self.port = port
     }
 
+    /// Seconds a page or the deck may take before the app shows «Tu Mac no contesta»: `seconds` from the Mac. The test
+    /// build's http server shares its CI runner with the simulator and has taken over 15 s to answer the deck there,
+    /// and on iOS 27 WebKit moves each first http page into a new web process before showing it, so the test build
+    /// waits four times as long.
+    public func timeout(_ seconds: TimeInterval) -> TimeInterval { secure ? seconds : seconds * 4 }
+
     public var home: URL { url("/") }
     public var pairing: URL { url("/api/emparejar") }
     public var session: URL { url("/api/sesion") }

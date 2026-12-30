@@ -53,7 +53,7 @@ env:
 
 jobs:
   ios:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,13 +87,45 @@ jobs:
         # ios/xcodegen/generate.sh: XcodeGen at the version and sha256 kept in ios/xcodegen/SHA256SUMS.
         run: bash ios/xcodegen/generate.sh "$RUNNER_TEMP"
 
+      - name: Start Hunter on the runner
+        # Port 80 and a root server: Hunter answers a paired phone only on its exact tailnet Host, which for
+        # http://hunter-ci.test carries no port. Before the simulator boots: on the xcode-27 image a booted iOS 27
+        # simulator kept the runner busy enough that building the synthetic search took up to five minutes instead of
+        # fifteen seconds, and its own first page timed out.
+        run: |
+          echo "127.0.0.1 $TEST_HOST" | sudo tee -a /etc/hosts
+          sudo -E nohup "$(which python3)" tests/ios_server.py --home "$RUNNER_TEMP/hunter-home" \
+            --out "$RUNNER_TEMP/pair.json" --host "$TEST_HOST" --port 80 > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 120); do [ -s "$RUNNER_TEMP/pair.json" ] && break; sleep 1; done
+          test -s "$RUNNER_TEMP/pair.json" || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+          curl -s -o /dev/null -w "home without a session: %{http_code}\n" "http://$TEST_HOST/"
+          # The server runs as root and keeps its private folders to itself, so the database is read as root too.
+          sudo "$(which python3)" - "$RUNNER_TEMP/pair.json" > "$RUNNER_TEMP/decisions-before" <<'PY'
+          import json, sqlite3, sys
+          db = json.load(open(sys.argv[1]))["db"]
+          print(sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute("SELECT COUNT(*) FROM app_decisions").fetchone()[0])
+          PY
+          cat "$RUNNER_TEMP/decisions-before"
+
       - name: Pick and boot an iPhone simulator
+        # The newest numbered iPhone (a Pro when there is one) on the newest iOS runtime, never whichever the list holds
+        # last: on the xcode-27 image that was the iPhone Duo, where pressing Home sent the app no resign or background
+        # signal, so the journey's trips away never left the app.
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          phones = [d for runtime, ds in json.load(sys.stdin)["devices"].items() if "iOS" in runtime
-                    for d in ds if d["name"].startswith("iPhone") and d["isAvailable"]]
-          print(phones[-1]["udid"])')
+          import json, re, sys
+          phones = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              version = re.search(r"\.iOS-(\d+)-(\d+)$", runtime)
+              for d in devices:
+                  model = re.fullmatch(r"iPhone (\d+)( Pro)?", d["name"])
+                  if version and model and d["isAvailable"]:
+                      phones.append(((int(version[1]), int(version[2])), int(model[1]), bool(model[2]), d["name"], d["udid"]))
+          if not phones:
+              sys.exit("no numbered iPhone simulator on any iOS runtime")
+          (major, minor), _, _, name, udid = max(phones)
+          print(f"{name} on iOS {major}.{minor}", file=sys.stderr)
+          print(udid)')
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
@@ -114,24 +146,6 @@ jobs:
       - name: Name the compiler errors of the build
         if: failure()
         run: grep -E "error:" -A4 "$RUNNER_TEMP/build.log" | head -n 120 || true
-
-      - name: Start Hunter on the runner
-        # Port 80 and a root server: Hunter answers a paired phone only on its exact tailnet Host, which for
-        # http://hunter-ci.test carries no port.
-        run: |
-          echo "127.0.0.1 $TEST_HOST" | sudo tee -a /etc/hosts
-          sudo -E nohup "$(which python3)" tests/ios_server.py --home "$RUNNER_TEMP/hunter-home" \
-            --out "$RUNNER_TEMP/pair.json" --host "$TEST_HOST" --port 80 > "$RUNNER_TEMP/server.log" 2>&1 &
-          for _ in $(seq 120); do [ -s "$RUNNER_TEMP/pair.json" ] && break; sleep 1; done
-          test -s "$RUNNER_TEMP/pair.json" || { cat "$RUNNER_TEMP/server.log"; exit 1; }
-          curl -s -o /dev/null -w "home without a session: %{http_code}\n" "http://$TEST_HOST/"
-          # The server runs as root and keeps its private folders to itself, so the database is read as root too.
-          sudo "$(which python3)" - "$RUNNER_TEMP/pair.json" > "$RUNNER_TEMP/decisions-before" <<'PY'
-          import json, sqlite3, sys
-          db = json.load(open(sys.argv[1]))["db"]
-          print(sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute("SELECT COUNT(*) FROM app_decisions").fetchone()[0])
-          PY
-          cat "$RUNNER_TEMP/decisions-before"
 
       - name: Start the impostor - something else answering on the Mac's address, with no pairing key
         run: |
@@ -324,7 +338,7 @@ jobs:
           pkill -f tests/ios_impostor.py || true
 
   # The Release build and the icon Apple's upload check reads run on Xcode 27 and its iOS 27 SDK, which App Store Connect
-  # requires from April 2027. The simulator journey above stays on macos-26 until its iOS 27 repair lands.
+  # requires from April 2027.
   ios-release:
     runs-on: xcode-27
     timeout-minutes: 30

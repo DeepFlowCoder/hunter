@@ -34,7 +34,7 @@ struct HunterWebView: UIViewRepresentable {
         model.bridge.webView = view
         let home = endpoint.page(initialPath) ?? endpoint.home
         let load = {
-            var request = URLRequest(url: home, timeoutInterval: 15)
+            var request = URLRequest(url: home, timeoutInterval: endpoint.timeout(15))
             request.httpMethod = "GET"
             view.load(request)
         }
@@ -107,7 +107,7 @@ struct HunterWebView: UIViewRepresentable {
                 guard let fresh = await model.renewSession(replacing: stale), let cookie = endpoint.sessionCookie(fresh) else { return }
                 session = fresh
                 await webView.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
-                var request = URLRequest(url: page ?? endpoint.home, timeoutInterval: 15)
+                var request = URLRequest(url: page ?? endpoint.home, timeoutInterval: endpoint.timeout(15))
                 request.httpMethod = "GET"
                 webView.load(request)
             }

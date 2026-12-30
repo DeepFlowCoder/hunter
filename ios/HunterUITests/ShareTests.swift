@@ -91,9 +91,12 @@ final class ShareTests: XCTestCase {
     }
 
     /// The share sheet's apps row names an extension after its app, so the entry is the cell «Hunter»; the extension's
-    /// own sheet is the one titled «Mandar a Hunter». A row that does not show it yet is scrolled.
+    /// own sheet is the one titled «Mandar a Hunter». Another process draws the sheet's content after Safari's frame of
+    /// it is up: on the iOS 27.2 simulator the row was still zero by zero for seconds, and a swipe on it failed, so the
+    /// entry is waited for first and the row is scrolled only when it does not show the entry by then.
     private func findShareEntry(in app: XCUIApplication, sheet: XCUIElement) -> XCUIElement {
         let entry = app.cells.matching(NSPredicate(format: "identifier == 'shareCell' AND label == 'Hunter'")).firstMatch
+        if entry.waitForExistence(timeout: 30) { return entry }
         for _ in 0..<6 where !entry.exists {
             app.collectionViews["activityCollectionView"].swipeLeft()
         }

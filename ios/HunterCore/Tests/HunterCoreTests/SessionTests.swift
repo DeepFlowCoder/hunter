@@ -52,6 +52,12 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(Endpoint(host: "hunter-ci.test", secure: false, port: 9).home.absoluteString, "http://hunter-ci.test:9/")
     }
 
+    /// The outage screen comes after 15 s without the Mac's page or deck; only the test build's CI server waits longer.
+    func testTheMacGetsFifteenSecondsAndOnlyTheTestBuildsServerGetsFourTimesThat() {
+        XCTAssertEqual(Endpoint(host: "mac-ejemplo.colas-alfa.ts.net").timeout(15), 15)
+        XCTAssertEqual(Endpoint(host: "hunter-ci.test", secure: false).timeout(15), 60)
+    }
+
     func testTheSessionCookieIsSecureHTTPOnlyStrictForTheHostAloneAndEndsWithTheStore() throws {
         let cookie = try XCTUnwrap(Endpoint(host: "mac-ejemplo.colas-alfa.ts.net")
             .sessionCookie(MacSession(name: "busqueda_18094", value: "s-123")))

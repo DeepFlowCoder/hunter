@@ -261,7 +261,7 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
 The Xcode project is generated from `ios/project.yml` with XcodeGen and never committed (CI runs XcodeGen's release
 zip at the version and sha256 kept in `ios/xcodegen/SHA256SUMS`);
 `ios/HunterCore` holds the pure logic with XCTest tests (`swift test --package-path ios/HunterCore`).
-`.github/workflows/ios.yml` runs them on `macos-26` (the iOS 26.5 simulator; the Release build and icon check run in `ios-release` on `xcode-27`), builds for the simulator without a signing
+`.github/workflows/ios.yml` runs them on `xcode-27` (the iOS 27 simulator; the Release build and icon check run in their own job, `ios-release`), builds for the simulator without a signing
 identity, and runs one XCUITest journey against Hunter's real server on the runner over a synthetic
 search (`tests/ios_server.py`): pair by code (confirming the test host, which is not a `.ts.net` name),
 simulated Face ID, open Decidir, discard a card and leave (the Mac must have the decision), a short trip
@@ -274,7 +274,10 @@ that the impostor received only challenges, with no Authorization header, cookie
 after its app) and expects the extension's sheet, titled «Mandar a Hunter», to say «Lista en Decidir.»; the workflow
 then checks that the Mac holds the role. The server's page client
 answers only that address, so nothing leaves the runner. The
-journey answers Face ID only where it expects the prompt; its screenshots are kept as artifacts. Nothing here installs the app on a phone: a version tag builds, signs and
+journey answers Face ID only where it expects the prompt; its screenshots are kept as artifacts. The test build waits
+60 s instead of 15 s for a page or the deck before its outage screen (`Endpoint.timeout`): the runner's server shares
+the machine with the simulator and has taken over 15 s to answer there. For the same reason the server builds its
+synthetic search before the simulator boots. Nothing here installs the app on a phone: a version tag builds, signs and
 uploads it to TestFlight (docs/compartir.md «The iPhone app on TestFlight»).
 
 In the code: `POST /api/emparejar` is `phone_ui.Views.pair_app`, `GET /api/reto` is `phone_ui.Views.challenge` and
