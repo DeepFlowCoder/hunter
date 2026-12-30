@@ -624,11 +624,12 @@ compila `swiftc`, de las Xcode Command Line Tools: `xcode-select --install`),
 un guion `servidor`, un `Info.plist` y un icono que se dibuja con
 `tooling/icono.py`.
 
-**Un solo icono, de una sola fuente.** `tooling/icono.py` dibuja la H con mira en la retícula de Apple y de
-ahí salen todos los tamaños: el `.icns` de la app, el icono de pestaña (`/assets/icono/pestana-32.png`), el de la
-pantalla de inicio del teléfono y su manifiesto (`/manifest.webmanifest`), los de la extensión y el de la página.
-Los PNG que viven en el repo (`tooling/iconos`, `extension/icons`, `sitio/icono`) se regeneran con
-`python3 -m tooling.icono --todo`; `tests/test_icono.py` falla si se desvían de esa fuente.
+**One icon, from one source.** `tooling/icono.py` draws the H with a sight on Apple's grid, and every size comes
+from it: the app's `.icns`, the tab icon (`/assets/icono/pestana-32.png`), the phone home-screen icon and its manifest
+(`/manifest.webmanifest`), the iPhone app's icon (`ios/Hunter/Assets.xcassets`, without an alpha channel), the
+extension's and the page's. The PNGs kept in the repository (`tooling/iconos`, `extension/icons`, `sitio/icono`,
+`ios/Hunter/Assets.xcassets`) are redrawn with `python3 -m tooling.icono --todo`; `tests/test_icono.py` fails when they
+drift from that source.
 No usa Automator, no se firma y no instala nada. Si la tiras a la papelera, no
 queda rastro.
 

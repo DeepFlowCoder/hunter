@@ -120,7 +120,10 @@ things for the iPhone, after the Mac release is published.
    (`xcodebuild -allowProvisioningUpdates` with the API key), exports with `destination` set to `upload`, waits for
    Apple to process the build and adds it to the internal TestFlight group (`tooling/testflight.py`). The extensions'
    bundle ids and the capabilities of all four are registered by the same signing run, from the entitlements of
-   `ios/project.yml`; the App Group itself is not (see «Setting it up» below). A test version (`-prueba.N`) has no iPhone build: its number is not numeric.
+   `ios/project.yml`; the App Group itself is not (see «Setting it up» below). App Store Connect refuses an upload whose
+app has no icon (errors 90713 and 90022): the asset catalog `ios/Hunter/Assets.xcassets`, drawn by `tooling/icono.py`,
+gives it one, and `ios.yml` checks that the Release build carries it. A test version (`-prueba.N`) has no iPhone build:
+its number is not numeric.
 2. **The iPhone shows the Mac's version.** `MARKETING_VERSION` is `tooling/version.py`'s `VERSION`; the build number
    is `version.sparkle_version`. A rebuild of the same version raises the last of three numbers (1.12, then 1.12.1,
    1.12.2), because iOS takes one to three integers and a build number must keep rising.

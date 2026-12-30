@@ -3,13 +3,15 @@
 icono.py — the one source of Hunter's icon (stdlib only; the images are drawn, never committed by hand).
 
 Every size and surface comes from the drawings below: the app icon (.icns via tooling/instalar-icono.sh and
-tooling/empaquetar.sh), the browser-tab, phone home-screen and manifest icons the app serves, the extension's
-toolbar icons and the public page's icon. `python3 -m tooling.icono --todo` rewrites the files that live in
-the repository (extension/icons, sitio/icono, tooling/iconos); tests/test_icono.py fails when they drift from this file.
+tooling/empaquetar.sh), the iPhone app's icon, the browser-tab, phone home-screen and manifest icons the app serves,
+the extension's toolbar icons and the public page's icon. `python3 -m tooling.icono --todo` rewrites the files that
+live in the repository (extension/icons, sitio/icono, tooling/iconos, ios/Hunter/Assets.xcassets); tests/test_icono.py
+fails when they drift from this file.
 
 Geometry is Apple's icon grid: a 1024 canvas with an 824 body (100 px margin) whose corner radius is 185.
 `pestana` surfaces (tab, toolbar, page) fill more of the canvas, because 16 px has no room for a margin;
-`telefono` is full-bleed and square, because iOS and Android round it themselves.
+`telefono` is full-bleed and square, because iOS and Android round it themselves; `iphone` is the same square
+without an alpha channel, which App Store Connect refuses in an app icon even when every pixel is opaque (ITMS-90717).
 Colors are the app's own light tokens (ui_base.CSS): --bg, the warm paper, for the body and --bar, the forest
 green, for the mark and its dot. `svg` writes the same drawing for the page's brand mark, in the page's colours.
 
@@ -31,7 +33,9 @@ APP_MARGIN = 100 / 1024   # Apple's grid
 PESTANA_MARGIN = 0.03
 APP_RADIUS = 185 / 824
 PESTANA_RADIUS = 0.22
-VARIANTES = {"app": (APP_MARGIN, APP_RADIUS), "pestana": (PESTANA_MARGIN, PESTANA_RADIUS), "telefono": (0.0, 0.0)}
+VARIANTES = {"app": (APP_MARGIN, APP_RADIUS), "pestana": (PESTANA_MARGIN, PESTANA_RADIUS), "telefono": (0.0, 0.0),
+             "iphone": (0.0, 0.0)}
+OPAQUE = {"iphone"}
 
 
 def _rbox(cx, cy, hw, hh, r):
@@ -122,11 +126,18 @@ def pixels(n, variante="app"):
 
 
 def png(n, variante="app"):
-    raw = b"".join(b"\x00" + r for r in pixels(n, variante))
+    rows = []
+    for r in pixels(n, variante):
+        if variante in OPAQUE:
+            r = bytearray(r)
+            del r[3::4]
+        rows.append(b"\x00" + bytes(r))
+    raw = b"".join(rows)
+    color_type = 2 if variante in OPAQUE else 6
 
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 6, 0, 0, 0))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, color_type, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
@@ -147,6 +158,8 @@ EN_REPOSITORIO = {
     "extension/icons/icon-128.png": (128, "pestana"),
     "sitio/icono/icono-32.png": (32, "pestana"),
     "sitio/icono/icono-180.png": (180, "pestana"),
+    # Xcode draws every size the iPhone needs from this one 1024 px image (ios/project.yml names the set AppIcon).
+    "ios/Hunter/Assets.xcassets/AppIcon.appiconset/AppIcon.png": (1024, "iphone"),
     **{f"tooling/iconos/{name}": spec for name, spec in SERVIDOS.items()},
 }
 

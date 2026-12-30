@@ -23,14 +23,7 @@ def decode(data):
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     n, = struct.unpack(">I", data[16:20])
     assert data[24:29] == bytes((8, 6, 0, 0, 0))
-    idat = b""
-    pos = 8
-    while pos < len(data):
-        size, kind = struct.unpack(">I4s", data[pos:pos + 8])
-        if kind == b"IDAT":
-            idat += data[pos + 8:pos + 8 + size]
-        pos += 12 + size
-    raw = zlib.decompress(idat)
+    raw = zlib.decompress(b"".join(data[p + 8:p + 8 + s] for p, s, k in _chunks(data) if k == b"IDAT"))
     stride = 1 + 4 * n
     rows = []
     for j in range(n):
@@ -108,3 +101,31 @@ def test_app_icon_follows_apples_grid():
     n, rows = decode(icono.png(1024))
     assert rows[50][512][3] == 0 and rows[99][512][3] < 255   # the 100 px margin is empty
     assert rows[512][512][3] == 255 and rows[924][512][3] == 0  # body spans 100..924
+
+
+def test_iphone_app_icon_is_what_app_store_connect_accepts():
+    # Bug guarded: App Store Connect refused the first TestFlight upload (90713 CFBundleIconName missing, 90022 no
+    # 120 px icon) because the app had no asset catalog; an icon with an alpha channel is refused too (ITMS-90717).
+    import yaml
+    app = yaml.safe_load((ROOT / "ios" / "project.yml").read_text(encoding="utf-8"))["targets"]["Hunter"]
+    assert app["sources"] == ["Hunter"]  # the asset catalog below is inside the app's sources
+    name = app["settings"]["base"]["ASSETCATALOG_COMPILER_APPICON_NAME"]
+    iconset = ROOT / "ios" / "Hunter" / "Assets.xcassets" / f"{name}.appiconset"
+    images = json.loads((iconset / "Contents.json").read_text())["images"]
+    assert [(i["idiom"], i["platform"], i["size"]) for i in images] == [("universal", "ios", "1024x1024")]
+    data = (iconset / images[0]["filename"]).read_bytes()
+    width, height, depth, color_type = struct.unpack(">IIBB", data[16:26])
+    assert (width, height, depth, color_type) == (1024, 1024, 8, 2)  # RGB: no alpha channel
+    raw = zlib.decompress(b"".join(data[p + 8:p + 8 + s] for p, s, k in _chunks(data) if k == b"IDAT"))
+    stride = 1 + 3 * 1024
+    assert tuple(raw[1:4]) == icono.BG  # paper to the very corner: iOS rounds it
+    middle = raw[512 * stride + 1 + 3 * 512:512 * stride + 4 + 3 * 512]
+    assert tuple(middle) == icono.INK  # the sight's dot
+
+
+def _chunks(data):
+    pos = 8
+    while pos < len(data):
+        size, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        yield pos, size, kind
+        pos += 12 + size
