@@ -7,8 +7,8 @@
 # a challenge, then «Mandar a Hunter» shared from Safari to a synthetic posting. A pull request runs it
 # only when it touches ios/ or the phone routes; a push to main always runs it. The screenshots of the journey are
 # kept as artifacts, and so are the widget's snapshots (HunterWidgetSnapshots: each size, as the home screen draws it
-# and with the redaction of a locked phone). A Release build checks that no bundle keeps the test host's http exception
-# and that the app carries the icon App Store Connect asks for.
+# and with the redaction of a locked phone). A Release build checks that no bundle keeps the test host's http exception,
+# as the TestFlight upload checks its archive, and that the app carries the icon App Store Connect asks for.
 name: ios
 
 on:
@@ -27,6 +27,7 @@ on:
       - "tooling/fonts/**"
       - "tooling/prefill_ui.py"
       - "tooling/apns.py"
+      - "tooling/testflight.py"
       - "tooling/ventana/Apns*.swift"
       - "tooling/ventana/main.swift"
       - "tests/test_apns_swift.py"
@@ -358,13 +359,8 @@ jobs:
             || { tail -n 40 "$RUNNER_TEMP/release-build.log"; exit 1; }
           grep -E "http exception|BUILD (SUCCEEDED|FAILED)" "$RUNNER_TEMP/release-build.log" || true
           app="$RUNNER_TEMP/dd-release/Build/Products/Release-iphonesimulator/Hunter.app"
-          for plist in "$app/Info.plist" "$app/PlugIns/HunterShare.appex/Info.plist" "$app/PlugIns/NotificationService.appex/Info.plist"; do
-            if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" >/dev/null 2>&1; then
-              echo "Release ${plist#"$app"/}: http exception yes"
-              exit 1
-            fi
-            echo "Release ${plist#"$app"/}: http exception no"
-          done
+          # The same check the TestFlight upload makes on its archive (tooling/testflight_upload.sh).
+          python3 -E -S tooling/testflight.py bundle "$app"
           # The release passes the Mac's version and a build number (tooling/testflight_upload.sh): every bundle must carry them.
           for plist in "$app/Info.plist" "$app/PlugIns/HunterShare.appex/Info.plist" "$app/PlugIns/NotificationService.appex/Info.plist" "$app/PlugIns/HunterWidget.appex/Info.plist"; do
             got="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$plist") $(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$plist")"

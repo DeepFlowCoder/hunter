@@ -4,9 +4,12 @@
     python3 tooling/testflight.py check
     python3 tooling/testflight.py plan --version 1.12 [--renew-after 75]
     python3 tooling/testflight.py finish --version 1.12 --build 1.12
+    python3 tooling/testflight.py bundle <Hunter.app>
 
 The API key arrives as three environment variables (HUNTER_ASC_KEY_ID, HUNTER_ASC_ISSUER_ID, HUNTER_ASC_KEY_FILE, the
-path of the .p8) and is never printed: every output line is a fixed sentence or a version and build number.
+path of the .p8) and is never printed: every output line is a fixed sentence, a version and build number, or a bundle
+path. `bundle` needs no key: it checks a built Release app before it may go to TestFlight, and ios.yml's ios-release
+job runs the same check on its own Release build.
 Standard library plus the `openssl` program only (ES256 is signed by it), so nothing from PyPI runs beside the key.
 """
 import argparse
@@ -14,6 +17,7 @@ import base64
 import datetime
 import json
 import os
+import plistlib
 import re
 import subprocess
 import sys
@@ -21,6 +25,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 BUNDLE_ID = "io.github.deepflowcoder.hunter"
 API = "https://api.appstoreconnect.apple.com"
@@ -194,6 +199,35 @@ def finish(client, version, number, wait=1800, pause=30, sleep=time.sleep):
     return group["attributes"].get("name")
 
 
+def http_exceptions(app):
+    """For the app and each extension it embeds: its Info.plist's path from the app's folder, and whether it keeps an
+    App Transport Security exception. The debug build's journey talks http to one test host (ios/project.yml) and a
+    Release build drops that exception from every bundle; a Release app that still has one must not reach TestFlight.
+    An app without its own Info.plist is refused, so a wrong path never passes with nothing checked."""
+    app = Path(app)
+    found = []
+    for plist in [app / "Info.plist", *sorted(app.glob("PlugIns/*.appex/Info.plist"))]:
+        try:
+            with plist.open("rb") as f:
+                keeps = "NSAppTransportSecurity" in plistlib.load(f)
+        except (OSError, plistlib.InvalidFileException):
+            raise Refused(f"{plist} is missing or not a property list") from None
+        found.append((plist.relative_to(app.parent).as_posix(), keeps))
+    return found
+
+
+def bundle(app):
+    """Prints each bundle's answer; 1 when any keeps the exception or cannot be read."""
+    try:
+        found = http_exceptions(app)
+    except Refused as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    for name, keeps in found:
+        print(f"Release {name}: http exception {'yes' if keeps else 'no'}")
+    return 1 if any(keeps for _, keeps in found) else 0
+
+
 def _client():
     try:
         key_id, issuer, key_file = (os.environ[n] for n in ("HUNTER_ASC_KEY_ID", "HUNTER_ASC_ISSUER_ID",
@@ -213,7 +247,11 @@ def main(argv=None):
     f = sub.add_parser("finish")
     f.add_argument("--version", required=True)
     f.add_argument("--build", required=True)
+    b = sub.add_parser("bundle")
+    b.add_argument("app")
     args = ap.parse_args(argv)
+    if args.command == "bundle":
+        return bundle(args.app)
     try:
         client = _client()
         if args.command == "check":
