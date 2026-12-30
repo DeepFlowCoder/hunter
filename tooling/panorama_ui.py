@@ -86,7 +86,7 @@ def _tail(strength, r, comet, today):
 
 def _look(p, pref, kinds):
     """The colour class and shape letter a point wears under the saved «Ver»; every drawing of a role (point, row,
-    case, legend) takes them from here so they always mean the same thing."""
+    case strip) takes them from here so they always mean the same thing."""
     cls = CLASS_OF_STATE[p["state"]] if pref["color"] == "estado" else CLASS_OF_REC[p["rec"]]
     kind = ("c" if pref["forma"] == "igual" else SHAPE_OF_ORIGIN[p["origin"]] if pref["forma"] == "origen"
             else kinds.get(p["profile"], "c"))
@@ -239,21 +239,23 @@ def _reading(pref):
     return f"Cada punto es una oportunidad: el lugar dice la etapa, {color} y {shape}."
 
 
-def lane(points, q, csrf, pref, comet, kinds=None):
-    """The lane's body for these `points` (panorama.point dicts) and the request's query `q`."""
+def lane(points, q, csrf, pref, comet, kinds=None, case=None):
+    """The lane's body for these `points` (panorama.point dicts) and the request's query `q`. With `case` (a role's own
+    case, already built) it takes the place of the stage list: the funnel stays, that role's point is lit and no stage is open."""
     stages = panorama.by_stage(points)
-    stage = stage_of(q)
+    stage = None if case is not None else stage_of(q)
     kinds = _kinds(points, kinds)
     query = q.get("q", "")
     in_stage = sorted(stages[stage], key=lambda p: (panorama.fold(p["company"]), panorama.fold(p["title"]), p["key"])) if stage is not None else []
     found = panorama.search(in_stage, query) if query else in_stage
-    state = {"q": {p["key"] for p in found} if query and stage is not None else None, "foco": q.get("foco", ""),
+    state = {"q": {p["key"] for p in found} if query and stage is not None else None, "foco": q.get("k", "") if case is not None else q.get("foco", ""),
              "resalta": q.get("resalta", "")}
     bands = "".join(_band(i, stages[i], pref, kinds, comet, q, state if i == stage else {**state, "q": None},
                           panorama.arrange(stages[i], pref["agrupar"])[0] if stages[i] else None)
                     for i in range(len(panorama.STAGES)))
     still = " data-still" if stage is not None else ""
-    side = (_side(stage, in_stage, found, pref, kinds, comet, q, state) if stage is not None else
+    side = (f'<section class=pano-side id=caso-lugar>{case}</section>' if case is not None else
+            _side(stage, in_stage, found, pref, kinds, comet, q, state) if stage is not None else
             '<p class="hint pano-hint">Toca una etapa para elegir una oportunidad por su nombre.</p>')
     pause = "" if stage is not None else '<button type=button class=pano-pause data-pause hidden aria-pressed=false>Pausar giro</button>'
     head = (f'<div class=pano-bar><p class=hint>{_reading(pref)}</p>{pause}{_ver(csrf, pref)}</div>')
@@ -285,18 +287,6 @@ def back_strip(q, points, kinds=None):
     return (f'<p class=pano-back><a href="{_e(back)}">‹ Panorama</a>{_mini(p, pref, _kinds(points, kinds))}'
             f'<span><b>{_e(p["company"])}</b> · {_e(p["title"])}<span class=pn-row-s>{_e(facts)}</span>'
             f'{posting_chip(p)}</span></p>')
-
-
-def ribbon(counts, q):
-    """The seven stages as links with their counts, kept above a case opened from Panorama so the funnel stays in view while
-    one role is read; the role's own stage is marked. Empty when the case was not opened from there."""
-    if q.get("desde") != "panorama":
-        return ""
-    here = stage_of(q)
-    cells = "".join(
-        f'<a href="{_e(lane_url(q, etapa=str(i), foco="", resalta=""))}#etapa"{" aria-current=true" if i == here else ""}>'
-        f'{_e(name)} <b>{n}</b></a>' for i, (name, n) in enumerate(zip(panorama.STAGES, counts)))
-    return f'<nav class=pano-ribbon aria-label="Etapas de Panorama">{cells}</nav>'
 
 
 SCRIPT = r"""(() => {

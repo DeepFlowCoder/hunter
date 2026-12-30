@@ -214,7 +214,8 @@ def test_a_case_opened_from_panorama_holds_the_chosen_role_and_only_its_actions(
             assert sent == {key}, (lane, key, sent)  # every form of the sheet would act on the chosen role
             assert f"foco={quoted}" in sheet and "‹ Panorama" in sheet  # the way back is inside the sheet, never under it
             assert "etapa=2" in sheet.split("data-close-case")[0].rsplit("<a", 1)[1]  # Cerrar returns to the same stage
-            assert f"foco={quoted}" in page.split("class=case-dim href=\"")[1].split("\"")[0]  # and so does a tap beside the sheet
+            funnel, place = page.split("<section class=pano-side id=caso-lugar>")  # the case sits in the funnel's own place
+            assert "<section class=pano " in funnel and "<section class=case" in place
     for lane, key in (("curso", keys[4]), ("despues", keys[0]), ("curso", "https://example.invalid/nobody")):
         for via_phone in (True, False):  # a role that left the list shows no role's actions
             gone = _case_on_phone(running, lane, key, phone_session=via_phone)
@@ -243,16 +244,18 @@ def test_a_case_from_panorama_keeps_the_warning_that_the_posting_may_be_closed(r
     assert "Puede estar cerrada: publicada hace" in strip and "is-warn" in strip
 
 
-def test_a_case_opened_from_panorama_keeps_the_seven_stages_in_view_with_their_counts(running):
+def test_a_case_opened_from_panorama_keeps_the_funnel_with_its_points_and_replaces_only_the_list(running):
+    """Review: the case takes the stage list's place; the seven stages and every role's point stay in view."""
     key = _db(running, "SELECT key FROM opportunities")[1][0]
     workflow.decide(key, "To Apply", TODAY)
-    page = _case_on_phone(running, "curso", key)
-    ribbon = page.split("<nav class=pano-ribbon", 1)[1].split("</nav>")[0]
-    assert [name for name in panorama.STAGES if f"{name} <b>" in ribbon] == list(panorama.STAGES)
-    assert ribbon.count("<a href=") == 7 and "etapa=1#etapa" in ribbon and ribbon.count("aria-current") == 1
-    counts = [int(n) for n in re.findall(r"<b>(\d+)</b>", ribbon)]
-    assert counts == [2, 1, 0, 0, 0, 0, 0]  # the two roles still to decide in the sample, and the one just sent to prepare
-    assert panorama_ui.ribbon([0] * 7, {}) == ""
+    for paired in (True, False):
+        page = _case_on_phone(running, "curso", key, phone_session=paired)
+        funnel = page.split("<section class=pano-side id=caso-lugar>")[0]
+        assert funnel.count("<li><a class=\"band") == 7 and "<a class=\"pn-row" not in page.split("<section class=pano-side id=caso-lugar>")[1] and "pano-pause" in funnel
+        counts = [int(n) for n in re.findall(r'class=band-n>(\d+)<', funnel)]
+        assert counts == [2, 1, 0, 0, 0, 0, 0]  # the sample's two roles to decide and the one just sent to prepare, whatever etapa the link carried
+        lit = [html.unescape(k) for k in re.findall(r'<g class="pn-pt[^"]*is-focus[^"]*" data-k="([^"]*)"', funnel)]
+        assert set(lit) == {key}  # the role's own point, and only it, is lit
 
 
 def test_the_weeks_sentence_closes_panoramas_page_instead_of_leading_it(running):
@@ -271,8 +274,8 @@ def test_the_reading_of_the_drawing_follows_the_saved_choices_and_the_miniatures
     pref = {**vistas.panorama_ver(), "color": "encaje", "forma": "tipo"}
     sentence = panorama_ui._reading(pref)
     assert "encaje" in sentence and "tipo de puesto" in sentence and "estado" not in sentence
-    held = panorama_ui._mini(_point(1, state="pausa"), pref, {})
-    assert "glyph" in held and "is-held" in held
+    held = panorama_ui._mini(_point(1, state="pausa"), pref, {"p": "s"})
+    assert "glyph" in held and "is-held" in held and "<rect" in held  # a square: the type's own shape, not the default circle
     assert "glyph" not in panorama_ui._mini(_point(1, state="marcha"), pref, {})
 
 

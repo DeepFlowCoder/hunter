@@ -404,6 +404,7 @@ def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_take
     wanted = person.page.eval("(() => { const d = document.querySelector('.plist details'); d.open = true; return document.querySelectorAll('.pn-row')[10].dataset.k; })()")
     person.navigated(lambda: _tap(person, ".pn-row", 10))  # the eleventh row sits in the fold and opens its own case
     assert wanted in person.page.eval("decodeURIComponent(location.search)")
+    assert person.page.eval("document.querySelectorAll('.pano .bands>li').length") == 7  # a role to decide also opens inside Panorama
     person.navigated(lambda: _tap(person, ".pano-back a"))
     assert person.page.eval("document.activeElement.dataset.k") == wanted and person.page.eval("document.querySelector('.plist details').open")
     # the paused Lumbre role waits in Por decidir's stage as «En pausa» and opens its own Después sheet
@@ -412,6 +413,7 @@ def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_take
     assert held >= 0
     person.navigated(lambda: _tap(person, ".pn-row", held))
     assert "carril=despues" in person.where() and "Strategy Program Manager" in person.page.eval("document.querySelector('.case').textContent")
+    assert person.page.eval(FUNNEL_IN_VIEW)  # the case sits where the list was, with the funnel and its points around it
     assert person.page.eval(REACHABLE_BACK)
     person.navigated(lambda: _tap(person, ".case [data-close-case]"))
     assert "etapa=0" in person.where() and "q=Lumbre" in person.where()
@@ -419,6 +421,9 @@ def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_take
     assert person.page.eval("getComputedStyle(document.querySelector('.pano-legend .glyph')).stroke") != "none"
 
 
+FUNNEL_IN_VIEW = ("document.querySelectorAll('.pano .bands>li').length === 7 && document.querySelectorAll('.pano .pn-pt').length > 100"
+                  " && document.querySelectorAll('.pano-side .case').length === 1 && document.querySelectorAll('.pano .pn-row').length === 0"
+                  " && document.querySelectorAll('.pn-pt.is-focus').length > 0")
 REACHABLE_BACK = ("(() => { const a = document.querySelector('.case .pano-back a'); a.scrollIntoView({block: 'center'});"
                   " const r = a.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);"
                   " return Boolean(top && a.contains(top)); })()")
@@ -495,6 +500,9 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     _tap(person, "[data-pause]")
     assert person.page.eval("document.querySelector('[data-pause]').getAttribute('aria-pressed')") == "true"
     time.sleep(0.4)
+    stopped = _positions(person)
+    time.sleep(0.6)
+    assert _positions(person) == stopped
     aim = ("(() => { const li = document.querySelectorAll('.bands>li')[%d]; const rest = li.querySelector('.band-tag').dataset.rest;"
            " const e = [...li.querySelectorAll('.pn-pt')].reverse().find(x => x.dataset.tag !== rest); e.scrollIntoView({block: 'center'});"
            " const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2, tag: e.dataset.tag, rest}; })()")
@@ -507,6 +515,12 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     person.chrome.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": other["x"], "y": other["y"]}, person.page.session)
     assert person.page.eval(tag) == first["rest"]
     assert person.page.eval("document.querySelectorAll('.bands>li')[3].querySelector('.band-tag').textContent") == other["tag"]
+    person.chrome.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 2, "y": 2}, person.page.session)
+    _tap(person, "[data-pause]")  # the same visit: Reanudar giro lets the points turn again
+    assert person.page.eval("document.querySelector('[data-pause]').getAttribute('aria-pressed')") == "false"
+    person.chrome.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 2, "y": 2}, person.page.session)
+    time.sleep(1.2)
+    assert _positions(person) != stopped
     # reduced motion: one still picture and no pause button
     person.chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}, person.page.session)
     person.visit("/?carril=panorama")
@@ -518,6 +532,7 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     # the row's own coordinates, and scripts come back only once the case has arrived
     person.visit("/?carril=panorama&etapa=1")
     first_row = person.page.eval("document.querySelectorAll('.pn-row')[0].dataset.k")
+    first_title = person.page.eval("document.querySelectorAll('.pn-row')[0].querySelector('.pn-row-t').childNodes[1].textContent.replace(/^ · /, '')")
     origin = person.page.eval("location.origin")
     send = lambda method, params=None: person.chrome.send(method, params or {}, person.page.session)  # noqa: E731
     send("Emulation.setScriptExecutionDisabled", {"value": True})
@@ -535,10 +550,21 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     person.page.goes(press)
     send("Emulation.setScriptExecutionDisabled", {"value": False})
     assert "carril=curso" in person.where() and urllib.parse.quote(first_row, safe="") in person.where()
-    # a saved Ver survives a reload and changes both the drawing's explanation and its legend
+    assert first_title in person.page.eval("document.querySelector('.case h2').textContent + document.querySelector('.pano-back').textContent")
+    assert person.page.eval("document.querySelectorAll('.case form button').length") > 0  # the received case carries its own actions
+    # a saved Ver survives a reload and changes the drawing's explanation, its legend, the shapes and the labels
     person.visit("/?carril=panorama")
-    person.page.eval("document.querySelector('.pano-ver').open = true; document.querySelector('.pano-ver input[name=color][value=encaje]').checked = true")
+    shapes = ("Object.fromEntries([...document.querySelectorAll('.bands .pn-pt')].map(e => [e.dataset.k,"
+              " (e.querySelector('path:not(.glyph), rect, circle:not(.pn-ring)') || {}).tagName]))")
+    drawn = person.page.eval(shapes)
+    before = person.page.eval("[...document.querySelectorAll('.band-tag')].map(e => e.dataset.rest)")
+    person.page.eval("document.querySelector('.pano-ver').open = true; for (const [n, v] of [['color', 'encaje'], ['forma', 'tipo'], ['agrupar', 'tipo'], ['etiqueta', 'puntaje']])"
+                     " document.querySelector(`.pano-ver input[name=${n}][value=${v}]`).checked = true")
     person.navigated(lambda: _tap(person, ".pano-ver button"))
     person.visit("/?carril=panorama")
     legend = person.page.eval("document.querySelector('.pano-legend').textContent")
     assert "su encaje con tu búsqueda" in person.sees() and "Te toca" not in legend and ("Considerar" in legend or "Postular" in legend)
+    assert "la forma el tipo de puesto" in person.sees()
+    after = person.page.eval("[...document.querySelectorAll('.band-tag')].map(e => e.dataset.rest)")
+    assert after != before and all("punto" in t or t == "Sin puntaje" for t in after if t)
+    assert person.page.eval(shapes) != drawn and len(set(person.page.eval(shapes).values())) > 1  # shape now follows the type of role

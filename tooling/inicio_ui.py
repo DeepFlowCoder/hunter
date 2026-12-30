@@ -275,7 +275,7 @@ class Views:
             else:
                 rows.append(f"<h2 class=cohead>{_e(title)}</h2>" if title else "")
                 rows += marked
-        case = (f"<a class=case-dim href=\"{_e(getattr(h, 'pano_back', None) or lane_href(lane))}\" tabindex=-1 aria-hidden=true></a>"
+        case = (f"<a class=case-dim href=\"{_e(lane_href(lane))}\" tabindex=-1 aria-hidden=true></a>"
                 f"<section class=case id=caso tabindex=-1 aria-labelledby=caso-t>{case_of(shown, bool(chosen))}</section>")
         return f"<div class=\"decide has-case{' open' if chosen else ''}\"><div class=list>{''.join(rows)}</div>{case}</div>"
 
@@ -426,12 +426,12 @@ class Views:
                 + f"<details class=fold><summary>Ver las {n}</summary><ul class=por-preparar>{links}</ul></details>")
 
     def _only_case(self, h, lane, items, case_of):
-        """A case opened from Panorama on a phone: just the role of `k` with its own actions, or a line saying it left the
-        funnel. None when the visit did not come from Panorama."""
-        chosen = next((i for i in items if h.q.get("k") in self._keys_of(i)), None)
+        """The case of the role `k` asked for from Panorama, alone and with its own actions, to be drawn in the place of
+        Panorama's stage list. None when the visit did not come from Panorama or the role is not among `items`."""
+        chosen = next((i for i in items + [m for i in items for m in i.get("members", ())] if i["row"]["key"] == h.q.get("k")), None)
         if chosen is None or h.q.get("desde") != "panorama":
             return None
-        return self._list_case(h, lane, [("", [chosen])], case_of)
+        return f"<section class=case id=caso tabindex=-1 aria-labelledby=caso-t>{case_of(chosen, True)}</section>"
 
     @staticmethod
     def _keys_of(item):
@@ -460,9 +460,11 @@ class Views:
                                       ("/decidir", "Ver todas"))
         groups = proceso_ui.groups(moving, today)
         case_of = lambda i, close: (self._bundle_case(h, i, close) if i.get("members") else self._curso_case(h, i, close, asks, today))  # noqa: E731
+        one = self._only_case(h, "curso", [i for g in groups for i in g["items"]], case_of)
+        if one is not None:
+            return retro + one
         if h.sess.get("via") == "phone":
-            one = self._only_case(h, "curso", [i for g in groups for i in g["items"]], case_of)
-            return retro + (one if one is not None else self._phone_groups(groups))
+            return retro + self._phone_groups(groups)
         return retro + self._list_case(h, "curso", [(g["title"], g["items"], g["fold"]) for g in groups], case_of)
 
     def _despues_lane(self, h, held, today):
@@ -470,9 +472,11 @@ class Views:
             return empty_html("/", "Nada para después",
                               "Lo que dejes para dentro de 7 días o para otra fecha vuelve aquí con su día.")
         case_of = lambda i, close: self._despues_case(h, i, close, today)  # noqa: E731
+        one = self._only_case(h, "despues", held, case_of)
+        if one is not None:
+            return one
         if h.sess.get("via") == "phone":
-            one = self._only_case(h, "despues", held, case_of)
-            return one if one is not None else self._phone_rows(held)
+            return self._phone_rows(held)
         return self._list_case(h, "despues", (("", held),), case_of)
 
     # ---- the page ----
@@ -504,23 +508,15 @@ class Views:
                                      recruiters=mail_recruiters.load(),
                                      gone={k: c["checked_on"] for k, c in core.posting_checks().items() if c["state"] == "closed"})
         fresh = not rows and not profiled
-        if lane == "panorama":
-            points = self._panorama_points(deck, moving + held, profiles, today)
-        elif h.q.get("desde") == "panorama":  # a case opened from Panorama needs only its own role's point
-            points = self._panorama_points(deck, moving + held, profiles, today, only=h.q.get("k"))
-        else:
-            points = []
+        inside = h.q.get("desde") == "panorama" and bool(h.q.get("k")) and lane != "panorama"  # a case drawn in Panorama's own place
+        points = self._panorama_points(deck, moving + held, profiles, today) if lane == "panorama" or inside else []
         kinds = panorama_ui.kinds_of(name for name, _ in profiles)
         strip = panorama_ui.back_strip(h.q, points, kinds)
         h.pano_back = panorama_ui.back_url(h.q) if h.q.get("desde") == "panorama" and h.q.get("k") else None
-        counts = [len(deck) + sum(panorama.stage_index(i) == 0 for i in moving + held)]
-        counts += [sum(panorama.stage_index(i) == n for i in moving + held) for n in range(1, len(panorama.STAGES))]
-        steps = panorama_ui.ribbon(counts, h.q) if lane != "panorama" else ""
-        strip = steps + strip
         h.pano_strip = strip if lane in ("curso", "despues") else ""
         left = self._left_the_list(h, lane, deck, moving, held)
         if left is not None:
-            body = steps + left
+            body = left
         elif lane == "panorama":
             body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds)
         elif lane == "decidir":
@@ -531,6 +527,8 @@ class Views:
             body = self._despues_lane(h, held, today)
         if lane == "decidir" and left is None:
             body = strip + body
+        if inside:
+            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds, case=body)
         above = self._above(h, cards, rows, candidates, filled=not (lane == "decidir" and deck))
         # On a first start the «Empecemos» card already offers the profile; the example warning waits for real roles.
         warning = "" if fresh and "data-card=bring" in above else h._example_warning()
@@ -544,11 +542,9 @@ class Views:
                + self._offer(h, fresh),
                script=(SEARCH_SCRIPT if st["running"] else "") + (panorama_ui.SCRIPT if lane == "panorama" else ""))
 
-    def _panorama_points(self, deck, listed, profiles, today, only=None):
+    def _panorama_points(self, deck, listed, profiles, today):
         """One point per role for Panorama: the deck's roles to decide, then every role in motion or paused, each with
         the group and step `proceso_ui.classify` gave it and the triage result `core.score_row` reads for it."""
-        if only is not None:
-            deck, listed = [r for r in deck if r["key"] == only], [i for i in listed if i["row"]["key"] == only]
         recruiters, receipts = mail_recruiters.followed_keys(), outreach.records()
         out = [panorama.point(r, 0, "sin", r["result"], origin_=panorama.origin(r, recruiters), days=None,
                               href=lane_href("decidir", r["key"]), step="Decidir", posting=r.get("posting")) for r in deck]
