@@ -4,6 +4,7 @@ import urllib.parse
 from tooling import capture, mail_follow, discover, failures, gmail_alerts, linkedin_alerts, ui_text
 from tooling import app_core as core
 from tooling.app_core import capture_one, paste_jd
+from tooling.deck_ui import ref as deck_ref
 from tooling.cards_html import capture_form_html, score_html, verdict_badge_html
 from tooling.ui_base import REC_ES, _e, _hidden
 
@@ -48,11 +49,22 @@ class Views:
         score = round(res["final_score"])
         verdict = REC_ES.get(res["recommendation"], res["recommendation"])
         later = " La lectura del modelo llega en un momento." if reading else ""
+        # Only the window can fill a form, and only a role that passes the score and has its description may be
+        # decided here; below the score «Postular de todos modos» keeps asking for its reason on the role's page.
+        fill = ""
+        if res["recommendation"] == "APPLY" and row.get("jd_path"):
+            fill = (f'<div data-solo-ventana data-postular-llenar-caja><input type=hidden name=csrf value="{_e(h.sess["csrf"])}">'
+                    f'<p><button type=button class="btn p" data-postular-llenar data-ref="{_e(deck_ref(key))}" data-visita=/formulario/visita '
+                    f'data-clave="{_e(key)}">Postular y llenar en Hunter</button></p>'
+                    '<p class=hint>Guarda tu decisión de postular y abre el formulario de la empresa en una ventana de Hunter. '
+                    'Enviar sigue siendo tuyo.</p></div>')
+        second = " data-secundario-en-ventana" if fill else ""
         return (f"<div class=intake-done role=status><div class=intake-role>{score_html(res)}"
                 f"<div><b>{_e(row.get('title') or '(sin título)')} · {_e(row.get('company') or '')}</b>"
                 f"<div>{verdict_badge_html(res)}</div></div></div>"
                 f"<p class=hint>Mandada. Puntaje por reglas: {score} · {_e(verdict)}.{later}</p>"
-                f"<p><a class=\"btn p\" href=\"/vacante?k={urllib.parse.quote(key, safe='')}\">Abrir la vacante</a></p></div>")
+                f"{fill}<p><a class=\"btn p\"{second} href=\"/vacante?k={urllib.parse.quote(key, safe='')}\">"
+                "Abrir la vacante</a></p></div>")
 
     def estado(self, h):
         """`GET /capturar?estado=1`, asked by the sheet while it waits: where the link's reading stands."""

@@ -101,6 +101,21 @@ def parse_url(url):
     return found
 
 
+# The steps Workday's own application link adds after /apply; prefill.APPLY_TAIL builds on the same list.
+APPLY_STEPS = ("applymanually", "autofillwithresume", "usemylastapplication")
+
+
+def strip_apply(segments):
+    """The path segments without a trailing /apply or /apply/<step>; anything else after /apply stays, so a
+    contact sub-page or a longer path still names no application page."""
+    rest = list(segments)
+    if len(rest) >= 2 and rest[-2].lower() == "apply" and rest[-1].lower() in APPLY_STEPS:
+        rest = rest[:-1]
+    if rest and rest[-1].lower() == "apply":
+        rest = rest[:-1]
+    return rest
+
+
 def canonical_url(system, site):
     """The stored link: host and the reader's own identifiers, nothing pasted."""
     if system == "workday":
@@ -458,10 +473,8 @@ def _fetch_one(client, url, company):
     if segments and LOCALE_RX.fullmatch(segments[0]):
         segments = segments[1:]
     if system == "workday":
-        # /<site>/job/<place>/<title>_<id>, optionally with a trailing /apply
-        rest = segments[1:]
-        if rest and rest[-1] == "apply":
-            rest = rest[:-1]
+        # /<site>/job/<place>/<title>_<id>, optionally with a trailing /apply or /apply/<step>
+        rest = strip_apply(segments[1:])
         if not rest or rest[0] != "job":
             return None
         path = _job_path("/" + "/".join(rest))
@@ -475,6 +488,7 @@ def _fetch_one(client, url, company):
             return None
         return _bamboohr_role(client, f"https://{site}/careers", segments[1], company, board)
     if system == "eightfold":
+        segments = strip_apply(segments)
         if len(segments) != 3 or segments[:2] != ["careers", "job"] or not segments[2].isdigit():
             return None
         role = _eightfold_detail(client, site, company, board, segments[2])
@@ -482,6 +496,8 @@ def _fetch_one(client, url, company):
             # An unregistered tenant is only recognized again with its domain in the link.
             role.url += "?" + urllib.parse.urlencode({"domain": site[1]})
         return role
+    if segments[-2:] == ["applications", "new"]:
+        segments = segments[:-2]  # Teamtailor's application page of the posting
     ident = re.fullmatch(r"jobs/(\d+)(?:-.*)?", "/".join(segments[-2:]) if len(segments) >= 2 else "")
     if not ident:
         return None

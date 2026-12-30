@@ -46,6 +46,12 @@ carpeta y del emparejamiento. Estos son los mismos pasos a mano:
    vacante correcta, no sigas.
 4. Pulsa **Llenar**. Verde = llenado. Amarillo = te toca. El panel de abajo a la
    derecha dice por qué, y al tocar un renglón te lleva al campo.
+   - **Desde ＋ en la ventana de Hunter:** pega el enlace de la solicitud (también el de Workday que termina en
+     `/apply/autofillWithResume`, `/apply/applyManually` o `/apply/useMyLastApplication`). Si el veredicto es
+     Postular y la vacante tiene descripción, la hoja ofrece **Postular y llenar en Hunter**: guarda la decisión con
+     la misma puerta de Decidir (incluida la confirmación de la misma empresa) y abre el formulario como **Llenar en
+     Hunter**. Bajo tu puntaje mínimo la hoja sigue con **Abrir la vacante**, donde **Postular de todos modos**
+     pide su razón. Fuera de la ventana la hoja no cambia.
    - **Workday** muestra un paso a la vez: Hunter llena el paso que ves. Tú
      pulsas **Save and Continue**; el paso siguiente se llena solo cuando
      aparece (o pulsa **Llenar** otra vez). Hunter nunca pulsa ese botón.

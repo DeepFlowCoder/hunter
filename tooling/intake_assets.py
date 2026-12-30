@@ -59,6 +59,8 @@ document.addEventListener('submit', async event => {
     wrap.insertAdjacentHTML('afterend', answer.html);
     const next = wrap.nextElementSibling;
     wrap.remove();
+    if (document.documentElement.classList.contains('ventana') && next.querySelector('[data-postular-llenar]'))
+      next.querySelectorAll('[data-secundario-en-ventana]').forEach(o => o.classList.replace('p', 't'));
     const note = next.querySelector('.flash.err');  // a reason sits right under its field
     (note ? note.previousElementSibling : next.querySelector('textarea, a.btn')).focus();
   } catch (error) {
@@ -67,5 +69,41 @@ document.addEventListener('submit', async event => {
     if (!wrap.querySelector('.flash.err')) form.insertAdjacentHTML('afterbegin',
       '<p class="flash err">No pude mandarla desde aquí. Recarga la página e inténtalo de nuevo.</p>');
   }
+});
+document.addEventListener('click', async event => {
+  const button = event.target.closest && event.target.closest('[data-postular-llenar]');
+  if (!button) return;
+  const box = button.closest('[data-postular-llenar-caja]'), csrf = box.querySelector('input[name=csrf]').value;
+  const handlers = window.webkit && window.webkit.messageHandlers;  // not spelled out: envio_ui tells the pages that open the form by that text
+  const puente = handlers && handlers['llenar'];
+  let note = box.querySelector('[role=status]');
+  if (!note) { note = document.createElement('p'); note.className = 'hint'; note.setAttribute('role', 'status'); box.appendChild(note); }
+  const post = (url, fields, json) => fetch(url, {method: 'POST', credentials: 'same-origin',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded', Accept: json ? 'application/json' : '*/*'},
+    body: new URLSearchParams({csrf, ...fields})}).then(r => r.ok ? r.json() : null);
+  button.disabled = true;
+  try {
+    // The send's id lets a retry after a lost answer get the first answer back instead of a second decision.
+    button.dataset.envio = button.dataset.envio || Math.random().toString(36).slice(2);
+    const lote = [{r: button.dataset.ref, d: 'aplicar', envio: button.dataset.envio + (button.dataset.misma || ''),
+                   ...(button.dataset.misma ? {misma_empresa: '1'} : {})}];
+    const decided = await post('/disposicion', {lote: JSON.stringify(lote)}, true);
+    const result = decided && decided.resultados && decided.resultados[0];
+    if (!result || !result.ok) {
+      note.textContent = result ? result.mensaje : 'No pude guardar la decisión. Inténtalo otra vez.';
+      if (result && /Sí, postular también a esta/.test(result.mensaje)) {
+        button.dataset.misma = '1'; button.textContent = 'Sí, postular también a esta';
+      }
+      button.disabled = false;
+      return;
+    }
+    note.textContent = result.mensaje;
+    const visit = puente ? await post(button.dataset.visita, {clave: button.dataset.clave}, true) : null;
+    if (visit && visit.visita) puente.postMessage({clave: button.dataset.clave, visita: visit.visita});
+    else note.textContent += ' No pude abrir el formulario: ábrelo desde la vacante con «Llenar en Hunter».';
+  } catch (error) {
+    note.textContent = 'No pude postular desde aquí. Recarga la página e inténtalo de nuevo.';
+  }
+  button.disabled = false;
 });
 """

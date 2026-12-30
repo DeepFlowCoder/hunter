@@ -39,7 +39,7 @@ HOSTS = {"greenhouse": {"boards.greenhouse.io", "job-boards.greenhouse.io", "boa
          "workable": {"apply.workable.com"}}
 # Workday, Teamtailor, BambooHR and Eightfold live on a company's own subdomain:
 # career_sites.VENDOR_HOSTS (and its verified custom domains) owns those patterns.
-APPLY_TAIL = {"apply", "applymanually", "autofillwithresume", "usemylastapplication", "login"}
+APPLY_TAIL = {"apply", "login", *career_sites.APPLY_STEPS}
 SYSTEMS = "Greenhouse, Lever, Ashby, Workable, Workday, Teamtailor, BambooHR o Eightfold"
 ORIGIN_RX = re.compile(r"chrome-extension://[a-p]{32}")
 MAX_PDF = 5_000_000
@@ -413,8 +413,7 @@ def _is_posting_page(address):
         # Before "job" comes the site, alone or after a language such as en-US: two arbitrary segments are not that.
         known = at == 1 or (at == 2 and re.fullmatch(r"[a-z]{2}-[A-Z]{2}", segments[0]) is not None)
         rest = segments[at + 1:] if known else []
-        if rest and rest[-1].lower() in APPLY_TAIL - {"login"}:
-            rest.pop()
+        rest = career_sites.strip_apply(rest)
         return len(rest) == 2 and re.fullmatch(r".+_[A-Za-z]*-?\d+(-\d+)?", rest[1]) is not None
     return system == "workable"
 

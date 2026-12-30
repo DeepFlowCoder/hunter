@@ -200,7 +200,7 @@ pulsa **Mandar a Hunter**. Puesto, Empresa, Ubicación y Descripción aparecen, 
 campo. La frase de LinkedIn se ve solo si se pegó un enlace de LinkedIn. Con JavaScript la hoja espera dentro de sí
 (el botón dice «Leyendo el enlace…») y muestra el resultado: puntaje, puesto · empresa, veredicto y **Abrir la
 vacante** (`intake_assets.SCRIPT` envía el mismo formulario a `POST /capturar` con `hoja=1`, que contesta JSON, y
-consulta `GET /capturar?estado=1`); sin JavaScript la redirección es la de siempre. En el teléfono la página dice
+consulta `GET /capturar?estado=1`); sin JavaScript la redirección es la de siempre. In Hunter's Mac window only (`data-solo-ventana`), a role whose verdict is Postular and that has a description also gets «Postular y llenar en Hunter»: the script decides it through `POST /disposicion` (`decision.decide`, same-company confirmation included) and then asks `/formulario/visita` and opens the form like «Llenar en Hunter»; below the score the sheet keeps «Abrir la vacante». En el teléfono la página dice
 «Desde tu Mac: arrastra ★ Mandar a Hunter a tus marcadores»; con Gmail sin conectar, «Por correo» lleva a
 Fuentes y conexiones. El marcador **★ Mandar a Hunter** se
 arrastra desde esa pantalla a la barra de marcadores: abre la app con enlace y

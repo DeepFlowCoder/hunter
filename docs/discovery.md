@@ -292,6 +292,12 @@ person confirms the preview.
   (`<x>.eightfold.ai/careers?domain=<company domain>`), Teamtailor
   (`<x>.teamtailor.com`) and BambooHR (`<x>.bamboohr.com`), plus the verified
   custom domains in the fixed tables. A table tenant keeps its table board.
+- **Application-page links read too.** ＋ drops a trailing `/apply` or `/apply/<step>` before reading a Workday posting
+  (`career_sites.strip_apply`; the steps `autofillWithResume`, `applyManually` and `useMyLastApplication` are
+  `career_sites.APPLY_STEPS`, the list `prefill.APPLY_TAIL` builds on), so the link Workday shows on its apply page
+  reads the posting instead of answering HTTP 422. The same holds for Eightfold `/apply` and Teamtailor
+  `/applications/new`; Lever `/apply`, Ashby `/application` and Workable `/apply` already named their posting. A path that
+  continues after `/apply/<step>` (a contact page) is never read as the posting. Offline tests: `tests/test_capture_links.py`.
 - **A company's own page** gets one public GET (no cookies, the shared 20s/2 MB
   transport) and redirects are followed by hand, at most three, each checked:
   http(s) only, never LinkedIn, never an IP literal, `localhost`, a dotless or a
