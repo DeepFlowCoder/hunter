@@ -62,8 +62,8 @@ ROBOTS = re.compile(r"\bfor\s+robots?\s+only\b|\brobots?\s+only\b|\b(?:this|the)
 
 
 def qid(question, cleaned):
-    """The identity of a question for its saved answer and its pending entry: its cleaned words, plus its exact form (`N`) whenever
-    that is not what the cleaned words alone give (C++ against C#, 1.2 against 1-2, «travel required» against «travel optional»), so two
-    questions Workday's menus tell apart keep their own answer. Other portals still pair answers by the cleaned words (`prefill._saved`)."""
-    exact = N(question)
-    return cleaned if exact == N(cleaned) else f"{cleaned}|{exact}"
+    """The identity of a question for its saved answer and its pending entry: its exact form (`N`), the one Workday's menus read it by,
+    so two questions they tell apart (C++ against C#, 1.2 against 1-2, «travel required» against «travel optional») keep their own answer
+    and two they read as one (Straße and Strasse) share it. Other portals still pair answers by the cleaned words (`prefill._saved`);
+    the cleaned words serve only a question `N` leaves empty."""
+    return N(question) or cleaned

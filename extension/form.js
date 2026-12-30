@@ -645,6 +645,7 @@
     guard(true);
     try {
       for (const d of decisions) {
+        if (pass.taken && (d.action === "fill" || d.action === "tick")) { results.push({ ...d, key: (readings.get(d.id) || {}).key, done: false }); continue; }  // the person has a Workday box: nothing opens or focuses another
         if (stop(d) || replaced()) break; // the person took the page back, or the control is no longer the one asked about: not one more write
         const target = controls.get(d.id);
         const key = (readings.get(d.id) || {}).key;

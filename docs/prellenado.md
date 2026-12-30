@@ -493,10 +493,10 @@ fuera de la lista (arriba) ya están.
   exists for its label). `press()` opens that question's own list and chooses the single option whose text equals the
   answer exactly (case, accents and edge punctuation aside, so C++ is not C#; Mis datos keeps both answers apart), but only from a list tied to that question (named by its `aria-controls`, `aria-owns` or `aria-labelledby`, or drawn inside the question's own container): an untied new list is not chosen. In a prompt it types only that text into
   the search box and takes it back out when that option does not appear. A menu that already shows an answer, a prompt
-  whose box is not empty, two equal options (ẞ equals ss, dotless ı is not i), a list the neighbouring menu opened (or one that two menus name together, by `aria-controls` or `aria-labelledby`), or
+  whose box is not empty, two equal options (ẞ equals ss, dotless ı is not i), a list the neighbouring menu opened (or one that another control claims by `aria-controls`, `aria-owns` or `aria-labelledby`, whatever else ties it to this question), or
   two lists that appear at once are left to the person; a menu or prompt already answered is not even listed, so it is
   never a pending question. A decision is dropped when the page reuses its control as another kind of field, moves it into a date or
-  asks another question, before any write and before taking typed text back; a plan also belongs to the reading that asked for it (`reading` in `apply`), so a later `describe()` that renumbered the controls ends it, even during a wait. Once the person takes a search box over, nothing else of that pass moves the focus or opens a list. Dates (their search boxes included) and «Add»
+  asks another question, before any write and before taking typed text back; a plan also belongs to the reading that asked for it (`reading` in `apply`), so a later `describe()` that renumbered the controls ends it, even during a wait. Once the person takes a search box over, nothing else of that pass moves the focus or opens a list, whatever kind of control it is, and the extension draws no panel for a pass whose plan lapsed. Dates (their search boxes included) and «Add»
   are theirs, and `press()` refuses any Submit, Save, Next, Continue, Add or Review button. The form agent
   (`agente_formulario`) never sees them (`scopeIds` leaves out both kinds).
 - What Workday's application steps look like, as read without values: a menu button's accessible name carries the

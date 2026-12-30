@@ -9,7 +9,7 @@ import threading
 import pytest
 
 from tooling import prefill, respuestas_datos
-from tests.chrome_pipe import FIXTURES, Chrome, needs_chrome
+from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
 from tests.support_form_scripts import EXTENSION_JS, WINDOW_JS
 from tests.support_prefill import ANA
 
@@ -468,7 +468,7 @@ def test_an_option_is_chosen_exactly_when_the_standing_answers_judge_it_equal(wo
         page.close()
 
 
-@pytest.mark.parametrize("options, value", [("ᾳ|αι", "αι"), ("Straße|Straẞe", "Strasse"), ("Kapı-tipi|Kapı tipi", "Kapı tipi")])
+@pytest.mark.parametrize("options, value", [("ᾳ|αι", "αι"), ("Straße|Straẞe", "Strasse"), ("Kapı-tipi|Kapı tipi", "Kapı tipi"), ("United\u0085States|United States", "United States")])
 def test_options_the_standing_answers_read_as_one_are_twins_and_none_is_chosen(workday, options, value):
     # Intent: «a single option»: two options that respuestas_datos.N reads as one leave the question to the person.
     page, context, found = workday_menus(workday)
@@ -619,6 +619,70 @@ def test_a_list_that_names_two_menus_by_aria_labelledby_is_nobodys(workday):
             document.getElementById('pair').append(list); });""", context)
         alpha = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["label"] == "Alpha question")
         assert fill_one(page, context, alpha, "Yes", "Alpha question")[0]["done"] is False
+        assert "Yes" not in page.eval("window.clickLog")
+    finally:
+        page.close()
+
+
+def test_a_lapsed_plan_draws_no_panel_and_marks_nothing_when_another_reading_replaced_it(workday):
+    # Intent: «that same question»: when a later reading answers first, the extension's older pass neither marks the controls nor
+    # replaces the panel with a summary of a plan that stopped at its first decision.
+    page, context, found = workday_menus(workday)
+    try:
+        hear = next(f for f in found if f["label"].startswith("How Did"))
+        page.eval("""window.listener = null; window.release = null;
+          globalThis.chrome = {runtime: {id: 'x', getURL: () => 'chrome-extension://x/', onMessage: {addListener: (fn) => { window.listener = fn; }},
+            sendMessage: () => new Promise((resolve) => { window.release = resolve; })}};""", context)
+        page.eval((EXTENSION / "content.js").read_text(encoding="utf-8"), context)
+        page.eval("window.replies = []; window.listener({type: 'fill'}, {id: 'x', url: 'chrome-extension://x/popup.html'}, (r) => window.replies.push(r))", context)
+        decision = {"id": "f1", "action": "fill", "value": "LinkedIn", "label": hear["label"]}
+        page.eval("MiBusquedaForm.describe()", context)  # the second reading answers while the first still waits for the app
+        page.eval(f"window.release({{ok: true, fields: [{json.dumps(decision)}], file: null, note_file: null}})", context)
+        page.eval("new Promise((done) => { const t = setInterval(() => { if (window.replies.length) { clearInterval(t); done(true); } }, 20); })", context, wait=True)
+        assert page.eval("window.replies[0].ok", context) is False and page.eval("window.replies[0].quiet", context) is True
+        assert page.eval("document.getElementById('mi-busqueda-panel') === null") is True
+    finally:
+        page.close()
+
+
+def test_the_person_taking_a_search_box_over_also_keeps_a_generic_menu_unfocused(workday):
+    # Intent: once the person has a Workday box, no other control opens or takes the focus in that pass, whatever kind it is.
+    page, context, _ = workday_menus(workday)
+    try:
+        page.eval("""document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div><label for="combo">Skill level</label>
+          <input id="combo" role="combobox" aria-haspopup="listbox" aria-autocomplete="list" type="text"></div>`);""", context)
+        found = page.eval("MiBusquedaForm.describe()", context)
+        hear, combo = (next(f for f in found if f["label"].startswith(start)) for start in ("How Did", "Skill level"))
+        page.eval("window.slow = true")
+        decisions = [{"id": hear["id"], "action": "fill", "value": "LinkedIn", "label": hear["label"]}, {"id": combo["id"], "action": "fill", "value": "Expert", "label": combo["label"]}]
+        page.eval(f"window.job = MiBusquedaForm.apply({json.dumps(decisions)}, null)", context)
+        page.wait("document.getElementById('hear-search').value === 'LinkedIn'")
+        page.eval("document.getElementById('hear-search').select()")
+        page.chrome.send("Input.insertText", {"text": "LinkedIn"}, page.session)
+        assert [r["done"] for r in page.eval("window.job", context, wait=True)] == [False, False]
+        assert page.eval("document.activeElement.id") == "hear-search" and page.eval("document.getElementById('combo').value") == ""
+    finally:
+        page.close()
+
+
+def test_a_list_another_control_claims_by_any_explicit_relation_is_not_this_ones(workday):
+    # Intent: «that question's own list»: when two signals disagree (the list sits under this question's container, or this question's
+    # aria-controls names it, while another control names it by aria-controls or aria-labelledby) nothing is pressed in it.
+    page, context, _ = workday_menus(workday)
+    try:
+        page.eval("""document.getElementById('application-form').insertAdjacentHTML('beforeend',
+          `<div id="boxa"><label for="alpha">Alpha question</label><button type="button" id="alpha" aria-haspopup="listbox">Select One</button></div>
+           <div id="boxc"><label for="gamma">Gamma question</label><button type="button" id="gamma" aria-haspopup="listbox" aria-controls="lst3">Select One</button></div>
+           <div><label for="beta">Beta question</label><button type="button" id="beta" aria-haspopup="listbox" aria-controls="lst2">Select One</button></div>`);
+          const open = (button, box, id, labelled) => button.addEventListener('click', () => {
+            const list = document.createElement('ul'); list.id = id; list.setAttribute('role', 'listbox'); if (labelled) list.setAttribute('aria-labelledby', labelled);
+            const o = document.createElement('li'); o.setAttribute('role', 'option'); o.textContent = 'Yes'; list.append(o); box.append(list); });
+          open(document.getElementById('alpha'), document.getElementById('boxa'), 'lst2');
+          open(document.getElementById('gamma'), document.getElementById('boxc'), 'lst3', 'beta');""", context)
+        found = page.eval("MiBusquedaForm.describe()", context)
+        for label in ("Alpha question", "Gamma question"):
+            entry = next(f for f in found if f["label"] == label)
+            assert fill_one(page, context, entry, "Yes", label)[0]["done"] is False
         assert "Yes" not in page.eval("window.clickLog")
     finally:
         page.close()

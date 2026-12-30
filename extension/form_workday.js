@@ -28,10 +28,12 @@ globalThis.MiBusquedaWorkday = (k) => {
   // Latin letters, a dash between letters read as a space, the right quote as an apostrophe, edge punctuation ignored. Case folding is
   // upper- then lower-casing, twice (Straße, Straẞe and ᾳ expand as Python's casefold does), with the dotless ı held apart from i, which casefold keeps apart.
   // No look-behind: WebKit before Safari 16.4 would not load the script.
+  // The characters Python's \s reads as space (not JavaScript's, which adds U+FEFF and lacks U+001C-1F and U+0085), so both sides count options alike.
+  const SPACES = /[\t-\r \u001c-\u001f\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g;
   const fold = (t) => t.toUpperCase().toLowerCase().toUpperCase().toLowerCase();
   const same = (a, b) => {
-    const form = (t) => clean(t).normalize("NFKC").replace(/\u2019/g, "'").split("\u0131").map(fold).join("\u0131").normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC")
-      .replace(/([\p{L}\p{N}_])[\u2010-\u2015-](?=[\p{L}\p{N}_])/gu, "$1 ").replace(/\s+/g, " ").replace(/^[\s.,:;!?\u00bf\u00a1*"']+|[\s.,:;!?\u00bf\u00a1*"']+$/g, "");
+    const form = (t) => String(t || "").normalize("NFKC").replace(/\u2019/g, "'").split("\u0131").map(fold).join("\u0131").normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC")
+      .replace(/([\p{L}\p{N}_])[\u2010-\u2015-](?=[\p{L}\p{N}_])/gu, "$1 ").replace(SPACES, " ").replace(/^[ .,:;!?\u00bf\u00a1*"']+|[ .,:;!?\u00bf\u00a1*"']+$/g, "");
     return form(a) === form(b) && form(a) !== "";
   };
 
@@ -69,19 +71,21 @@ globalThis.MiBusquedaWorkday = (k) => {
     const owners = String(list.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => id && document.getElementById(id)).filter((n) => n && n.matches("button, input"));
     return owners.length === 1 && owners[0] === control;
   }
+  // Whether another explicit relation (aria-controls, aria-owns or the controls its aria-labelledby names) points the list at a control other than this one: no one in particular opened it.
+  const claimed = (list, control) => [...document.querySelectorAll(`[aria-controls~="${CSS.escape(list.id)}"], [aria-owns~="${CSS.escape(list.id)}"]`)].some((n) => n !== control)
+    || String(list.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => id && document.getElementById(id)).some((n) => n && n !== control && n.matches("button, input"));
   // The list this control opened: the one its aria-controls or aria-owns names, else the one list that was not on the page before the
   // control was pressed and that is tied to the question: named by the control's id (aria-labelledby) or drawn inside the question's own
   // container when that holds this question alone. A list that was already open (a neighbour's, even one this control names), two new ones or a new one tied to nothing belong to no one in particular: none is chosen.
   function listFor(control, before, owner) {
     const ids = [...new Set(`${control.getAttribute("aria-controls") || ""} ${control.getAttribute("aria-owns") || ""}`.split(/\s+/).filter(Boolean))];
     if (ids.length) {
-      const named = [...new Set(ids.map((id) => document.getElementById(id)))].filter((n) => n && n.getAttribute("role") === "listbox" && visible(n) && !before.has(n)
-        && document.querySelectorAll(`[aria-controls~="${CSS.escape(n.id)}"], [aria-owns~="${CSS.escape(n.id)}"]`).length === 1);  // two controls naming one list: no one in particular opened it
+      const named = [...new Set(ids.map((id) => document.getElementById(id)))].filter((n) => n && n.getAttribute("role") === "listbox" && visible(n) && !before.has(n) && !claimed(n, control));
       return named.length === 1 ? named[0] : null;
     }
     const tied = (n) => (alone(owner, [control]) && owner.contains(n)) || labelledBy(n, control);
     const fresh = [...listboxes()].filter((n) => !before.has(n));
-    return fresh.length === 1 && tied(fresh[0]) ? fresh[0] : null;
+    return fresh.length === 1 && tied(fresh[0]) && !claimed(fresh[0], control) ? fresh[0] : null;
   }
 
   // Waits up to a second and a half for the option, and gives up early only on a list that already shows options without the wanted one.

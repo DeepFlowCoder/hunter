@@ -7,16 +7,20 @@
   globalThis.MiBusquedaContent = true;
   const form = globalThis.MiBusquedaForm;
 
+  const LAPSED = { ok: false, quiet: true, error: "La página cambió mientras se llenaba: pulsa Llenar otra vez." };
+
   async function fill(onlyEmpty = false) {
     const fields = form.describe();
     const at = form.reading();
     const answer = await chrome.runtime.sendMessage({ type: "fill", fields });
+    if (form.reading() !== at) return LAPSED;  // a later reading began meanwhile: this pass and its summary are over
     if (!answer || !answer.ok) {
       const error = answer ? answer.error : "La extensión no respondió.";
       form.panel({ error });
       return { ok: false, error };
     }
     const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file }, { onlyEmpty, reading: at });
+    if (form.reading() !== at) return LAPSED;  // its numbers were replaced: neither mark nor panel from a lapsed plan
     const filled = results.filter((r) => r.action !== "leave" && r.done);
     const left = results.filter((r) => r.action === "leave" || !r.done)
       .map((r) => (r.action === "leave" ? r : { ...r, note: "No pude llenarlo: hazlo tú." }));

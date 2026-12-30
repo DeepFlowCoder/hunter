@@ -903,6 +903,21 @@ def test_two_answers_that_differ_only_by_a_symbol_are_both_kept_and_other_menus_
     assert prefill.plan(other, {**ANA, "answers": answers}, "k", "lever")[0]["value"] == "Remote"
 
 
+def test_two_spellings_the_menus_read_as_one_question_are_one_pending_question_and_one_saved_answer(tmp_path):
+    # Intent: the identity used to list, save and find a Workday question is the one its menus compare by: Straße and Strasse are one question.
+    pend, store = tmp_path / "preguntas.json", tmp_path / "postular.yaml"
+    menu = lambda n, label: {"id": n, "kind": "menu", "type": "listbox", "name": "", "label": label, "options": []}
+    fields = [menu("f1", "Straße?"), menu("f2", "Strasse?")]
+    decisions = prefill.plan(fields, {**ANA, "answers": []}, "k", "workday")
+    prefill.remember(fields, decisions, {"key": "k", "company": "Example"}, "2026-01-01", pend)
+    assert len(prefill.pending(pend)) == 1
+    prefill.save_answer("Straße?", "Yes", "all", "choice", store)
+    prefill.save_answer("Strasse?", "No", "all", "choice", store)
+    answers = prefill.load_data(store)["answers"]
+    assert [x["answer"] for x in answers] == ["No"]
+    assert [d["value"] for d in prefill.plan(fields, {**ANA, "answers": answers}, "k", "workday")] == ["No", "No"]
+
+
 @pytest.mark.parametrize("first, second", [("Experience with C#", "Experience with C++"), ("Version 1.2?", "Version 1-2?"), ("Can you work required overtime?", "Can you work optional overtime?"), ("Is travel required?", "Is travel optional?")])
 def test_pending_questions_that_differ_only_by_a_symbol_stay_two_and_each_is_filled_from_its_own_answer(tmp_path, first, second):
     # Intent: the normal route (questions left to the person, answered in Mis datos) keeps two questions Workday tells apart (C++ and C#,
