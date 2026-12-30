@@ -406,6 +406,22 @@ def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_take
     assert wanted in person.page.eval("decodeURIComponent(location.search)")
     person.navigated(lambda: _tap(person, ".pano-back a"))
     assert person.page.eval("document.activeElement.dataset.k") == wanted and person.page.eval("document.querySelector('.plist details').open")
+    # the paused Lumbre role waits in Por decidir's stage as «En pausa» and opens its own Después sheet
+    person.visit("/?carril=panorama&etapa=0&q=Lumbre")
+    held = person.page.eval("[...document.querySelectorAll('.pn-row')].findIndex(a => a.textContent.includes('En pausa'))")
+    assert held >= 0
+    person.navigated(lambda: _tap(person, ".pn-row", held))
+    assert "carril=despues" in person.where() and "Strategy Program Manager" in person.page.eval("document.querySelector('.case').textContent")
+    assert person.page.eval(REACHABLE_BACK)
+    person.navigated(lambda: _tap(person, ".case [data-close-case]"))
+    assert "etapa=0" in person.where() and "q=Lumbre" in person.where()
+    person.visit("/?carril=panorama")  # the legend's «En pausa» figure shows its mark, drawn and not only named
+    assert person.page.eval("getComputedStyle(document.querySelector('.pano-legend .glyph')).stroke") != "none"
+
+
+REACHABLE_BACK = ("(() => { const a = document.querySelector('.case .pano-back a'); a.scrollIntoView({block: 'center'});"
+                  " const r = a.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);"
+                  " return Boolean(top && a.contains(top)); })()")
 
 
 def _press(person, key, code, vk):
@@ -432,26 +448,12 @@ def test_panorama_cases_in_motion_and_paused_keep_their_way_back_in_view_and_a_g
     wanted = person.page.eval("document.querySelector('.pn-row').dataset.k")
     person.navigated(lambda: _tap(person, ".pn-row", 0))
     assert "carril=curso" in person.where() and wanted in person.page.eval("decodeURIComponent(location.search)")
-    reach = ("(() => { const a = document.querySelector('.case .pano-back a'); a.scrollIntoView({block: 'center'});"
-             " const r = a.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);"
-             " return Boolean(top && a.contains(top)); })()")
-    assert person.page.eval(reach)  # the strip is not under the sheet's own fixed background
+    assert person.page.eval(REACHABLE_BACK)  # the strip is not under the sheet's own fixed background
     person.navigated(lambda: _tap(person, ".case .pano-back a"))
     assert _active(person) == wanted
     stale = person.page.eval("document.querySelector('.pn-row').dataset.k")  # a role of this stage, asked for in another lane
     person.visit(f"/?carril=despues&k={quoted(stale)}&desde=panorama&etapa=1")
     assert "ya salió de esta lista" in person.sees() and person.page.eval("document.querySelectorAll('section.case').length") == 0
-    # the paused Lumbre role waits in Por decidir's stage as «En pausa» and opens its own Después sheet
-    person.visit("/?carril=panorama&etapa=0&q=Lumbre")
-    held = person.page.eval("[...document.querySelectorAll('.pn-row')].findIndex(a => a.textContent.includes('En pausa'))")
-    assert held >= 0
-    person.navigated(lambda: _tap(person, ".pn-row", held))
-    assert "carril=despues" in person.where() and "Strategy Program Manager" in person.page.eval("document.querySelector('.case').textContent")
-    assert person.page.eval(reach)
-    person.navigated(lambda: _tap(person, ".case [data-close-case]"))
-    assert "etapa=0" in person.where() and "q=Lumbre" in person.where()
-    person.visit("/?carril=panorama")  # the legend's «En pausa» figure shows its mark, drawn and not only named
-    assert person.page.eval("getComputedStyle(document.querySelector('.pano-legend .glyph')).stroke") != "none"
 
 
 def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_view(panorama, person):
@@ -485,10 +487,26 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     person.page.eval("document.activeElement.blur()")
     time.sleep(1.2)
     assert _positions(person) != held
-    # one band's label follows the point under the pointer and returns when the pointer moves to another band
-    assert person.page.eval("document.querySelectorAll('.band-tag').length") == 7
+    # paused, the pointer on a point other than the band's example writes that point's own label in the band, and moving
+    # to another band gives the first its resting label back
     counts = person.page.eval("[...document.querySelectorAll('.band-n')].map(e => +e.textContent)")
-    assert sum(counts) == 140 and person.page.eval("new Set([...document.querySelectorAll('.bands .pn-pt')].map(e => e.dataset.k)).size") == 140
+    assert counts == [96, 12, 14, 8, 5, 3, 2]  # the sample's seven stages, not only its 140 total
+    assert person.page.eval("new Set([...document.querySelectorAll('.bands .pn-pt')].map(e => e.dataset.k)).size") == 140
+    _tap(person, "[data-pause]")
+    assert person.page.eval("document.querySelector('[data-pause]').getAttribute('aria-pressed')") == "true"
+    time.sleep(0.4)
+    aim = ("(() => { const li = document.querySelectorAll('.bands>li')[%d]; const rest = li.querySelector('.band-tag').dataset.rest;"
+           " const e = [...li.querySelectorAll('.pn-pt')].reverse().find(x => x.dataset.tag !== rest); e.scrollIntoView({block: 'center'});"
+           " const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2, tag: e.dataset.tag, rest}; })()")
+    first = person.page.eval(aim % 1)
+    assert first["tag"] != first["rest"]
+    person.chrome.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": first["x"], "y": first["y"]}, person.page.session)
+    tag = "document.querySelectorAll('.bands>li')[1].querySelector('.band-tag').textContent"
+    assert person.page.eval(tag) == first["tag"]
+    other = person.page.eval(aim % 3)
+    person.chrome.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": other["x"], "y": other["y"]}, person.page.session)
+    assert person.page.eval(tag) == first["rest"]
+    assert person.page.eval("document.querySelectorAll('.bands>li')[3].querySelector('.band-tag').textContent") == other["tag"]
     # reduced motion: one still picture and no pause button
     person.chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}, person.page.session)
     person.visit("/?carril=panorama")
@@ -496,15 +514,27 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     time.sleep(1.0)
     assert _positions(person) == still and person.page.eval("document.querySelector('[data-pause]').hidden")
     person.chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "no-preference"}]}, person.page.session)
-    # without a script the stage lists are still links to each role's case
+    # without a script the stage lists are still links to each role's case: the whole walk runs with scripts off, by
+    # the row's own coordinates, and scripts come back only once the case has arrived
+    person.visit("/?carril=panorama&etapa=1")
+    first_row = person.page.eval("document.querySelectorAll('.pn-row')[0].dataset.k")
     origin = person.page.eval("location.origin")
-    person.chrome.send("Emulation.setScriptExecutionDisabled", {"value": True}, person.page.session)
-    person.chrome.send("Page.navigate", {"url": f"{origin}/?carril=panorama&etapa=1"}, person.page.session)
-    time.sleep(1.5)
-    person.chrome.send("Emulation.setScriptExecutionDisabled", {"value": False}, person.page.session)
-    assert person.page.eval("document.querySelector('.pn-pt').style.getPropertyValue('--d')") == ""  # the page's script never ran
-    person.navigated(lambda: _tap(person, ".pn-row", 0))
-    assert "carril=curso" in person.where()
+    send = lambda method, params=None: person.chrome.send(method, params or {}, person.page.session)  # noqa: E731
+    send("Emulation.setScriptExecutionDisabled", {"value": True})
+    person.page.goes(lambda: send("Page.navigate", {"url": f"{origin}/?carril=panorama&etapa=1"}))
+    root = send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
+    row = send("DOM.querySelector", {"nodeId": root, "selector": ".pn-row"})["nodeId"]
+    send("DOM.scrollIntoViewIfNeeded", {"nodeId": row})
+    box = send("DOM.getBoxModel", {"nodeId": row})["model"]["content"]
+    x, y = (box[0] + box[4]) / 2, (box[1] + box[5]) / 2
+
+    def press():
+        for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
+            send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left",
+                                              "buttons": 0 if kind == "mouseReleased" else 1, "clickCount": 1})
+    person.page.goes(press)
+    send("Emulation.setScriptExecutionDisabled", {"value": False})
+    assert "carril=curso" in person.where() and urllib.parse.quote(first_row, safe="") in person.where()
     # a saved Ver survives a reload and changes both the drawing's explanation and its legend
     person.visit("/?carril=panorama")
     person.page.eval("document.querySelector('.pano-ver').open = true; document.querySelector('.pano-ver input[name=color][value=encaje]').checked = true")

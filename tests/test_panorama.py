@@ -4,6 +4,7 @@ opportunity as a point on a seven-stage funnel»). One point per opportunity in 
 stage with more than ten roles lists ten and folds the rest; the list searches the whole stage without accents; a row
 links to its own case by key; the tracks follow the plan's counts (one up to 11, two up to 48, two arms from 49) and
 turn opposite ways; a trail fades with the days. Roles are invented."""
+import html
 import math
 import re
 import sqlite3
@@ -132,7 +133,6 @@ def test_a_stage_opens_its_list_and_each_row_opens_its_own_case_by_key(running):
     page = b.get("/?carril=panorama&etapa=0")[2]
     links = re.findall(r'class="pn-row[^"]*" data-k="([^"]+)" href="([^"]+)"', page)
     assert links, "the deck's roles are listed"
-    import html
     for key, href in links:
         assert f"/?carril=decidir&k={urllib.parse.quote(html.unescape(key), safe='')}&desde=panorama&etapa=0" in html.unescape(href)
     assert {html.unescape(k) for k, _ in links} <= {r[0] for r in rows}
@@ -210,12 +210,17 @@ def test_a_case_opened_from_panorama_holds_the_chosen_role_and_only_its_actions(
             sheet = _sheet(page)
             quoted = urllib.parse.quote(key, safe="")
             assert _titled(running, key) in sheet and _titled(running, other) not in sheet, (lane, key, via_phone)
+            sent = {html.unescape(k) for k in re.findall(r"<form method=post action=(?:/etapa|/decidir/ahora)[^>]*>.*?name=k value=\"([^\"]*)\"", sheet)}
+            assert sent == {key}, (lane, key, sent)  # every form of the sheet would act on the chosen role
             assert f"foco={quoted}" in sheet and "‹ Panorama" in sheet  # the way back is inside the sheet, never under it
             assert "etapa=2" in sheet.split("data-close-case")[0].rsplit("<a", 1)[1]  # Cerrar returns to the same stage
+            assert f"foco={quoted}" in page.split("class=case-dim href=\"")[1].split("\"")[0]  # and so does a tap beside the sheet
     for lane, key in (("curso", keys[4]), ("despues", keys[0]), ("curso", "https://example.invalid/nobody")):
         for via_phone in (True, False):  # a role that left the list shows no role's actions
             gone = _case_on_phone(running, lane, key, phone_session=via_phone)
             assert "ya salió de esta lista" in gone and "Volver a Panorama" in gone and "<section class=case" not in gone
+            way_back = re.search(r'<a href="([^"]+)">Volver a Panorama', gone).group(1)
+            assert "etapa=2#etapa" in way_back and "foco=" not in html.unescape(way_back)  # the same stage, no vanished row
 
 
 def test_a_case_opened_from_panorama_says_where_the_role_stands(running):
@@ -236,6 +241,18 @@ def test_a_case_from_panorama_keeps_the_warning_that_the_posting_may_be_closed(r
     con.close()
     strip = _case_on_phone(running, "curso", key).split("class=pano-back>")[1].split("</p>")[0]
     assert "Puede estar cerrada: publicada hace" in strip and "is-warn" in strip
+
+
+def test_a_case_opened_from_panorama_keeps_the_seven_stages_in_view_with_their_counts(running):
+    key = _db(running, "SELECT key FROM opportunities")[1][0]
+    workflow.decide(key, "To Apply", TODAY)
+    page = _case_on_phone(running, "curso", key)
+    ribbon = page.split("<nav class=pano-ribbon", 1)[1].split("</nav>")[0]
+    assert [name for name in panorama.STAGES if f"{name} <b>" in ribbon] == list(panorama.STAGES)
+    assert ribbon.count("<a href=") == 7 and "etapa=1#etapa" in ribbon and ribbon.count("aria-current") == 1
+    counts = [int(n) for n in re.findall(r"<b>(\d+)</b>", ribbon)]
+    assert counts == [2, 1, 0, 0, 0, 0, 0]  # the two roles still to decide in the sample, and the one just sent to prepare
+    assert panorama_ui.ribbon([0] * 7, {}) == ""
 
 
 def test_the_weeks_sentence_closes_panoramas_page_instead_of_leading_it(running):
@@ -295,13 +312,17 @@ def test_one_save_in_ajustes_writes_both_choices_or_neither(running):
     assert (vistas.historial_agrupar(), vistas.panorama_abre()) == ("vacante", "mazo")
 
 
-def test_a_profile_keeps_its_shape_whatever_set_of_roles_draws_it():
-    """Review finding: a lone case strip drew every type of role as a circle while the list drew diamonds and squares."""
-    names = ["ai-fde", "ops", "data", "product", "strategy"]
-    everyone = panorama_ui._kinds([_point(i, profile=n) for i, n in enumerate(names)])
-    for n, name in enumerate(names):
-        assert panorama_ui._kinds([_point(n, profile=name)]) == {name: everyone[name]}
-    assert set(everyone.values()) <= set(panorama_ui.SHAPES)
+def test_each_configured_type_of_role_gets_its_own_shape_and_the_strip_agrees_with_the_list():
+    """Review findings: with two types of role the list drew both as triangles, and a lone case strip drew a circle."""
+    kinds = panorama_ui.kinds_of(["ops", "data"])
+    assert set(kinds) == {"ops", "data"} and kinds["ops"] != kinds["data"] and set(kinds.values()) <= set(panorama_ui.SHAPES)
+    assert len(set(panorama_ui.kinds_of(["a", "b", "c", "d"]).values())) == 4
+    pref = {**vistas.panorama_ver(), "forma": "tipo"}
+    ops, data = _point(1, profile="ops"), _point(2, profile="data")
+    shapes = {name: panorama_ui._mini(p, pref, kinds) for name, p in (("ops", ops), ("data", data))}
+    assert shapes["ops"] != shapes["data"]  # two types draw two figures
+    strip = panorama_ui.back_strip({"desde": "panorama", "k": data["key"]}, [data], kinds)
+    assert shapes["data"] in strip  # a lone strip draws the type as the list does
 
 
 def test_the_pause_mark_is_drawn_in_the_legend_and_the_list_figure_not_only_the_funnel():

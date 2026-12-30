@@ -10,7 +10,6 @@ The state in the address (`etapa`, `q`, `foco`, `resalta`) is all the lane remem
 restores the stage, the search and the focused point.
 """
 import urllib.parse
-import zlib
 
 from tooling import panorama, vistas
 from tooling.cards_html import posting_chip
@@ -44,10 +43,15 @@ def stage_of(q):
     return int(value) if value in {str(i) for i in range(len(panorama.STAGES))} else None
 
 
-def _kinds(points):
-    """The shape of each profile's type of role. It comes from the profile's name alone, so a row, the funnel and a lone
-    case strip draw the same profile with the same shape whatever set of roles each one holds."""
-    return {name: SHAPES[zlib.crc32(name.encode()) % len(SHAPES)] for name in {p["profile"] for p in points if p["profile"]}}
+def kinds_of(names):
+    """The shape of each configured type of role: the four shapes in the order of the sorted names, so up to four
+    types never share one. The home passes every profile's name, which is what lets a lone case strip, the list and the
+    funnel draw a type the same way whatever set of roles each one holds."""
+    return {name: SHAPES[n % len(SHAPES)] for n, name in enumerate(sorted({n for n in names if n}))}
+
+
+def _kinds(points, kinds=None):
+    return kinds if kinds is not None else kinds_of(p["profile"] for p in points)
 
 
 def _shape(kind, r):
@@ -235,11 +239,11 @@ def _reading(pref):
     return f"Cada punto es una oportunidad: el lugar dice la etapa, {color} y {shape}."
 
 
-def lane(points, q, csrf, pref, comet):
+def lane(points, q, csrf, pref, comet, kinds=None):
     """The lane's body for these `points` (panorama.point dicts) and the request's query `q`."""
     stages = panorama.by_stage(points)
     stage = stage_of(q)
-    kinds = _kinds(points)
+    kinds = _kinds(points, kinds)
     query = q.get("q", "")
     in_stage = sorted(stages[stage], key=lambda p: (panorama.fold(p["company"]), panorama.fold(p["title"]), p["key"])) if stage is not None else []
     found = panorama.search(in_stage, query) if query else in_stage
@@ -257,12 +261,14 @@ def lane(points, q, csrf, pref, comet):
             f'<div class=pano-grid><div class=pano-funnel><ol class=bands>{bands}</ol>{_legend(points, pref, q)}</div>{side}</div></section>')
 
 
-def back_url(q):
-    """Where «‹ Panorama» and «Cerrar» of a case opened from here lead: the same stage, search and row."""
-    return lane_url({}, etapa=q.get("etapa", ""), q=q.get("q", ""), foco=q.get("k", "")) + ("#etapa" if q.get("etapa", "") != "" else "")
+def back_url(q, focus=True):
+    """Where «‹ Panorama» and «Cerrar» of a case opened from here lead: the same stage, search and, while the role is
+    still there, its row."""
+    return (lane_url({}, etapa=q.get("etapa", ""), q=q.get("q", ""), foco=q.get("k", "") if focus else "")
+            + ("#etapa" if q.get("etapa", "") != "" else ""))
 
 
-def back_strip(q, points):
+def back_strip(q, points, kinds=None):
     """The line a case opened from Panorama starts with: the role's figure and name, and the way back to the same stage,
     search and focus. Empty when the case was not opened from there or the role is not in the funnel."""
     if q.get("desde") != "panorama":
@@ -276,9 +282,21 @@ def back_strip(q, points):
     facts = " · ".join(x for x in (stage, p["location"], panorama.STATE_WORDS[p["state"]],
                                    panorama.ORIGIN_WORDS[p["origin"]], panorama.REC_WORDS[p["rec"]],
                                    f'{p["score"]} puntos' if p["score"] is not None else "") if x)
-    return (f'<p class=pano-back><a href="{_e(back)}">‹ Panorama</a>{_mini(p, pref, _kinds(points))}'
+    return (f'<p class=pano-back><a href="{_e(back)}">‹ Panorama</a>{_mini(p, pref, _kinds(points, kinds))}'
             f'<span><b>{_e(p["company"])}</b> · {_e(p["title"])}<span class=pn-row-s>{_e(facts)}</span>'
             f'{posting_chip(p)}</span></p>')
+
+
+def ribbon(counts, q):
+    """The seven stages as links with their counts, kept above a case opened from Panorama so the funnel stays in view while
+    one role is read; the role's own stage is marked. Empty when the case was not opened from there."""
+    if q.get("desde") != "panorama":
+        return ""
+    here = stage_of(q)
+    cells = "".join(
+        f'<a href="{_e(lane_url(q, etapa=str(i), foco="", resalta=""))}#etapa"{" aria-current=true" if i == here else ""}>'
+        f'{_e(name)} <b>{n}</b></a>' for i, (name, n) in enumerate(zip(panorama.STAGES, counts)))
+    return f'<nav class=pano-ribbon aria-label="Etapas de Panorama">{cells}</nav>'
 
 
 SCRIPT = r"""(() => {

@@ -275,7 +275,7 @@ class Views:
             else:
                 rows.append(f"<h2 class=cohead>{_e(title)}</h2>" if title else "")
                 rows += marked
-        case = (f"<a class=case-dim href=\"{_e(lane_href(lane))}\" tabindex=-1 aria-hidden=true></a>"
+        case = (f"<a class=case-dim href=\"{_e(getattr(h, 'pano_back', None) or lane_href(lane))}\" tabindex=-1 aria-hidden=true></a>"
                 f"<section class=case id=caso tabindex=-1 aria-labelledby=caso-t>{case_of(shown, bool(chosen))}</section>")
         return f"<div class=\"decide has-case{' open' if chosen else ''}\"><div class=list>{''.join(rows)}</div>{case}</div>"
 
@@ -449,7 +449,7 @@ class Views:
                    "despues": {i["row"]["key"] for i in held}}[lane]
         if key in present:
             return None
-        back = getattr(h, "pano_back", None) or panorama_ui.lane_url({})
+        back = panorama_ui.back_url(h.q, focus=False)  # the row is gone, so there is none to focus
         return f"<p class=hint>Esa oportunidad ya salió de esta lista. <a href=\"{_e(back)}\">Volver a Panorama</a></p>"
 
     def _curso_lane(self, h, moving, asks, today):
@@ -510,14 +510,19 @@ class Views:
             points = self._panorama_points(deck, moving + held, profiles, today, only=h.q.get("k"))
         else:
             points = []
-        strip = panorama_ui.back_strip(h.q, points)
-        h.pano_back = panorama_ui.back_url(h.q) if strip else None
+        kinds = panorama_ui.kinds_of(name for name, _ in profiles)
+        strip = panorama_ui.back_strip(h.q, points, kinds)
+        h.pano_back = panorama_ui.back_url(h.q) if h.q.get("desde") == "panorama" and h.q.get("k") else None
+        counts = [len(deck) + sum(panorama.stage_index(i) == 0 for i in moving + held)]
+        counts += [sum(panorama.stage_index(i) == n for i in moving + held) for n in range(1, len(panorama.STAGES))]
+        steps = panorama_ui.ribbon(counts, h.q) if lane != "panorama" else ""
+        strip = steps + strip
         h.pano_strip = strip if lane in ("curso", "despues") else ""
         left = self._left_the_list(h, lane, deck, moving, held)
         if left is not None:
-            body = left
+            body = steps + left
         elif lane == "panorama":
-            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa())
+            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds)
         elif lane == "decidir":
             body = self._decide_lane(h, deck, moving, held, profiles)
         elif lane == "curso":
