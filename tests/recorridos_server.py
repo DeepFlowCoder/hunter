@@ -109,10 +109,14 @@ def panorama(home):
     import random
     from tests import bench_screens as bench
     bench.isolate(str(home))
-    from tooling import app, app_core, discover, pipeline_db, triage, workflow
+    from tooling import app, app_core, applications, discover, pipeline_db, triage, workflow
     from tooling.daily_schedule import Schedule
     from tests.support_daily_schedule import FakeLaunchd
     rng = random.Random(11)
+    # The note a Postular prepares comes from the template shipped with Hunter; without it (RECORRIDOS_BROKEN_NOTE) the
+    # decision is saved and its folder cannot be prepared, the answer a person gets when preparation fails.
+    if not os.environ.get("RECORRIDOS_BROKEN_NOTE"):
+        applications.COVER_TEMPLATE = ROOT / "templates" / "cover-letter.md"
 
     def role(i, company, title):
         words = " ".join(rng.choice(bench.WORDS) for _ in range(450))

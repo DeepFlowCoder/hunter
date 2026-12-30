@@ -40,7 +40,8 @@ SEARCH_SCRIPT = """(function(){var box=document.getElementById('primera-busqueda
 if(!box){setTimeout(function(){location.reload()},5000);return}
 var failed=0,last=null;function tick(){fetch('/busqueda/estado',{credentials:'same-origin',headers:{Accept:'application/json'}})
 .then(function(r){if(!r.ok)throw 0;return r.json()})
-.then(function(d){failed=0;if(d.html!==last){last=d.html;box.innerHTML=d.html}if(d.running)setTimeout(tick,2000)})
+.then(function(d){failed=0;if(d.html!==last){last=d.html;box.innerHTML=d.html;
+if(box.hasAttribute('data-tint'))box.querySelectorAll('.btn.p').forEach(function(a){a.classList.replace('p','t')})}if(d.running)setTimeout(tick,2000)})
 .catch(function(){if(++failed<5)setTimeout(tick,5000)})}
 setTimeout(tick,2000)})();"""
 WELCOME = "Hola, soy Hunter. Te ayudo a decidir a qué vacantes postular y a no perder el hilo de ninguna."
@@ -167,7 +168,7 @@ class Views:
         """At most one card above the lane: the first search, «Empecemos» before a profile, the sources that failed,
         or the reminder to search when no search ran for days."""
         if self._showing_first_search():
-            return ("<article class=\"box dcard\" id=primera-busqueda aria-live=polite>"
+            return (f"<article class=\"box dcard\" id=primera-busqueda aria-live=polite{'' if filled else ' data-tint'}>"
                     f"{self._first_search(len(rows), self._passing(candidates), filled)}</article>")
         today, csrf = core._today(), h.sess["csrf"]
         bring = next((c for c in cards if c["kind"] == "bring"), None)
@@ -246,7 +247,7 @@ class Views:
         k = h.q.get("k")
         roles = [r for r in deck if r["key"] == k] if k else deck
         return deck_ui.deck_html(roles, h.sess["csrf"], "/?carril=decidir", profiles, h.nonce,
-                                 after=self._deck_after(moving, held), embedded=panorama_ui.back_url(h.q) if h.q.get("desde") == "panorama" and k else "")
+                                 after=self._deck_after(moving, held), embedded=h.q.get("desde") == "panorama" and bool(k))
 
     @staticmethod
     def _row(i, lane, mark):

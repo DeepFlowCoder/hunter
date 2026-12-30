@@ -352,26 +352,27 @@ for (const p of points) { const [x, y] = where(p, 0); p.x = x; p.y = y; }
 // A decision the embedded deck had Hunter confirm changes the funnel: the page is loaded again once the server has
 // answered (never while Deshacer can still take it back) and says what Hunter answered, with the same link the deck's
 // notice had: «Abrir ahora» after a Postular, «Retomar la preparación» when Hunter saved it but could not prepare it.
-document.addEventListener('hunter:decided', ev => {
-  const d = ev.detail || {};
-  try { sessionStorage.setItem('pano-said', JSON.stringify({text: d.text || '', k: d.k || '', d: d.d || '', warn: !!d.warn})); }
-  catch (e) { /* private mode: no sentence */ }
-  location.reload();
-});
-let said = null;
-try { said = JSON.parse(sessionStorage.getItem('pano-said')); sessionStorage.removeItem('pano-said'); } catch (e) { said = null; }
-if (said && said.text) {
+const say = d => {
   const note = document.createElement('p');
-  note.className = 'flash'; note.setAttribute('role', 'status'); note.textContent = said.text + ' ';
-  if (said.k && (said.warn || said.d === 'aplicar')) {
+  note.className = 'flash'; note.setAttribute('role', 'status'); note.textContent = d.text + ' ';
+  if (d.k && (d.warn || d.d === 'aplicar')) {
     const link = document.createElement('a');
-    link.href = '/vacante?k=' + encodeURIComponent(said.k);
-    link.textContent = said.warn ? 'Retomar la preparación' : 'Abrir ahora';
+    link.href = '/vacante?k=' + encodeURIComponent(d.k);
+    link.textContent = d.warn ? 'Retomar la preparación' : 'Abrir ahora';
     note.append(link);
   }
   const side = root.querySelector('.pano-side');
   if (side) side.prepend(note);
-}
+};
+document.addEventListener('hunter:decided', ev => {
+  const d = ev.detail || {}, mine = {text: d.text || '', k: d.k || '', d: d.d || '', warn: !!d.warn};
+  // Without tab storage the notice cannot cross a reload, so it stays where it is and the funnel is not redrawn.
+  try { sessionStorage.setItem('pano-said', JSON.stringify(mine)); } catch (e) { if (mine.text) say(mine); return; }
+  location.reload();
+});
+let said = null;
+try { said = JSON.parse(sessionStorage.getItem('pano-said')); sessionStorage.removeItem('pano-said'); } catch (e) { said = null; }
+if (said && said.text) say(said);
 root.addEventListener('pointermove', ev => {
   if (ev.pointerType === 'touch') return;
   const svg = ev.target.closest('.band') && ev.target.closest('.band').querySelector('.disc');

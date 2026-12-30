@@ -263,15 +263,16 @@ def test_a_case_opened_from_panorama_keeps_the_funnel_with_its_points_and_replac
 
 
 def test_the_deck_of_a_role_to_decide_drawn_in_the_funnel_goes_back_to_its_stage_and_leaves_the_case_the_one_filled_button(running):
-    """Review: Escape leads back with the stage's own address, and the first search's closing card, whose way to the
+    """Review: Escape presses the strip's one link back to the stage, and the first search's closing card, whose way to the
     roles is only tinted while the case holds the filled button, does not take it over because the tab is Panorama."""
     import time
     key = _db(running, "SELECT key FROM opportunities")[0][0]
     running.app.search.status = {"running": False, "started": "09:00", "finished": "09:04", "finished_on": TODAY,
                                  "lines": [], "first": True, "ended": time.monotonic()}
     page = _case_on_phone(running, "decidir", key)
-    back = html.unescape(re.search(r'data-embedded="([^"]*)"', page).group(1))
-    assert back == panorama_ui.back_url({"etapa": "2", "k": key})  # the stage and the role's row the link came from
+    back = html.unescape(re.search(r'<p class=pano-back><a href="([^"]*)"', page).group(1))
+    assert "data-embedded" in page and back == panorama_ui.back_url({"etapa": "2", "k": key})  # Escape presses this one link
+    assert "id=primera-busqueda aria-live=polite data-tint" in page  # the page's own refresh keeps the card tinted too
     assert '<a class="btn t" href="/?carril=decidir">Ver las que pasan</a>' in page
 
 

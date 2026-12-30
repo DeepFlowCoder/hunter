@@ -3,6 +3,7 @@ card on the home, one line per source from `Search.status['lines']`, updated by 
 reloads the page; the meta refresh stays only as the no-script fallback."""
 import json
 import time
+import urllib.parse
 
 
 from tooling import discover
@@ -144,6 +145,28 @@ def test_the_page_updates_the_card_in_place_without_reloading(running, tmp_path)
         running.app.search.status.update(running=False, ended=time.monotonic())
         page.wait("document.getElementById('primera-busqueda').textContent.includes('Encontré')", timeout=8)
         assert page.eval("window.stay") == 1  # no reload
+    finally:
+        chrome.close()
+
+
+@needs_chrome
+def test_the_card_that_finishes_beside_an_open_case_in_the_funnel_stays_tinted_and_leaves_the_cases_button_filled(running, tmp_path):
+    """Review: the page's own update rebuilt the card with its button filled over the case's own filled one."""
+    key = _db(running, "SELECT key FROM opportunities")[0][0]
+    _searching(running)
+    chrome = Chrome(tmp_path / "profile")
+    try:
+        page = chrome.open("about:blank")
+        chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"}, page.session)
+        page.wait("document.readyState === 'complete'")
+        chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/?carril=decidir&desde=panorama&etapa=0&k={urllib.parse.quote(key, safe='')}"}, page.session)
+        page.wait("document.readyState === 'complete' && document.getElementById('primera-busqueda')")
+        page.eval("window.stay = 1")
+        running.app.search.status.update(running=False, ended=time.monotonic())
+        page.wait("document.getElementById('primera-busqueda').textContent.includes('Encontré')", timeout=10)
+        assert page.eval("window.stay") == 1  # swapped in place
+        assert page.eval("document.querySelectorAll('#primera-busqueda .btn.p').length") == 0
+        assert page.eval("document.querySelectorAll('#primera-busqueda a.btn.t[href=\"/?carril=decidir\"]').length") == 1
     finally:
         chrome.close()
 
