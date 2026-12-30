@@ -111,6 +111,8 @@ GET_EXPECTED = {
     '/por-enviar?k': (200, 'Por enviar'),
     '/por-enviar/conocidos': (404, 'No lo encuentro'),
     '/por-enviar/conocidos?k': (404, 'No lo encuentro'),
+    '/por-enviar/recorrido': (200, 'Llenar las que elegí'),
+    '/por-enviar/recorrido?k': (200, 'Llenar las que elegí'),
     '/por-enviar/siguiente': (303, '/por-enviar'),
     '/por-enviar/siguiente?k': (303, '/por-enviar'),
     '/postulacion/archivo': (404, 'No lo encuentro'),

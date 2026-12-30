@@ -230,6 +230,8 @@ POST_EXPECTED = {
     '/por-enviar/postular?k': (303, '/por-enviar?elegir=1'),
     '/por-enviar/redactar': (303, '/por-enviar'),
     '/por-enviar/redactar?k': (303, '/por-enviar'),
+    '/por-enviar/saltar': (303, '/por-enviar/recorrido'),
+    '/por-enviar/saltar?k': (303, '/por-enviar/recorrido'),
     '/por-enviar/revisar': (303, '/por-enviar'),
     '/por-enviar/revisar?k': (303, '/por-enviar'),
     '/postulacion': (303, '/vacante?k='),

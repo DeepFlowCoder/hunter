@@ -423,6 +423,16 @@ at once and leaves sending to the person:
    (`POST /etapa`, to Applied) does, and the next approved role takes its place. **Cerrar la tanda**
    (`/por-enviar/cerrar-tanda`) forgets the grouping; the roles stay in Por enviar.
 
+**Llenar las que elegí** (`/por-enviar/recorrido`, shown only in Hunter's Mac window; `por_enviar_ui.walk`) walks every
+Por enviar role, in Por enviar's order and whether or not it came in a batch, whose note and changes to the CV are
+approved and for which `prefill.apply_url` finds a page. It shows one role at a time with the same panel as step 5 (one
+pass, «Llenar en Hunter») plus one line from the fill's own receipt: «Lista para tu Submit.» or «Se detuvo: N campos por
+llenar tú…». Only **Sí, la envié** (`POST /etapa`, back to the walk) or **Saltar esta** (`POST /por-enviar/saltar`, kept
+in the session) opens the next; Hunter never presses Submit, never marks Applied itself and leaves the send permit as it
+is. Apart, with why: roles whose draft still waits for approval, and approved roles with no verified official page
+(Hunter never guesses an address nor opens linkedin.com). Not built yet, because the parts they need are not: signing in
+to portals, advancing Workday's steps, and the second-window «todas-sin-ti» working ahead.
+
 **Conocidos** (`/por-enviar/conocidos`) da un mensaje por persona: «Hola {nombre},» se agrega en la Mac y el
 cuerpo es el de `outreach.draft` o un borrador de referencia de Claude ya trazado, sin nombres. **Copiar**
 no abre nada (la app nunca abre linkedin.com) y **¿Lo enviaste?** llama a `outreach.confirm` con la huella
