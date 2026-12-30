@@ -144,6 +144,7 @@ struct HunterWebView: UIViewRepresentable {
             }
             let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
             scene?.keyWindow?.rootViewController?.present(sheet, animated: true)
+            model.bridge.presented = sheet
         }
 
         func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
@@ -186,6 +187,7 @@ struct HunterWebView: UIViewRepresentable {
             }
             let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
             scene?.keyWindow?.rootViewController?.present(alert, animated: true)
+            model.bridge.presented = alert
         }
     }
 }
