@@ -905,20 +905,50 @@ def test_two_answers_that_differ_only_by_a_symbol_are_both_kept_and_other_menus_
 
 def test_two_spellings_the_menus_read_as_one_question_keep_their_own_records_and_leave_a_contradiction_to_the_person(tmp_path):
     # Intent: «comparar en Workday; guardar y borrar por separado»: Straße and Strasse are one question for a Workday menu, yet each saved answer
-    # keeps its own Borrar, and two that disagree are not chosen between.
-    store = tmp_path / "postular.yaml"
+    # keeps its own Borrar; two that disagree are not chosen between, the panel says so, and the question is not offered again as new.
+    store, pend = tmp_path / "postular.yaml", tmp_path / "preguntas.json"
     menu = {"id": "f1", "kind": "menu", "type": "listbox", "name": "", "label": "Strasse?", "options": []}
     prefill.save_answer("Straße?", "Yes", "all", "choice", store)
     prefill.save_answer("Strasse?", "No", "all", "choice", store)
     answers = prefill.load_data(store)["answers"]
     assert [x["answer"] for x in answers] == ["Yes", "No"] and len({prefill.answer_id(x) for x in answers}) == 2
-    assert prefill.plan([menu], {**ANA, "answers": answers}, "k", "workday")[0]["action"] == "leave"
+    decision = prefill.plan([menu], {**ANA, "answers": answers}, "k", "workday")
+    assert decision[0]["reason"] == "conflicto" and "no coinciden" in decision[0]["note"]
+    prefill.remember([menu], decision, {"key": "k", "company": "Example"}, "2026-01-01", pend)
+    assert prefill.pending(pend) == []
     prefill.delete_answer(prefill.answer_id(answers[0]), store)
     kept = prefill.load_data(store)["answers"]
     assert [x["question"] for x in kept] == ["Strasse?"]
     assert prefill.plan([menu], {**ANA, "answers": kept}, "k", "workday")[0]["value"] == "No"
     agree = [{**answers[0], "answer": "no"}, answers[1]]
     assert prefill.plan([menu], {**ANA, "answers": agree}, "k", "workday")[0]["value"] == "No"
+
+
+def test_files_of_the_earlier_version_are_kept_whole_when_the_same_questions_come_back(tmp_path):
+    # Intent: updating loses nothing: an earlier pending list (ids by the cleaned words) and two earlier answers that only the new reading tells
+    # apart are read as they were; seeing «Experience with C++» again lists it once, and C# stays its own entry.
+    pend, store = tmp_path / "preguntas.json", tmp_path / "postular.yaml"
+    earlier = lambda q: hashlib.sha256(f"{prefill._clean(q)}|choice".encode()).hexdigest()[:12]
+    entries = [{"id": earlier(q), "question": q, "kind": "choice", "options": [], "key": "old", "company": "Example", "seen_on": "2025-12-01"}
+               for q in ("Experience with C#", "Experience with C++")]
+    pend.write_text(json.dumps(entries), encoding="utf-8")
+    store.write_text(yaml.safe_dump({"answers": [{"question": q, "answer": a, "scope": "all", "kind": "choice"} for q, a in (("Straße?", "Yes"), ("Strasse?", "No"))]}), encoding="utf-8")
+    field = {"id": "f1", "kind": "menu", "type": "listbox", "name": "", "label": "Experience with C++", "options": []}
+    prefill.remember([field], prefill.plan([field], {**ANA, "answers": []}, "k", "workday"), {"key": "k", "company": "Example"}, "2026-01-02", pend)
+    listed = prefill.pending(pend)
+    assert sorted(x["question"] for x in listed) == ["Experience with C#", "Experience with C++"]
+    assert {x["question"]: x["id"] for x in listed} == {x["question"]: x["id"] for x in entries}
+    assert [x["answer"] for x in prefill.load_data(store)["answers"]] == ["Yes", "No"]
+    prefill.delete_answer(prefill.answer_id({"question": "Strasse?", "scope": "all"}), store)
+    assert [x["question"] for x in prefill.load_data(store)["answers"]] == ["Straße?"]
+
+
+def test_other_portals_still_update_one_answer_for_a_question_with_and_without_its_required_mark(tmp_path):
+    # Intent: «los demás portales siguen como hoy»: «Preferred shift» and «Preferred shift (required)» are one answer that is replaced, not two rows.
+    store = tmp_path / "postular.yaml"
+    prefill.save_answer("Preferred shift", "Day", "all", "choice", store)
+    prefill.save_answer("Preferred shift (required)", "Night", "all", "choice", store)
+    assert [x["answer"] for x in prefill.load_data(store)["answers"]] == ["Night"]
 
 
 def test_the_id_of_an_ordinary_question_is_the_one_an_earlier_version_gave_it():

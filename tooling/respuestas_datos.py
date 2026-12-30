@@ -61,18 +61,28 @@ ROBOTS = re.compile(r"\bfor\s+robots?\s+only\b|\brobots?\s+only\b|\b(?:this|the)
                     r"|\bif\s+you(?:'|\u2019)?re\s+(?:a\s+)?human\b", re.I)
 
 
+CONFLICT = {"conflict": True}  # what `one_answer` returns when saved answers disagree: not an answer, and not a missing one either
+DECORATION = re.compile(r"\(\s*(?:required|optional|obligatorio|opcional|requerido)\s*\)")
+
+
 def qid(question, cleaned):
     """The identity of a question for its saved answer and its pending entry. It is never coarser than the cleaned words every portal has
-    always used, so no record is merged with another it was kept apart from: where the question's own form (lower-cased, spaces and edge
-    punctuation aside) says more than the cleaned words, it is added, so C++ and C#, 1.2 and 1-2, «travel required» and «travel optional»,
-    Straße and Strasse each keep their own answer and their own Borrar. Finding an answer to a Workday menu is `one_answer`'s job, not this."""
-    own = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(question or "")).lower()).strip(" .,:;!?\u00bf\u00a1*\"'")
+    always used, so no record is merged with another it was kept apart from: where the question's own form (lower-cased, spaces, edge
+    punctuation and a parenthesised «(required)» aside) says more than the cleaned words, it is added, so C++ and C#, 1.2 and 1-2,
+    «travel required» and «travel optional», Straße and Strasse each keep their own answer and their own Borrar, while «Preferred shift»
+    and «Preferred shift (required)» stay one answer on the portals that always read them so. Finding an answer is `one_answer`'s job."""
+    own = re.sub(r"\s+", " ", DECORATION.sub(" ", unicodedata.normalize("NFKC", str(question or "")).lower())).strip(" .,:;!?\u00bf\u00a1*\"'")
     return cleaned if own == cleaned else f"{cleaned}|{own}"
 
 
 def one_answer(hits, by_menu):
     """The saved answer for a question: the newest, except on a Workday menu, where records `N` reads as one question must also agree on the answer
-    (Straße and Strasse saved apart with different answers contradict each other, so none is chosen and the person answers)."""
+    (Straße and Strasse saved apart with different answers contradict each other): then CONFLICT, so none is chosen and the person is told."""
     if by_menu and len({N(x["answer"]) for x in hits}) > 1:
-        return None
+        return CONFLICT
     return hits[-1] if hits else None
+
+
+def pending_match(items, pid, label, group):
+    """The entry already listed for a question: under its identity, or under the id an earlier version gave the very same text and kind."""
+    return next((x for x in items if x["id"] == pid or (x.get("question") == label and x.get("kind") == group)), None)

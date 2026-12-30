@@ -665,6 +665,24 @@ def test_a_lapsed_plan_marks_nothing_and_leaves_the_panel_of_the_reading_that_re
         page.close()
 
 
+def test_an_old_error_answer_does_not_replace_the_panel_of_the_reading_that_replaced_its_pass(workday):
+    # Intent: «that same question»: an app error that arrives for a pass another reading already replaced is not drawn over the newer panel.
+    page, context, _ = workday_menus(workday)
+    try:
+        page.eval("""window.listener = null; window.release = null;
+          globalThis.chrome = {runtime: {id: 'x', getURL: () => 'chrome-extension://x/', onMessage: {addListener: (fn) => { window.listener = fn; }},
+            sendMessage: () => new Promise((resolve) => { window.release = resolve; })}};""", context)
+        page.eval((EXTENSION / "content.js").read_text(encoding="utf-8"), context)
+        page.eval("window.replies = []; window.listener({type: 'fill'}, {id: 'x', url: 'chrome-extension://x/popup.html'}, (r) => window.replies.push(r))", context)
+        page.eval("MiBusquedaForm.describe(); MiBusquedaForm.panel({company: 'Example', title: 'Role', filled: [], left: [], warnings: []}); document.getElementById('mi-busqueda-panel').dataset.reading = 'newer'", context)
+        page.eval("window.release({ok: false, error: 'Sin conexión con Hunter.'})", context)
+        page.eval("new Promise((done) => { const t = setInterval(() => { if (window.replies.length) { clearInterval(t); done(true); } }, 20); })", context, wait=True)
+        assert page.eval("window.replies[0].quiet", context) is True
+        assert page.eval("document.querySelector('#mi-busqueda-panel').dataset.reading === 'newer'") is True
+    finally:
+        page.close()
+
+
 def test_the_person_taking_a_search_box_over_also_keeps_a_generic_menu_unfocused(workday):
     # Intent: once the person has a Workday box, no other control opens or takes the focus in that pass, whatever kind it is.
     page, context, _ = workday_menus(workday)

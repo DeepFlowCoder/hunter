@@ -61,10 +61,9 @@ REASONS = {
     "nota_pdf": "No hay una nota aprobada para subir como archivo: redáctala y apruébala en la app.",
     "desconocida": "No sé qué va aquí: te toca. Puedes guardar tu respuesta en Mis datos.",
     "opcion": "Tu respuesta guardada no está entre las opciones de este formulario: elige tú.",
-    "sin_dato": "Falta este dato en Mis datos.",
-    "archivo": "Solo subo tu CV en PDF; este archivo lo decides tú.",
-    "sin_pdf": "No hay PDF de tu CV para esta vacante; no subí nada.",
-    "otro_cv": "Ya subí tu CV en otro campo.",
+    "conflicto": "Tus respuestas guardadas para esta pregunta no coinciden entre sí: elige tú; no cambié ninguna.",
+    "sin_dato": "Falta este dato en Mis datos.", "archivo": "Solo subo tu CV en PDF; este archivo lo decides tú.",
+    "sin_pdf": "No hay PDF de tu CV para esta vacante; no subí nada.", "otro_cv": "Ya subí tu CV en otro campo.",
     "control": "Este control no es un campo estándar: llénalo tú.",
 }
 
@@ -858,7 +857,9 @@ def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", 
             reason = None if value else "sin_dato"
         if decision is None and reason is None:
             saved = _saved(field, answers) if kind in {"text", "textarea"} | CHOICE_KINDS else None
-            if saved and kind == "menu":
+            if saved is respuestas_datos.CONFLICT:
+                reason = "conflicto"
+            elif saved and kind == "menu":
                 decision = {"action": "fill", "value": saved["answer"]}  # the page's own options are checked in the browser
             elif saved and kind in CHOICE_KINDS:
                 option = next((o for o in field["options"] if bank.norm(o) == bank.norm(saved["answer"])), None)
@@ -934,7 +935,6 @@ def remember(fields, decisions, row, today, path=None):
     """Questions the person may answer once in the app; never the always-blank kinds."""
     by_id = {f["id"]: f for f in fields}
     items = pending(path)
-    known = {x["id"]: x for x in items}
     for d in decisions:
         field = by_id[d["id"]]
         if d["action"] != "leave" or d["reason"] not in {"elegibilidad", "desconocida", "opcion"}:
@@ -943,12 +943,12 @@ def remember(fields, decisions, row, today, path=None):
             continue
         group = "choice" if field["kind"] in CHOICE_KINDS else "text"
         pid = hashlib.sha256(f"{respuestas_datos.qid(field['label'], _clean(field['label']))}|{group}".encode()).hexdigest()[:12]
-        entry = {"id": pid, "question": field["label"], "kind": group, "options": field["options"],
+        item = respuestas_datos.pending_match(items, pid, field["label"], group)
+        entry = {"id": item["id"] if item else pid, "question": field["label"], "kind": group, "options": field["options"],
                  "key": row["key"], "company": row.get("company") or "", "seen_on": today}
-        if pid in known:
-            known[pid].update(entry)
+        if item:
+            item.update(entry)
         else:
-            known[pid] = entry
             items.insert(0, entry)
     _write_pending(items, path)
 
