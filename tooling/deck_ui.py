@@ -8,7 +8,7 @@ notice and the same `lote` also decide in place in Todas' case and on the role p
 import urllib.parse
 from tooling import caso_ui, fit_ui, grouping
 from tooling.cards_html import (adjustment_names, adjustments_html, criteria_data, criteria_html, gate_sentence,
-                                notice_html, posting_meta, posting_text, role_ref, same_badge, score_html,
+                                notice_html, posting_chip, posting_meta, posting_text, role_ref, same_badge, score_html,
                                 score_ruler_html, short_why, thresholds, verdict_badge_html, why_parts, _gate)
 from tooling.ui_base import REC_ES, _e
 
@@ -35,9 +35,10 @@ def order(shown):
 
 
 def chip_texts(r):
-    """The chips of a card in plain text: where the role came from, who the person knows there and the referral's
-    state. The company badge of an application already sent is `same_badge`'s."""
-    chips = [r.get("source_es") or ""]
+    """The chips of a card in plain text: where the role came from, how long its posting has been up or what its site
+    said (`expiry.status`), who the person knows there and the referral's state. The company badge of an application
+    already sent is `same_badge`'s."""
+    chips = [r.get("source_es") or "", (r.get("posting") or {}).get("text") or ""]
     people = r.get("contacts") or []
     if people:
         chips.append(f"Conoces a {len(people)} · {people[0]['name']}"
@@ -47,7 +48,8 @@ def chip_texts(r):
 
 
 def _chips(r):
-    return "".join(f"<span class=chip>{_e(c)}</span>" for c in chip_texts(r)) + same_badge(r)
+    posting = (r.get("posting") or {}).get("text")
+    return "".join(posting_chip(r) if c == posting else f"<span class=chip>{_e(c)}</span>" for c in chip_texts(r)) + same_badge(r)
 
 
 def swipe_applies(r):

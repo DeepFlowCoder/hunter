@@ -18,6 +18,7 @@ Tables:
   runs            one row per write/export operation
   discovered      one row per posting ingested by tooling/discover.py, keyed by
                   (source, board, external_id) so the same ATS posting is never re-added
+  posting_checks  the newest reading of whether each role's own site still publishes it (tooling/expiry.py)
 
 CLI:
   python3 -m tooling.pipeline_db export                  # DB -> xlsx view + pipeline_data.js
@@ -275,6 +276,8 @@ def ensure_schema(con) -> None:
       id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT, stage TEXT, since TEXT, saved_on TEXT,
       mood TEXT, question TEXT, weakness TEXT, next_step TEXT, due_on TEXT,
       UNIQUE(key,stage,since));
+    CREATE TABLE IF NOT EXISTS posting_checks(
+      key TEXT PRIMARY KEY, checked_on TEXT, state TEXT, detail TEXT, until TEXT);
     """)
     # migrate older DBs that predate the cv_variant column
     try: con.execute("ALTER TABLE opportunities ADD COLUMN cv_variant TEXT")

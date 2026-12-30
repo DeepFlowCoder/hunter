@@ -15,6 +15,7 @@ WEEKDAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "do
 HOME = "/"
 # What stands where a vacancy's score would: a line icon for the kind of thing the card asks about.
 ICONS = {"sent": _icon('<path d="M4 12l16-7-6 16-3-6z"/>'),
+         "gone": _icon('<path d="M6 4h9l3 3v13H6z"/><path d="M10 11l4 4M14 11l-4 4"/>'),
          "reply": _icon('<path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/>'),
          "process": _icon('<path d="M4 6h16v12H4z"/><path d="M8 12l3 3 5-6"/>'),
          "assign": _icon('<path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/><path d="M15 16h5M18 13l3 3-3 3"/>'),
@@ -69,6 +70,8 @@ def title_of(card, today):
     kind, row = card["kind"], card.get("row") or {}
     if kind == "sent":
         return f"¿Enviaste tu postulación a {_role(row)}?"
+    if kind == "gone":
+        return f"Ya no está publicada: {_role(row)}"
     if kind == "reply":
         return f"{row.get('company') or card['mail'].get('company') or 'Una empresa'} respondió {day_words(card['mail'].get('at'), today)}"
     if kind == "offer":
@@ -105,6 +108,15 @@ def _sent(card, csrf, today, main):
             f"<div class=\"acts acts-sent\">{_stage_form(csrf, row, 'Applied', 'Sí, la envié', main, back, 'Se marcará como enviada en unos segundos.')}"
             f"<a class=\"btn continuar\" href=\"/vacante?k={_k(row)}\">Continuar postulación</a>"
             f"{_stage_form(csrf, row, 'Withdrawn', 'Ya no voy a postular', back=back, say='Dejarás de postular en unos segundos.')}</div>")
+
+
+def _gone(card, csrf, today, main):
+    row, back = card["row"], _back(card)[0]
+    return (f"<p>Hunter revisó su sitio {_e(day_words(card['checked_on'], today))} y la vacante ya no aparece. Si la "
+            "enviaste antes de que cerrara, márcala como enviada; si no, ciérrala.</p>"
+            f"<div class=acts>{_stage_form(csrf, row, 'Withdrawn', 'Cerrar', main, back, 'Se cerrará en unos segundos.')}"
+            f"{_stage_form(csrf, row, 'Applied', 'Sí, la envié', back=back, say='Se marcará como enviada en unos segundos.')}"
+            f"<a class=btn href=\"/vacante?k={_k(row)}\">Abrir la vacante</a></div>")
 
 
 def _reply(card, csrf, today, main):
@@ -249,7 +261,7 @@ def _opportunity(card, csrf, today, main):
             f"{follow}<div class=acts>{no}{gmail}</div>")
 
 
-BODIES = {"process": _process, "assign": _assign, "opportunity": _opportunity, "sent": _sent, "reply": _reply,
+BODIES = {"process": _process, "assign": _assign, "opportunity": _opportunity, "sent": _sent, "gone": _gone, "reply": _reply,
           "offer": _offer, "interview": _interview, "stuck": _stuck,
           "bring": _bring, "setup": _setup, "search": _search}
 

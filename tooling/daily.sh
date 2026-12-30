@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # daily.sh — the one daily command: discover new roles, then score them.
 #
-#   tooling/daily.sh   # discover.py run; LinkedIn alerts (Gmail + inbox); retry pending JDs; triage.py daily --report
+#   tooling/daily.sh   # discover.py run; LinkedIn alerts (Gmail + inbox); retry pending JDs; posting checks; triage.py daily --report
 #
 # Discovery failing (e.g. no network) does not skip triage: yesterday's queue
 # still deserves a report. The exit code is non-zero if any step failed.
@@ -34,6 +34,11 @@ linkedin_rc=$?
 "$PY" -m tooling.linkedin_alerts resolve
 resolve_rc=$?
 
+# Ask each open role's own site whether it still publishes it; an undecided one it no longer lists becomes
+# «Caducada» before triage (tooling/expiry.py). A site that does not answer changes nothing.
+"$PY" -m tooling.expiry check
+expiry_rc=$?
+
 "$PY" -m tooling.triage daily --report
 triage_rc=$?
 
@@ -41,7 +46,7 @@ triage_rc=$?
 # must not mark the day's search as failed.
 "$PY" -m tooling.daily_notice send || true
 
-if [ "$discover_rc" -ne 0 ] || [ "$linkedin_rc" -ne 0 ] || [ "$resolve_rc" -ne 0 ] || [ "$triage_rc" -ne 0 ]; then
-  echo "daily: discover exit $discover_rc, linkedin exit $linkedin_rc, resolve exit $resolve_rc, triage exit $triage_rc" >&2
+if [ "$discover_rc" -ne 0 ] || [ "$linkedin_rc" -ne 0 ] || [ "$resolve_rc" -ne 0 ] || [ "$expiry_rc" -ne 0 ] || [ "$triage_rc" -ne 0 ]; then
+  echo "daily: discover exit $discover_rc, linkedin exit $linkedin_rc, resolve exit $resolve_rc, expiry exit $expiry_rc, triage exit $triage_rc" >&2
   exit 1
 fi

@@ -325,8 +325,9 @@ def contacts_html(row):
 
 
 def _chips(r, res, today, new=True):
-    """What a case says beside its verdict: a model reading's source when there is one, the profile, the source
-    and who you know there; a rules score gets its quiet line in `case_html` instead."""
+    """What a case says beside its verdict: a model reading's source when there is one, the profile, the source,
+    the posting's age or what its site said, and who you know there; a rules score gets its quiet line in
+    `case_html` instead."""
     chips = []
     if res.get("profile"):
         chips.append(ui_text.profile(res["profile"]))
@@ -337,10 +338,11 @@ def _chips(r, res, today, new=True):
     if r.get("captured"):
         chips.append("la mandaste tú")
     people = r.get("contacts") or []
-    if people:
-        chips.append(f"Conoces a {len(people)} · {people[0]['name']}"
-                     + (f" ({people[0]['position']})" if people[0].get("position") else ""))
-    return "".join(f"<span class=chip>{_e(c)}</span>" for c in chips) + (NEW_CHIP if new and is_new(r, today) else "")
+    people_chip = (f"Conoces a {len(people)} · {people[0]['name']}"
+                   + (f" ({people[0]['position']})" if people[0].get("position") else "")) if people else ""
+    return ("".join(f"<span class=chip>{_e(c)}</span>" for c in chips) + posting_chip(r)
+            + (f"<span class=chip>{_e(people_chip)}</span>" if people_chip else "")
+            + (NEW_CHIP if new and is_new(r, today) else ""))
 
 
 def _rules_fit(res):
@@ -470,6 +472,15 @@ SAME_CONFIRM = ("<label class=confirm><input type=checkbox name=misma_empresa va
                 "Sí, postular también a esta</label>")
 
 
+def posting_chip(r):
+    """How long the role's posting has been up, or what its site said, as a chip (`expiry.status`); a warning when it
+    may be closed or its site no longer publishes it. Empty when there is nothing to say."""
+    posting = r.get("posting") or {}
+    if not posting.get("text"):
+        return ""
+    return f"<span class=\"chip{' is-warn' if posting.get('warn') else ''}\">{_e(posting['text'])}</span>"
+
+
 def same_badge(r):
     return f"<span class=\"chip is-warn\">{_e(grouping.badge(r['same']))}</span>" if r.get("same") else ""
 
@@ -485,7 +496,8 @@ def row_html(r, today, href, chosen="", new=True):
     where = " · ".join(_e(x) for x in (r.get("company"), r.get("location")) if x)
     why = f"<span>{_e(reason)}.</span>" if reason else ""
     ojo = f"<span class=ojo>Ojo: {_e(caution)}.</span>" if caution else ""
-    marks = (NEW_CHIP if new and is_new(r, today) else "") + same_badge(r)
+    # The list keeps only the warning; the age itself waits in the case.
+    marks = (NEW_CHIP if new and is_new(r, today) else "") + same_badge(r) + (posting_chip(r) if (r.get("posting") or {}).get("warn") else "")
     state = {"current": "class=item aria-current=true", "default": "class=\"item on\""}.get(chosen, "class=item")
     return (f"<a {state} href=\"{href}\" data-row>{score_html(res)}"
             f"<span class=item-main><span class=item-t><span>{_e(r.get('title') or '(sin título)')}</span>{marks}</span>"
