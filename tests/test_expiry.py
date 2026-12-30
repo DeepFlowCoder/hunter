@@ -193,10 +193,10 @@ def test_the_deck_decidir_and_the_role_say_a_month_old_posting_may_be_closed(run
     con.close()
     chip = '<span class="chip is-warn">Puede estar cerrada: publicada hace 40 días</span>'
 
-    assert chip in b.get("/")[2]
+    assert chip in b.get("/?carril=decidir")[2]
     assert chip in b.get("/decidir?vista=todas")[2]
     assert chip in b.get("/vacante?k=" + urllib.parse.quote(key, safe=""))[2]
-    assert '<span class="chip">Publicada hoy</span>' in b.get("/")[2]  # the deck's next card, Operations Manager
+    assert '<span class="chip">Publicada hoy</span>' in b.get("/?carril=decidir")[2]  # the deck's next card, Operations Manager
 
 
 def test_a_role_being_prepared_keeps_its_stage_and_its_case_asks_to_close_it(running, monkeypatch):

@@ -58,7 +58,7 @@ def test_a_search_that_is_not_the_first_keeps_the_hint_and_the_reload(running):
 
 def test_the_closing_card_names_what_was_found_and_leads_to_the_roles_for_half_an_hour(running):
     _searching(running, **{"running": False, "finished": "09:04", "finished_on": TODAY, "ended": time.monotonic()})
-    page = _open(running).get("/")[2]
+    page = _open(running).get("/?carril=decidir")[2]
     assert f"Encontré {_db(running, 'SELECT count(*) FROM opportunities')[0][0]} vacantes; 2 pasan tu filtro" in page  # 2: the recorded roles over the threshold
     # the deck below holds the screen's filled button, so the card's own way to the roles is tinted
     assert '<a class="btn t" href="/?carril=decidir">Ver las que pasan</a>' in page
@@ -83,7 +83,7 @@ def _first_search_with_boards(running, monkeypatch, answering=()):
 
 def test_when_no_source_answers_the_card_blames_the_sources_not_the_profile(running, monkeypatch):
     b = _first_search_with_boards(running, monkeypatch)
-    page = b.get("/")[2]
+    page = b.get("/?carril=decidir")[2]
     card = page[page.index("id=primera-busqueda"):page.index("</article>", page.index("id=primera-busqueda"))]
     assert "<h2>Ninguna de tus fuentes respondió</h2>" in card and "no es por lo que buscas" in card
     assert '<a class="btn t" href=/fuentes>Revisar mis fuentes</a>' in card
