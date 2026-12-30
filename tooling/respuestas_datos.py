@@ -59,3 +59,9 @@ def N(text):
 # The words of a trap field for bots; extension/form.js keeps the same words, tests/test_prefill.py ties the two.
 ROBOTS = re.compile(r"\bfor\s+robots?\s+only\b|\brobots?\s+only\b|\b(?:this|the)\s+(?:input|field)\s+is\s+for\s+robots?\b"
                     r"|\bif\s+you(?:'|\u2019)?re\s+(?:a\s+)?human\b", re.I)
+
+
+def qid(question, cleaned):
+    """The identity of a question for its saved answer and its pending entry: its cleaned words, plus its exact form (`N`) when it
+    carries a symbol (C++ against C#), so two questions that differ only by one keep their own answer."""
+    return f"{cleaned}|{N(question)}" if re.search(r"[^\w\s()?:.,;!\u00bf\u00a1*'\"\u2019-]", question) else cleaned

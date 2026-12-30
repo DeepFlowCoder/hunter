@@ -359,7 +359,7 @@ values of Mis datos. The extension never sends anything to a model.
   browser never gets it. The window keeps it in native code and sends it as `X-Ventana-Clave` from `URLSession`; the door
   refuses any request that has an `Origin` (a web page), a foreign Host or a missing/wrong credential. The extension's token and
   the session cookie open nothing here.
-- **Isolation.** `form_window.js` (the window's reading and the form agent's scope, which the extension never loads), `form.js` and `tooling/puente_ventana.js` run in the named WebKit content world `hunter-llenado`, all frames;
+- **Isolation.** `form_window.js` (the window's reading and the form agent's scope, which the extension never loads), `form_workday.js` (Workday's own menus), `form.js` and `tooling/puente_ventana.js` run in the named WebKit content world `hunter-llenado`, all frames;
   the message handler exists only in that world, so the page sees no `webkit` object and cannot ask. Hunter's server is told the
   address WebKit reports for the frame, never one the page gave.
 - **After the fill.** The receipt `.prellenado.json`, the offer to keep the uploaded PDF as the sent copy and «¿La enviaste?»
@@ -488,7 +488,7 @@ fuera de la lista (arriba) ya están.
   `role=option` (react-select y parecidas).
 - Workday's own menus are buttons with `aria-haspopup=listbox`, and its prompts are search boxes inside a
   `data-automation-id=multiSelectContainer`. They are read only on a Workday tenant's page in the top frame
-  (`inWorkday` in `form.js`), as questions with their label (`kind: "menu"`, no options: the list exists only while
+  (`inWorkday` in `form_workday.js`, which the extension and the window load before `form.js`), as questions with their label (`kind: "menu"`, no options: the list exists only while
   open). Hunter fills one only from a saved answer to that same question (or from a datum of the person's when one
   exists for its label). `press()` opens that question's own list and chooses the single option whose text equals the
   answer exactly (case, accents and edge punctuation aside, so C++ is not C#; Mis datos keeps both answers apart), but only from a list tied to that question (named by its `aria-controls`, `aria-owns` or `aria-labelledby`, or drawn inside the question's own container): an untied new list is not chosen. In a prompt it types only that text into

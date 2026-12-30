@@ -9,7 +9,7 @@ from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
 from tests.support_comprobar import PANEL, panel_node
 
 pytestmark = needs_chrome
-FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
+FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form_workday.js", "form.js"))  # the window injects both, in this order
 # The button's own computed colours: the panel box is light, so its text is the panel's dark ink on white whatever the
 # page's scheme. (Chrome blends a dark scheme into an opaque grey that stays readable; the Mac window's native controls
 # blended it into translucent white on the white panel, so the colours themselves are what is pinned.)

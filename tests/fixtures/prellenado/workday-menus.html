@@ -68,20 +68,24 @@ for (const code of document.querySelectorAll("input[data-needs-enter]")) {
   });
 }
 const search = document.getElementById("hear-search");
+search.addEventListener("focusout", () => { if (window.closeOnBlur) document.querySelectorAll("ul[role=listbox]").forEach((n) => n.remove()); });  // some lists close when the box is left
 search.addEventListener("input", () => {
   document.querySelectorAll("ul[role=listbox]").forEach((n) => n.remove());
   const typed = search.value.trim().toLowerCase();
   if (!typed) return;
   const matches = search.dataset.options.split("|").filter((text) => text.toLowerCase().includes(typed));
-  const list = openList(search, matches, (text) => {
-    const chip = document.createElement("span");
-    chip.setAttribute("data-automation-id", "selectedItem");
-    chip.textContent = text;
-    document.querySelector("#hear [data-automation-id=selected]").append(chip);
-    search.value = "";
-    window.reactState.hear = text;
-  });
-  document.getElementById("hear").append(list);
+  const draw = () => {
+    const list = openList(search, matches, (text) => {
+      const chip = document.createElement("span");
+      chip.setAttribute("data-automation-id", "selectedItem");
+      chip.textContent = text;
+      document.querySelector("#hear [data-automation-id=selected]").append(chip);
+      search.value = "";
+      window.reactState.hear = text;
+    });
+    document.getElementById("hear").append(list);
+  };
+  if (window.slow) setTimeout(draw, 700); else draw();  // a slow page lets a test act in the person's name while Hunter waits
 });
 </script>
 </body>

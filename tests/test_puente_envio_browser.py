@@ -16,7 +16,7 @@ from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
 from tests.support_comprobar import panel_texts, send_by_hand
 
 pytestmark = needs_chrome
-FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
+FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form_workday.js", "form.js"))  # the window injects both, in this order
 BRIDGE_JS = (EXTENSION.parent / "tooling" / "puente_ventana.js").read_text(encoding="utf-8")
 DESTINATIONS = ["file:///jobs/1234567/applications"]
 # Hunter's side of the window, replaced: it answers the fill with the CV and two answers and records every message.

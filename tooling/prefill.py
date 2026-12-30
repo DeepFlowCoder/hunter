@@ -214,7 +214,7 @@ def save_data(form, path=None):
 
 def answer_id(answer):
     origin = f"|{answer['origin']}" if answer.get("origin") else ""  # a rule and an ordinary answer to one question coexist
-    return hashlib.sha256(f"{_clean(answer['question'])}{''.join(re.findall(r'[+#&@%]', answer['question']))}|{answer.get('scope', 'all')}{origin}".encode()).hexdigest()[:12]
+    return hashlib.sha256(f"{respuestas_datos.qid(answer['question'], _clean(answer['question']))}|{answer.get('scope', 'all')}{origin}".encode()).hexdigest()[:12]
 
 
 def save_answer(question, answer, scope, kind, path=None, origin=None):
@@ -942,7 +942,7 @@ def remember(fields, decisions, row, today, path=None):
         if field["kind"] not in {"text", "textarea"} | CHOICE_KINDS or not _clean(field["label"]):
             continue
         group = "choice" if field["kind"] in CHOICE_KINDS else "text"
-        pid = hashlib.sha256(f"{_clean(field['label'])}|{group}".encode()).hexdigest()[:12]
+        pid = hashlib.sha256(f"{respuestas_datos.qid(field['label'], _clean(field['label']))}|{group}".encode()).hexdigest()[:12]
         entry = {"id": pid, "question": field["label"], "kind": group, "options": field["options"],
                  "key": row["key"], "company": row.get("company") or "", "seen_on": today}
         if pid in known:

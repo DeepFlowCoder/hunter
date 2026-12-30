@@ -15,7 +15,7 @@ from tests.support_comprobar import (PANEL, WATCH, panel_node, press, send_by_ha
 from tooling import prefill
 
 pytestmark = needs_chrome
-FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
+FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form_workday.js", "form.js"))  # the window injects both, in this order
 BRIDGE_JS = (EXTENSION.parent / "tooling" / "puente_ventana.js").read_text(encoding="utf-8")
 LEVER_RADIO = "Are you legally authorized to work in Mexico?"
 

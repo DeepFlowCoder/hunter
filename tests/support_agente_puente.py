@@ -14,7 +14,7 @@ import pytest
 
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome
 
-FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
+FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form_workday.js", "form.js"))  # the window injects both, in this order
 HOSTILE = "../formulario/hostil.html"
 
 

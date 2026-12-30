@@ -1,0 +1,154 @@
+// form_workday.js: Workday's own menus and prompts, kept apart from form.js (the file cap). The extension and the form window load it
+// first and form.js hands over the helpers it shares; it only reads labels and presses through form.js's one click helper `press`, so
+// it never submits and never simulates a key. Recognised only on a Workday tenant's page.
+globalThis.MiBusquedaWorkday = (k) => {
+  "use strict";
+  const { alone, byIds, clean, labelOf, nearby, native, notify, ownText, pause, press, pressable, usable, visible } = k;
+
+  // Workday's own lists, recognised only on a Workday tenant's page: a button that opens a role=listbox, and a prompt whose search box
+  // takes typed text before it offers options. Only the page's top frame counts.
+  const PROMPT = "[data-automation-id=multiSelectContainer]";
+  const inWorkday = () => window === window.top && /^[a-z0-9-]+\.(?:wd\d+\.)?myworkdayjobs\.com$/i.test(location.hostname);
+  const isDropdown = (n) => n instanceof HTMLButtonElement && inWorkday() && (n.getAttribute("aria-haspopup") || "").toLowerCase() === "listbox";
+  const promptOf = (n) => (n instanceof HTMLInputElement && inWorkday() && n.getAttribute("data-automation-id") === "searchBox" ? n.closest(PROMPT) : null);
+  // Only a whole «nothing chosen» text counts as empty: an answer that merely starts with «Select» is the person's.
+  const EMPTY_MENU = /^(?:select one|select|choose one|choose|seleccionar|selecciona una opci[oó]n|seleccione una opci[oó]n)?$/i;
+  // A month, year or calendar picker belongs to its date, which stays the person's.
+  // An automation id names a date only by whole words (dateSectionMonth), so «candidate» is no date.
+  const dateWord = (id) => id.replace(/([a-z])([A-Z])/g, "$1 $2").split(/[^a-z0-9]+/i).some((w) => /^(?:date|calendar)$/i.test(w));
+  function isDate(button, label) {
+    const bare = label.replace(/\s*\*$|\s+required$/gi, "").trim();
+    if (/^(?:month|year|day|mes|a[nñ]o|d[ií]a)$/i.test(bare) || /\b(?:date|calendar|fecha|calendario)\b/i.test(label)) return true;
+    for (let node = button; node && node !== document.body; node = node.parentElement) {
+      if (dateWord(node.getAttribute("data-automation-id") || "")) return true;
+    }
+    return false;
+  }
+  // Question and option equality, as `N` of tooling/respuestas_datos.py judges it: whole text, NFKC, case-folded, accents dropped only from
+  // Latin letters, a dash between letters read as a space, the right quote as an apostrophe, edge punctuation ignored. Upper-casing before
+  // lower-casing approximates Python's casefold (Straße equals Strasse). No look-behind: WebKit before Safari 16.4 would not load the script.
+  const same = (a, b) => {
+    const form = (t) => clean(t).normalize("NFKC").toUpperCase().toLowerCase().replace(/\u2019/g, "'").normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC")
+      .replace(/([\p{L}\p{N}_])[\u2010-\u2015-](?=[\p{L}\p{N}_])/gu, "$1 ").replace(/\s+/g, " ").replace(/^[\s.,:;!?\u00bf\u00a1*"']+|[\s.,:;!?\u00bf\u00a1*"']+$/g, "");
+    return form(a) === form(b) && form(a) !== "";
+  };
+
+  // A Workday menu button's own name reads «<question> <answer> Required», so it carries the person's answer: the question comes only
+  // from a real label, the name of a group that holds this one question, or the text beside it. The button's own name serves only
+  // when the visible answer is exactly its tail; otherwise the question is unknown and the menu is left alone.
+  function dropdownLabel(button, strict) {
+    if (button.labels && button.labels.length) {
+      const text = clean([...button.labels].map(ownText).join(" "));
+      if (text) return text;
+    }
+    const group = button.closest("[role=group]");
+    const ids = group ? String(group.getAttribute("aria-labelledby") || "").split(/\s+/).filter((id) => {
+      const node = id && document.getElementById(id);
+      return node && !node.contains(button) && !button.contains(node);
+    }).join(" ") : "";
+    const named = group && alone(group, [button]) && (byIds(ids) || clean(group.getAttribute("aria-label")));
+    const near = named || nearby(button.parentElement, [button], strict);
+    if (near) return near;
+    const [name, answer] = [clean(button.getAttribute("aria-label")).replace(/\s*\brequired$/i, ""), clean(button.textContent)];
+    return answer && name.length > answer.length && name.endsWith(` ${answer}`) ? clean(name.slice(0, -answer.length)) : "";
+  }
+
+  // The one option of a Workday list whose whole text is the wanted one, by the equality the standing answers use.
+  function exactOption(box, value) {
+    const found = [...box.querySelectorAll("[role=option]")].filter((o) => same(o.textContent, value));
+    return found.length === 1 && pressable(found[0]) ? found[0] : null;
+  }
+
+  const listboxes = () => new Set([...document.querySelectorAll("[role=listbox]")].filter(visible));
+  const SELECTED = "[data-automation-id=selectedItem]";
+
+  // The list this control opened: the one its aria-controls or aria-owns names, else the one list that was not on the page before the
+  // control was pressed and that is tied to the question: named by the control's id (aria-labelledby) or drawn inside the question's own
+  // container when that holds this question alone. A list that was already open, two new ones or a new one tied to nothing belong to no one in particular: none is chosen.
+  function listFor(control, before, owner) {
+    const ids = [...new Set(`${control.getAttribute("aria-controls") || ""} ${control.getAttribute("aria-owns") || ""}`.split(/\s+/).filter(Boolean))];
+    if (ids.length) {
+      const named = [...new Set(ids.map((id) => document.getElementById(id)))].filter((n) => n && n.getAttribute("role") === "listbox" && visible(n));
+      return named.length === 1 ? named[0] : null;
+    }
+    const tied = (n) => (alone(owner, [control]) && owner.contains(n)) || (control.id && String(n.getAttribute("aria-labelledby") || "").split(/\s+/).includes(control.id));
+    const fresh = [...listboxes()].filter((n) => !before.has(n));
+    return fresh.length === 1 && tied(fresh[0]) ? fresh[0] : null;
+  }
+
+  // Waits up to a second and a half for the option, and gives up early only on a list that already shows options without the wanted one.
+  async function awaitOption(find, value, stop) {
+    let [box, wanted] = [null, null];
+    for (let tries = 0; tries < 15 && !wanted; tries += 1) {
+      await pause(100);
+      box = find();
+      wanted = box && exactOption(box, value);
+      if (box && !wanted && tries >= 3 && box.querySelector("[role=option]")) break;
+    }
+    return stop() ? { box, wanted: null } : { box, wanted };
+  }
+
+  // Workday's menu button: open it and choose the one option whose text is the wanted one. A button that already shows an answer is
+  // the person's, and the button, its answer and its question are checked again before the option is pressed: a page may reuse the
+  // button for another question while the list opens.
+  async function chooseDropdown(button, value, label, stop = () => false, asked = label) {
+    const free = () => usable(button) && EMPTY_MENU.test(clean(button.textContent)) && same(dropdownLabel(button, true), asked);
+    if (!free()) return false;
+    const [owner, before] = [button.parentElement || button, listboxes()];
+    if (!press(button, { kind: "open", owner, label })) return false;
+    const { box, wanted } = await awaitOption(() => (button.isConnected ? listFor(button, before, owner) : null), value, stop);
+    if (!wanted || !free() || !press(wanted, { kind: "option", owner, listbox: box, label })) {
+      button.blur();
+      return false;
+    }
+    await pause(50);
+    return same(button.textContent, value);
+  }
+
+  // Workday's multiselect prompt: type exactly the wanted text in an empty search box, then choose the one new option that shows
+  // it. The text goes nowhere else. Anything the person does meanwhile (a key of their own in the box, an option chosen, the question
+  // replaced) ends the attempt without choosing, and the text is taken back out only while it is still the one Hunter typed.
+  async function choosePrompt(input, value, label, stop = () => false, asked = label) {
+    const owner = promptOf(input);
+    if (!owner || !usable(input) || input.readOnly || input.value !== "" || owner.querySelector(SELECTED) || !same(labelOf(input, true), asked)) return false;
+    const before = listboxes();
+    let theirs = false;
+    const watch = (e) => { if (e.isTrusted) theirs = true; };  // Hunter's own events are untrusted, a person's are not
+    input.addEventListener("input", watch, true);
+    input.focus();
+    native.input.call(input, value);
+    notify(input, false);  // a list that closes when the box loses focus must stay open while it is searched
+    try {
+      const { box, wanted } = await awaitOption(() => (input.isConnected ? listFor(input, before, owner) : null), value, stop);
+      const mine = () => !theirs && input.isConnected && input.value === value && usable(input) && !input.readOnly && !owner.querySelector(SELECTED)
+        && same(labelOf(input, true), asked);
+      if (!wanted || !mine() || !press(wanted, { kind: "option", owner, listbox: box, label })) {
+        if (!theirs && input.isConnected && input.value === value) {
+          native.input.call(input, "");
+          notify(input);
+          input.blur();
+        }
+        return false;
+      }
+    } finally {
+      input.removeEventListener("input", watch, true);
+    }
+    await pause(50);
+    return [...owner.querySelectorAll(SELECTED)].some((n) => same(n.textContent, value));
+  }
+
+  const buttons = () => [...document.querySelectorAll("button[aria-haspopup]")].filter((b) => isDropdown(b) && !b.disabled && visible(b) && !b.closest("select"));
+  // The entries describe() lists for the buttons: a question is a menu of no options, since its list exists only while it is open.
+  const dropdowns = (strict) => buttons().map((button) => ({ button, kind: "menu", type: "listbox", label: dropdownLabel(button, strict), options: [],
+    name: button.getAttribute("data-automation-id") || button.id || "" })).filter(({ button, label }) => label && !isDate(button, label));
+  // A menu or prompt the person already answered is theirs: apply() neither writes it nor lists it as left undone. A step's menus are
+  // told apart by their question, never by an id the page renumbers.
+  const answered = (t) => (isDropdown(t) ? !EMPTY_MENU.test(clean(t.textContent)) : Boolean(promptOf(t).querySelector(SELECTED)) || t.value !== "");
+  const shown = (t) => (isDropdown(t) ? clean(t.textContent) : [...promptOf(t).querySelectorAll(SELECTED)].map((n) => clean(n.textContent)).join(", "));
+  const choose = (t, value, label, stop, asked) => (isDropdown(t) ? chooseDropdown(t, value, label, stop, asked) : choosePrompt(t, value, label, stop, asked));
+  const present = () => inWorkday() && (buttons().length > 0
+    || [...document.querySelectorAll("[data-automation-id=searchBox]")].some((n) => promptOf(n) && visible(n) && labelOf(n, true)));
+  const signature = (el) => (el instanceof HTMLButtonElement ? dropdownLabel(el) : promptOf(el) ? labelOf(el) : null);
+  return { isDropdown, isPrompt: (n) => Boolean(promptOf(n)), isMenu: (n) => isDropdown(n) || Boolean(promptOf(n)), dropdowns, label: (t) => dropdownLabel(t, true),
+    answered, shown, choose, present, signature };
+};

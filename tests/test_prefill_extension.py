@@ -27,8 +27,8 @@ from tests.support_app import _key
 from tests.support_prefill import ANA, FORM_URL, fields
 
 pytestmark = needs_chrome
-FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")  # all the extension loads
-WINDOW_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
+FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_workday.js", "form.js"))  # all the extension loads, in its order
+WINDOW_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form_workday.js", "form.js"))  # the window injects both, in this order
 PDF = b"%PDF-1.4 synthetic cv for tests\n"
 FILE = {"name": "CV_Ana_Ficticia.pdf", "data": base64.b64encode(PDF).decode()}
 NOTE_PDF = b"%PDF-1.4 synthetic cover note\n"
@@ -67,12 +67,12 @@ def test_describe_reads_labels_and_options_never_values(chrome, system):
 
 @pytest.mark.parametrize("world", ["page", "content-script"])
 def test_a_page_element_named_like_the_windows_script_does_not_stop_the_extension_script_loading(chrome, world):
-    """Intent (the extension loads form.js alone, manifest.json): a page element with the id of the window's optional script
+    """Intent (the extension loads form_workday.js and form.js, never form_window.js: manifest.json): a page element with the id of the window's optional script
     reaches the window by its name; it must not be taken for that script, and the extension's reading must still work."""
     page = chrome.open((FIXTURES / "greenhouse.html").as_uri())
     context = page.isolated() if world == "content-script" else None
     try:
-        page.eval("document.body.insertAdjacentHTML('beforeend', '<div id=MiBusquedaWindow></div><img name=MiBusquedaWindow>')")
+        page.eval("document.body.insertAdjacentHTML('beforeend', '<div id=MiBusquedaWindow></div><img name=MiBusquedaWindow><div id=MiBusquedaWorkday></div><img name=MiBusquedaWorkday>')")
         page.eval(FORM_JS, context)
         assert page.eval("MiBusquedaForm.describe().length > 0", context)
         assert page.eval("typeof MiBusquedaForm.inspect", context) == "undefined"
@@ -595,7 +595,7 @@ def test_workday_menus_and_prompts_are_read_as_labelled_questions_and_the_robots
         assert not [f for f in found if "robots" in f["label"].lower()]
         # The buttons' own names carry the answer («State Jalisco Required»): the question is the label beside or above them, so it is the
         # same question before and after it is answered, and no button borrows the label of the one next to it.
-        page.eval("MiBusquedaForm.apply([{id: %s, action: 'fill', value: 'Mexico', label: 'x'}], null)" % json.dumps(by_label["Country/Territory"]["id"]), context, wait=True)
+        page.eval("MiBusquedaForm.apply([{id: %s, action: 'fill', value: 'Mexico', label: 'Country/Territory'}], null)" % json.dumps(by_label["Country/Territory"]["id"]), context, wait=True)
         assert [f["label"] for f in page.eval("MiBusquedaForm.describe()", context)] == [f["label"] for f in found]
         assert prefill.descriptors([{"id": "f9", "kind": "text", "label": "This input is for robots only", "options": []}]) == []
     finally:
@@ -628,7 +628,7 @@ def test_a_prompt_gets_only_the_exact_text_and_a_miss_is_taken_back_out_of_its_s
     try:
         hear = next(f for f in found if f["label"].startswith("How Did"))
         for wanted in ("Linked", "Job"):  # a part of an option is not the option
-            results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(hear['id'])}, action: 'fill', value: {json.dumps(wanted)}, label: 'x'}}], null)",
+            results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(hear['id'])}, action: 'fill', value: {json.dumps(wanted)}, label: 'How Did You Hear About Us?'}}], null)",
                                 context, wait=True)
             assert results[0]["done"] is False
             assert page.eval("document.getElementById('hear-search').value") == ""
@@ -643,7 +643,7 @@ def test_a_workday_menu_never_replaces_an_answer_or_picks_between_twins_or_a_sec
     try:
         by_label = {f["label"]: f["id"] for f in found}
         def results(label, value):
-            return page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(by_label[label])}, action: 'fill', value: {json.dumps(value)}, label: 'x'}}], null)",
+            return page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(by_label[label])}, action: 'fill', value: {json.dumps(value)}, label: {json.dumps(label)}}}], null)",
                              context, wait=True)
         def one(label, value):
             return results(label, value)[0]["done"]
@@ -716,7 +716,7 @@ def test_a_search_that_needs_enter_is_typed_into_and_taken_back_and_no_key_is_ev
     page, context, found = workday_menus(workday)
     try:
         code = next(f for f in found if f["label"] == "Country Phone Code")
-        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(code['id'])}, action: 'fill', value: 'Mexico (+52)', label: 'x'}}], null)", context, wait=True)
+        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(code['id'])}, action: 'fill', value: 'Mexico (+52)', label: 'Country Phone Code'}}], null)", context, wait=True)
         assert results[0]["done"] is False
         assert page.eval("window.codeLog") == ["Mexico (+52)", ""]  # the box received the exact text, then was emptied
         assert page.eval("window.keyEvents") == 0
@@ -740,7 +740,7 @@ def test_a_prompt_answered_by_the_person_while_it_waits_is_left_alone(workday):
               document.querySelector('#hear [data-automation-id=selected]').append(chip);  // the person chose another option meanwhile
             }
           }, true)""")
-        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(hear['id'])}, action: 'fill', value: 'LinkedIn', label: 'x'}}], null)", context, wait=True)
+        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(hear['id'])}, action: 'fill', value: 'LinkedIn', label: 'How Did You Hear About Us?'}}], null)", context, wait=True)
         assert results[0]["done"] is False
         assert page.eval("[...document.querySelectorAll('#hear [data-automation-id=selectedItem]')].map((n) => n.textContent)") == ["Referral"]
         assert [c for c in page.eval("window.clickLog") if c] == []  # no option was pressed over their choice
@@ -788,7 +788,7 @@ def test_a_step_of_only_menus_counts_as_a_form_and_an_answered_menu_is_not_left_
         assert page.eval("MiBusquedaForm.hasForm()", context) is True
         page.eval("document.getElementById('state').textContent = 'Jalisco'")
         state = next(f for f in found if f["label"] == "State")
-        assert page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(state['id'])}, action: 'fill', value: 'Nuevo Leon', label: 'x'}}], null)", context, wait=True) == []
+        assert page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(state['id'])}, action: 'fill', value: 'Nuevo Leon', label: 'State'}}], null)", context, wait=True) == []
     finally:
         page.close()
 
@@ -849,5 +849,79 @@ def test_a_step_with_one_search_box_and_no_menu_is_a_form_and_is_told_from_the_n
         page.eval("window.steps = 0; MiBusquedaForm.watchSteps(() => { window.steps += 1; })", context)
         page.eval("document.querySelector('label[for=hear-search]').textContent = 'Which school?'", context)
         assert page.eval("new Promise((done) => setTimeout(() => done(window.steps), 1500))", context, wait=True) == 1
+    finally:
+        page.close()
+
+
+def test_a_list_opened_by_the_neighbour_under_a_shared_parent_is_not_this_questions_list(workday):
+    # Intent: «that question's own list»: two questions in one container have no container of their own, so only an explicit tie counts.
+    page, context, found = workday_menus(workday)
+    try:
+        page.eval("""document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div id="pair">
+            <label for="alpha">Alpha question</label><button type="button" id="alpha" aria-haspopup="listbox">Select One</button>
+            <label for="beta">Beta question</label><button type="button" id="beta" aria-haspopup="listbox">Select One</button></div>`);
+          document.getElementById('beta').addEventListener('click', () => {
+            const list = document.createElement('ul'); list.setAttribute('role', 'listbox');
+            const o = document.createElement('li'); o.setAttribute('role', 'option'); o.textContent = 'Yes'; list.append(o);
+                        document.getElementById('pair').append(list); });
+          document.getElementById('alpha').addEventListener('click', () => { setTimeout(() => document.getElementById('beta').click(), 30); });  // the page opens the neighbour's list""", context)
+        alpha = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["label"] == "Alpha question")
+        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(alpha['id'])}, action: 'fill', value: 'Yes', label: 'Alpha question'}}], null)", context, wait=True)
+        assert results[0]["done"] is False
+        assert "Yes" not in page.eval("window.clickLog")  # the neighbour's option was never pressed
+    finally:
+        page.close()
+
+
+def test_two_options_that_the_approved_equality_reads_as_one_are_never_chosen(workday):
+    # Intent: option equality is the one of the standing answers (Straße is Strasse), so two such options are twins and none is chosen.
+    page, context, found = workday_menus(workday)
+    try:
+        page.eval("document.getElementById('state').dataset.options = 'Straße|Strasse'")
+        state = next(f for f in found if f["label"] == "State")
+        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(state['id'])}, action: 'fill', value: 'Strasse', label: 'State'}}], null)", context, wait=True)
+        assert results[0]["done"] is False and page.eval("'state' in window.reactState") is False
+    finally:
+        page.close()
+
+
+def test_a_search_box_that_is_no_question_does_not_make_a_step_a_form(workday):
+    # Intent: a vacancy search box outside any multiselect container is not a Workday question, so it starts no fill.
+    page, context, found = workday_menus(workday)
+    try:
+        page.eval("document.body.innerHTML = '<input data-automation-id=\"searchBox\" type=\"text\" aria-label=\"Search jobs\">'", context)
+        assert page.eval("MiBusquedaForm.hasForm()", context) is False
+    finally:
+        page.close()
+
+
+def test_a_person_who_types_in_the_search_box_while_hunter_waits_keeps_the_box_and_the_focus(workday):
+    # Intent: keys of the person's own (real browser input, not a script) end Hunter's attempt: nothing is chosen, their text is not
+    # cleared and the box keeps the focus they are typing in.
+    page, context, found = workday_menus(workday)
+    try:
+        hear = next(f for f in found if f["label"].startswith("How Did"))
+        page.eval("window.slow = true")
+        page.eval(f"window.job = MiBusquedaForm.apply([{{id: {json.dumps(hear['id'])}, action: 'fill', value: 'LinkedIn', label: 'How Did You Hear About Us?'}}], null)", context)
+        page.wait("document.getElementById('hear-search').value === 'LinkedIn'")
+        page.eval("document.getElementById('hear-search').select()")
+        page.chrome.send("Input.insertText", {"text": "LinkedIn"}, page.session)  # the person types the very same text over it
+        results = page.eval("window.job", context, wait=True)
+        assert results[0]["done"] is False
+        assert page.eval("document.getElementById('hear-search').value") == "LinkedIn"
+        assert page.eval("document.activeElement.id") == "hear-search"
+        assert page.eval("document.querySelector('[data-automation-id=selectedItem]') === null") is True
+    finally:
+        page.close()
+
+
+def test_a_list_that_closes_when_the_search_box_loses_focus_is_still_open_when_hunter_chooses(workday):
+    # Intent: Hunter never makes the box lose focus while it searches, so a list that closes on blur is still there to choose from.
+    page, context, found = workday_menus(workday)
+    try:
+        hear = next(f for f in found if f["label"].startswith("How Did"))
+        page.eval("window.closeOnBlur = true")
+        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(hear['id'])}, action: 'fill', value: 'LinkedIn', label: 'How Did You Hear About Us?'}}], null)", context, wait=True)
+        assert results[0]["done"] is True
     finally:
         page.close()

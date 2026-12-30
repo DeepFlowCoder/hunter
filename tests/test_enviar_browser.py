@@ -13,7 +13,7 @@ import pytest
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
 
 pytestmark = needs_chrome
-FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
+FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form_workday.js", "form.js"))  # the window injects both, in this order
 SEND_JS = (EXTENSION.parent / "tooling" / "enviar_ventana.js").read_text(encoding="utf-8")
 DESTINATIONS = ["file:///jobs/1234567/applications"]
 TRACK = "track: true, vacancy: " + json.dumps({"destinations": DESTINATIONS})

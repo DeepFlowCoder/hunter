@@ -167,8 +167,9 @@ def test_pressing_the_button_gives_the_page_to_open_and_a_pass_only_for_a_role_b
     assert a.passes.expires(ahead) is None
     status, answer = win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
     assert status == 200 and answer["url"] == FORM_URL and answer["company"] == "Example Co"
-    window_js, form_js, bridge = answer["scripts"]
+    window_js, workday_js, form_js, bridge = answer["scripts"]
     assert window_js == (prefill.EXTENSION_DIR / "form_window.js").read_text()
+    assert workday_js == (prefill.EXTENSION_DIR / "form_workday.js").read_text()
     assert form_js == (prefill.EXTENSION_DIR / "form.js").read_text() and "HunterPuente" in bridge
     assert a.passes.expires(role) is not None
     assert "abierto en Hunter" in running.browser.get("/por-enviar")[2]

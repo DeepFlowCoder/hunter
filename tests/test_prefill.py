@@ -722,7 +722,7 @@ def test_the_worker_injects_only_after_the_press_and_only_into_an_https_page_tha
     assert out["press1"]["ok"] is True
     for tab in "2345678":
         assert "Solo lleno páginas https" in out["press" + tab]["error"], tab
-    assert seen["injected"] == [{"target": {"tabId": 1}, "files": ["form.js", "content.js"]}]
+    assert seen["injected"] == [{"target": {"tabId": 1}, "files": ["form_workday.js", "form.js", "content.js"]}]
     assert out["afterClick"]["ok"] is True
     (path, body), = seen["fetched"]  # the one fill after the press: no value was asked for before it or elsewhere
     assert path.endswith("/llenar/valores") and body["pagina"] is True and body["role"] == "k1"
@@ -745,6 +745,7 @@ def test_extension_code_never_submits_opens_linkedin_or_clicks_outside_the_one_h
                           "linkedin.com/", "window.open", "location.href =", "location.assign", "PointerEvent",
                           "initMouseEvent", "TouchEvent", "execCommand"):
             assert forbidden not in text, (name, forbidden)
+        assert "(?<" not in text, name  # a look-behind keeps WebKit before Safari 16.4 from loading the whole script
         # Only the worker injects, and only for the tab the person pressed Llenar on (see the worker probe above).
         assert ("executeScript" in text) == (name == "worker.js"), name
         if name != "form.js":
@@ -900,3 +901,17 @@ def test_two_answers_that_differ_only_by_a_symbol_are_both_kept_and_other_menus_
     other = [{"id": "f1", "kind": "menu", "type": "combobox", "name": "", "label": "Preferred shift (required)", "options": []}]
     answers = [{"question": "Preferred shift", "answer": "Remote", "scope": "all", "kind": "choice"}]
     assert prefill.plan(other, {**ANA, "answers": answers}, "k", "lever")[0]["value"] == "Remote"
+
+
+def test_pending_questions_that_differ_only_by_a_symbol_stay_two_and_each_is_filled_from_its_own_answer(tmp_path):
+    # Intent: the normal route (questions left to the person, answered in Mis datos) keeps C++ and C# apart from first sight to the fill.
+    pend, store = tmp_path / "preguntas.json", tmp_path / "postular.yaml"
+    menu = lambda n, label: {"id": n, "kind": "menu", "type": "listbox", "name": "", "label": label, "options": []}
+    fields = [menu("f1", "Experience with C#"), menu("f2", "Experience with C++")]
+    decisions = prefill.plan(fields, {**ANA, "answers": []}, "k", "workday")
+    prefill.remember(fields, [{**d, "reason": "desconocida"} for d in decisions], {"key": "k", "company": "Example"}, "2026-01-01", pend)
+    assert sorted(x["question"] for x in prefill.pending(pend)) == ["Experience with C#", "Experience with C++"]
+    prefill.save_answer("Experience with C#", "Yes", "all", "choice", store)
+    prefill.save_answer("Experience with C++", "No", "all", "choice", store)
+    answers = prefill.load_data(store)["answers"]
+    assert [d["value"] for d in prefill.plan(fields, {**ANA, "answers": answers}, "k", "workday")] == ["Yes", "No"]
