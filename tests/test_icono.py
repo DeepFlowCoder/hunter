@@ -123,9 +123,10 @@ def test_iphone_app_icon_is_what_app_store_connect_accepts():
     sources = [ROOT / "ios" / (s if isinstance(s, str) else s["path"]) for s in app["sources"]]
     assert any(iconset.is_relative_to(source) for source in sources)  # the target compiles the catalog
     images = json.loads((iconset / "Contents.json").read_text())["images"]
-    ios = [i for i in images if (i.get("idiom"), i.get("platform"), i.get("size")) == ("universal", "ios", "1024x1024")]
-    assert len(ios) == 1  # the single image iOS draws every size from
-    data = (iconset / ios[0]["filename"]).read_bytes()
+    default = [i for i in images if not i.get("appearances")
+               and (i.get("idiom"), i.get("platform"), i.get("size")) == ("universal", "ios", "1024x1024")]
+    assert len(default) == 1  # the default icon iOS draws every size from; dark or tinted variants may sit beside it
+    data = (iconset / default[0]["filename"]).read_bytes()
     width, height, depth, color_type = struct.unpack(">IIBB", data[16:26])
     assert (width, height, depth, color_type) == (1024, 1024, 8, 2)  # RGB: no alpha channel
     raw = zlib.decompress(b"".join(data[p + 8:p + 8 + s] for p, s, k in _chunks(data) if k == b"IDAT"))
