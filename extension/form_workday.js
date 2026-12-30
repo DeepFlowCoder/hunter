@@ -9,6 +9,7 @@ globalThis.MiBusquedaWorkday = (k) => {
   // takes typed text before it offers options. Only the page's top frame counts.
   const PROMPT = "[data-automation-id=multiSelectContainer]";
   const inWorkday = () => window === window.top && /^[a-z0-9-]+\.(?:wd\d+\.)?myworkdayjobs\.com$/i.test(location.hostname);
+  const on = inWorkday;
   const isDropdown = (n) => n instanceof HTMLButtonElement && inWorkday() && (n.getAttribute("aria-haspopup") || "").toLowerCase() === "listbox";
   const promptOf = (n) => (n instanceof HTMLInputElement && inWorkday() && n.getAttribute("data-automation-id") === "searchBox" ? n.closest(PROMPT) : null);
   // Only a whole «nothing chosen» text counts as empty: an answer that merely starts with «Select» is the person's.
@@ -25,11 +26,11 @@ globalThis.MiBusquedaWorkday = (k) => {
     return false;
   }
   // Question and option equality, as `N` of tooling/respuestas_datos.py judges it: whole text, NFKC, case-folded, accents dropped only from
-  // Latin letters, a dash between letters read as a space, the right quote as an apostrophe, edge punctuation ignored. Lower-casing plus
-  // ß, ẞ and ς folded by hand is Python's casefold for these (Straße and Straẞe equal Strasse; dotless ı stays apart from i).
+  // Latin letters, a dash between letters read as a space, the right quote as an apostrophe, edge punctuation ignored. Case folding is
+  // upper- then lower-casing, twice (Straße, Straẞe and ᾳ expand as Python's casefold does), with the dotless ı held apart from i, which casefold keeps apart.
   // No look-behind: WebKit before Safari 16.4 would not load the script.
   const same = (a, b) => {
-    const form = (t) => clean(t).normalize("NFKC").toLowerCase().replace(/[\u00df\u1e9e]/g, "ss").replace(/\u03c2/g, "\u03c3").replace(/\u2019/g, "'").normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC")
+    const form = (t) => clean(t).normalize("NFKC").replace(/\u0131/g, "\ue000").replace(/\u2019/g, "'").toUpperCase().toLowerCase().toUpperCase().toLowerCase().normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC")
       .replace(/([\p{L}\p{N}_])[\u2010-\u2015-](?=[\p{L}\p{N}_])/gu, "$1 ").replace(/\s+/g, " ").replace(/^[\s.,:;!?\u00bf\u00a1*"']+|[\s.,:;!?\u00bf\u00a1*"']+$/g, "");
     return form(a) === form(b) && form(a) !== "";
   };
@@ -69,7 +70,8 @@ globalThis.MiBusquedaWorkday = (k) => {
   function listFor(control, before, owner) {
     const ids = [...new Set(`${control.getAttribute("aria-controls") || ""} ${control.getAttribute("aria-owns") || ""}`.split(/\s+/).filter(Boolean))];
     if (ids.length) {
-      const named = [...new Set(ids.map((id) => document.getElementById(id)))].filter((n) => n && n.getAttribute("role") === "listbox" && visible(n) && !before.has(n));
+      const named = [...new Set(ids.map((id) => document.getElementById(id)))].filter((n) => n && n.getAttribute("role") === "listbox" && visible(n) && !before.has(n)
+        && document.querySelectorAll(`[aria-controls~="${CSS.escape(n.id)}"], [aria-owns~="${CSS.escape(n.id)}"]`).length === 1);  // two controls naming one list: no one in particular opened it
       return named.length === 1 ? named[0] : null;
     }
     const tied = (n) => (alone(owner, [control]) && owner.contains(n)) || (control.id && String(n.getAttribute("aria-labelledby") || "").split(/\s+/).includes(control.id));
@@ -93,9 +95,11 @@ globalThis.MiBusquedaWorkday = (k) => {
   // the person's, and the button, its answer and its question are checked again before the option is pressed: a page may reuse the
   // button for another question while the list opens.
   async function chooseDropdown(button, value, label, stop = () => false, asked = label) {
-    const free = () => usable(button) && EMPTY_MENU.test(clean(button.textContent)) && same(dropdownLabel(button, true), asked);
+    const owner = button.parentElement || button;
+    const free = () => isDropdown(button) && (button.parentElement || button) === owner && !isDate(button, asked) && usable(button)
+      && EMPTY_MENU.test(clean(button.textContent)) && same(dropdownLabel(button, true), asked);
     if (!free()) return false;
-    const [owner, before] = [button.parentElement || button, listboxes()];
+    const before = listboxes();
     if (!press(button, { kind: "open", owner, label })) return false;
     const { box, wanted } = await awaitOption(() => (button.isConnected ? listFor(button, before, owner) : null), value, stop);
     if (!wanted || !free() || !press(wanted, { kind: "option", owner, listbox: box, label })) {
@@ -157,6 +161,6 @@ globalThis.MiBusquedaWorkday = (k) => {
   const present = () => inWorkday() && (buttons().length > 0
     || [...document.querySelectorAll("[data-automation-id=searchBox]")].some((n) => promptOf(n) && visible(n) && labelOf(n, true) && !left(n)));
   const signature = (el) => (el instanceof HTMLButtonElement ? dropdownLabel(el) : promptOf(el) ? labelOf(el) : null);
-  return { isDropdown, isPrompt: (n) => Boolean(promptOf(n)), left, type: (n) => (isDropdown(n) ? "listbox" : promptOf(n) ? "prompt" : ""), isMenu: (n) => isDropdown(n) || Boolean(promptOf(n)), dropdowns, label: (t) => dropdownLabel(t, true),
+  return { isDropdown, on, isPrompt: (n) => Boolean(promptOf(n)), left, type: (n) => (isDropdown(n) ? "listbox" : promptOf(n) ? "prompt" : ""), isMenu: (n) => isDropdown(n) || Boolean(promptOf(n)), dropdowns, label: (t) => dropdownLabel(t, true),
     answered, shown, choose, present, signature };
 };

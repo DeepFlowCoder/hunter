@@ -61,13 +61,13 @@ ROBOTS = re.compile(r"\bfor\s+robots?\s+only\b|\brobots?\s+only\b|\b(?:this|the)
                     r"|\bif\s+you(?:'|\u2019)?re\s+(?:a\s+)?human\b", re.I)
 
 
-MARKERS = re.compile(r"\(\s*(?:required|optional|obligatorio|opcional|requerido)\s*\)|\b(?:required|optional|obligatorio|opcional|requerido)\b", re.I)
+MARKERS = re.compile(r"(?:\s*\(\s*(?:required|optional|obligatorio|opcional|requerido)\s*\)|\s+(?:required|optional|obligatorio|opcional|requerido))+\s*$", re.I)
 
 
 def qid(question, cleaned):
     """The identity of a question for its saved answer and its pending entry: its cleaned words, plus its exact form (`N`) whenever
-    that is not what the cleaned words alone give (C++ against C#, 1.2 against 1-2), so two questions Workday's menus tell apart keep
-    their own answer. A required or optional marker is no part of the question. Other portals still pair answers by the cleaned
-    words (`prefill._saved`)."""
-    exact = N(MARKERS.sub(" ", question))
+    that is not what the cleaned words alone give (C++ against C#, 1.2 against 1-2, «required overtime» against «optional overtime»),
+    so two questions Workday's menus tell apart keep their own answer. Only a marker closing the question is no part of it. Other
+    portals still pair answers by the cleaned words (`prefill._saved`)."""
+    exact = N(MARKERS.sub("", question.strip().rstrip("?:*. ")))
     return cleaned if exact == N(cleaned) else f"{cleaned}|{exact}"

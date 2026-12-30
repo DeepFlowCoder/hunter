@@ -493,10 +493,10 @@ fuera de la lista (arriba) ya están.
   exists for its label). `press()` opens that question's own list and chooses the single option whose text equals the
   answer exactly (case, accents and edge punctuation aside, so C++ is not C#; Mis datos keeps both answers apart), but only from a list tied to that question (named by its `aria-controls`, `aria-owns` or `aria-labelledby`, or drawn inside the question's own container): an untied new list is not chosen. In a prompt it types only that text into
   the search box and takes it back out when that option does not appear. A menu that already shows an answer, a prompt
-  whose box is not empty, two equal options (ẞ equals ss, dotless ı is not i), a list the neighbouring menu opened, or
+  whose box is not empty, two equal options (ẞ equals ss, dotless ı is not i), a list the neighbouring menu opened (or one that two menus name together), or
   two lists that appear at once are left to the person; a menu or prompt already answered is not even listed, so it is
-  never a pending question. A decision is dropped when the page reuses its control as another kind of field or
-  for another question, before any write and before taking typed text back. Dates (their search boxes included) and «Add»
+  never a pending question. A decision is dropped when the page reuses its control as another kind of field, moves it into a date or
+  asks another question (including after a later reading renumbered the controls), before any write and before taking typed text back. Dates (their search boxes included) and «Add»
   are theirs, and `press()` refuses any Submit, Save, Next, Continue, Add or Review button. The form agent
   (`agente_formulario`) never sees them (`scopeIds` leaves out both kinds).
 - What Workday's application steps look like, as read without values: a menu button's accessible name carries the
@@ -534,6 +534,7 @@ Pruebas:
   código de la extensión (todo clic pasa por `press()`), el filtro de hosts
   del service worker y su sonda de la inyección (solo tras pulsar, solo https,
   nunca LinkedIn).
+- `tests/test_prefill_workday.py`: Workday's menus and prompts in headless Chrome against `workday-menus.html`.
 - `tests/test_prefill_extension.py`: Chrome sin interfaz contra páginas
   sintéticas de los ocho sistemas (más una de Greenhouse con listas
   react-select y botones Sí/No, y un Workday de dos pasos) en

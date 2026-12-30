@@ -664,7 +664,8 @@
           }
           if (answered(target)) continue;
         }
-        if (wd.type(target) !== (["listbox", "prompt"].find((t) => t === (entries.get(d.id) || {}).type) || "")) { results.push({ ...d, key, done: false }); continue; }  // the page reused the control for another kind
+        // On a Workday page a decision is for the question it was made about: another reading may have renumbered the controls
+        if (wd.type(target) !== (["listbox", "prompt"].find((t) => t === (entries.get(d.id) || {}).type) || "") || (wd.on() && d.label && clean(d.label) !== clean(labels.get(d.id)))) { results.push({ ...d, key, done: false }); continue; }  // the page reused the control for another kind
         if (wd.isMenu(target) && answered(target)) continue;
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
