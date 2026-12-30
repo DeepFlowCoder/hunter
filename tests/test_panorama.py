@@ -251,9 +251,13 @@ def test_a_case_opened_from_panorama_keeps_the_funnel_with_its_points_and_replac
     for paired in (True, False):
         page = _case_on_phone(running, "curso", key, phone_session=paired)
         funnel = page.split("<section class=pano-side id=caso-lugar>")[0]
-        assert funnel.count("<li><a class=\"band") == 7 and "<a class=\"pn-row" not in page.split("<section class=pano-side id=caso-lugar>")[1] and "pano-pause" in funnel
+        assert funnel.count("<li><a class=\"band") == 7 and "<a class=\"pn-row" not in page.split("<section class=pano-side id=caso-lugar>")[1] and "<button type=button class=pano-pause" not in funnel and "data-still" in funnel
         counts = [int(n) for n in re.findall(r'class=band-n>(\d+)<', funnel)]
         assert counts == [2, 1, 0, 0, 0, 0, 0]  # the sample's two roles to decide and the one just sent to prepare, whatever etapa the link carried
+        marked = re.findall(r'<a class="band on"[^>]*aria-label="([^"]*)"', funnel)
+        assert len(marked) == 1 and marked[0].startswith("Preparando,")  # where the role stands, not the etapa=2 the link carried
+        assert re.search(r'<a href="/\?carril=panorama" aria-current=page>Panorama</a>', page)  # the active view is Panorama
+        assert page.index("<section class=pano ") < page.index("<details class=pano-week>")  # the week stays at the foot
         lit = [html.unescape(k) for k in re.findall(r'<g class="pn-pt[^"]*is-focus[^"]*" data-k="([^"]*)"', funnel)]
         assert set(lit) == {key}  # the role's own point, and only it, is lit
 
@@ -277,6 +281,13 @@ def test_the_reading_of_the_drawing_follows_the_saved_choices_and_the_miniatures
     held = panorama_ui._mini(_point(1, state="pausa"), pref, {"p": "s"})
     assert "glyph" in held and "is-held" in held and "<rect" in held  # a square: the type's own shape, not the default circle
     assert "glyph" not in panorama_ui._mini(_point(1, state="marcha"), pref, {})
+
+
+def test_the_strip_of_a_case_draws_the_figure_of_its_type_and_not_the_default_circle(monkeypatch):
+    monkeypatch.setattr(vistas, "panorama_ver", lambda path=None: {"color": "estado", "forma": "tipo", "agrupar": "juntas", "etiqueta": "empresa"})
+    point = _point(1, state="marcha")
+    strip = panorama_ui.back_strip({"desde": "panorama", "k": point["key"]}, [point], {"p": "s"})
+    assert "<rect" in strip.split("<svg", 1)[1]
 
 
 def test_the_fold_opens_on_the_focused_row_and_a_stage_link_lands_on_its_list():

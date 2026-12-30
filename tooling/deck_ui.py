@@ -119,9 +119,10 @@ def card_html(r, csrf, back, profiles=()):
             f"<div class=deck-form>{_gate(r, csrf, back)}</div></article>")
 
 
-def deck_html(roles, csrf, back, profiles, nonce, after=""):
+def deck_html(roles, csrf, back, profiles, nonce, after="", embedded=False):
     """The deck, its three buttons with their keys, the one-time touch hint, the shared notice and the script.
-    `after` is the line under the deck's end."""
+    `after` is the line under the deck's end; `embedded` is the deck drawn inside Panorama, where its keys act only
+    while the focus is in it and its bar and notice stay in its own place."""
     shown = roles[:MAX_CARDS]
     cards = "".join(card_html(r, csrf, back, profiles) for r in shown)
     if not roles:
@@ -134,7 +135,7 @@ def deck_html(roles, csrf, back, profiles, nonce, after=""):
     more = (f"<a class=\"btn t\" href=\"{_e(back)}\">Seguir con las siguientes</a>" if len(roles) > len(shown) else "")
     links = ("<div class=acts><a href=/decidir>Ver todas</a>"
              "<a href=\"/por-enviar?elegir=1\">Preparar varias en tanda</a></div>")
-    return (f"<div class=deck id=deck data-wait={WAIT_MS}>"
+    return (f"<div class=deck id=deck data-wait={WAIT_MS}{' data-embedded' if embedded else ''}>"
             f"<div class=deck-stage>{cards}</div>"
             f"<div class=\"deck-end{'' if roles else ' on'}\">"
             f"{f'<p class=done><span aria-hidden=true>✓</span> {end}</p>' if end else ''}{more}{links}{after}</div>"
@@ -303,6 +304,7 @@ const deck = document.getElementById('deck');
 if (!deck) return;
 deck.classList.add('live');
 deck.tabIndex = 0;
+if (deck.hasAttribute('data-embedded')) deck.focus({preventScroll: true});
 const stage = deck.querySelector('.deck-stage'), gate = deck.querySelector('.deck-gate');
 const say = deck.querySelector('.deck-say'), undoBtn = deck.querySelector('[data-undo]');
 const openLink = deck.querySelector('.deck-open'), recover = deck.querySelector('.deck-recover');
@@ -415,6 +417,7 @@ const outbox = hunterSender({
   accepted: (item, said) => {
     info = {text: said.mensaje, k: item.d === 'aplicar' ? item.card.dataset.k : ''};
     if (said.aviso) warn = {text: said.mensaje, k: item.card.dataset.k};
+    document.dispatchEvent(new CustomEvent('hunter:decided', {detail: {k: item.card.dataset.k, d: item.d, text: said.mensaje}}));
   },
   refused: async (item, said) => {
     const back = await offer(item.card.dataset.k);
@@ -530,6 +533,7 @@ document.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
   const t = e.target;
   if (t instanceof Element && t.closest('input,select,textarea,[contenteditable],nav')) return;
+  if (deck.hasAttribute('data-embedded') && !deck.contains(t)) return;  // inside Panorama only the deck's own focus decides
   if (!gate.hidden || document.querySelector('dialog[open]')) return;
   const act = {ArrowRight: 'aplicar', ArrowLeft: 'descartar', ArrowUp: 'despues', a: 'aplicar', d: 'descartar', g: 'despues'}[e.key.toLowerCase()] || ({ArrowRight: 'aplicar', ArrowLeft: 'descartar', ArrowUp: 'despues'})[e.key];
   if (act) { e.preventDefault(); decide(act); }

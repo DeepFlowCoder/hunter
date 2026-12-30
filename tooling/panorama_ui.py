@@ -35,7 +35,7 @@ def case_url(p, q):
     """The role's own case, remembering where it came from so the case can lead back."""
     keep = {"desde": "panorama", "etapa": str(p["stage"]), "q": q.get("q", "")}
     extra = "".join(f"&{k}={urllib.parse.quote(v, safe='')}" for k, v in keep.items() if v != "")
-    return p["href"] + extra
+    return p["href"] + extra + "#caso-lugar"  # on a phone the case sits below the seven bands: land on it
 
 
 def stage_of(q):
@@ -154,10 +154,10 @@ def _tag(p, pref):
             "nada": ""}[pref["etiqueta"]]
 
 
-def _band(i, points, pref, kinds, comet, q, state, tag_point):
+def _band(i, points, pref, kinds, comet, q, state, tag_point, current):
     n = len(points)
     name = panorama.STAGES[i]
-    on = stage_of(q) == i
+    on = current == i
     tag = _tag(tag_point, pref) if tag_point else ""
     label = f"{name}, {n} {'oportunidad' if n == 1 else 'oportunidades'}{', ' + tag if tag else ''}. Abrir su lista."
     disc = _disc(points, i, pref, kinds, comet, state) if points else (
@@ -250,14 +250,16 @@ def lane(points, q, csrf, pref, comet, kinds=None, case=None):
     found = panorama.search(in_stage, query) if query else in_stage
     state = {"q": {p["key"] for p in found} if query and stage is not None else None, "foco": q.get("k", "") if case is not None else q.get("foco", ""),
              "resalta": q.get("resalta", "")}
+    # The stage the funnel marks is where the role stands now; the stage in the address is only where the way back goes.
+    current = stage if case is None else next((p["stage"] for p in points if p["key"] == q.get("k")), None)
     bands = "".join(_band(i, stages[i], pref, kinds, comet, q, state if i == stage else {**state, "q": None},
-                          panorama.arrange(stages[i], pref["agrupar"])[0] if stages[i] else None)
+                          panorama.arrange(stages[i], pref["agrupar"])[0] if stages[i] else None, current)
                     for i in range(len(panorama.STAGES)))
-    still = " data-still" if stage is not None else ""
+    still = " data-still" if stage is not None or case is not None else ""
     side = (f'<section class=pano-side id=caso-lugar>{case}</section>' if case is not None else
             _side(stage, in_stage, found, pref, kinds, comet, q, state) if stage is not None else
             '<p class="hint pano-hint">Toca una etapa para elegir una oportunidad por su nombre.</p>')
-    pause = "" if stage is not None else '<button type=button class=pano-pause data-pause hidden aria-pressed=false>Pausar giro</button>'
+    pause = "" if stage is not None or case is not None else '<button type=button class=pano-pause data-pause hidden aria-pressed=false>Pausar giro</button>'
     head = (f'<div class=pano-bar><p class=hint>{_reading(pref)}</p>{pause}{_ver(csrf, pref)}</div>')
     return (f'<section class=pano data-pano{still} aria-label="Panorama de tus oportunidades">{head}'
             f'<div class=pano-grid><div class=pano-funnel><ol class=bands>{bands}</ol>{_legend(points, pref, q)}</div>{side}</div></section>')
@@ -347,6 +349,20 @@ const tick = now => {
 };
 const wake = () => { if (!frame && moving()) frame = requestAnimationFrame(tick); };
 for (const p of points) { const [x, y] = where(p, 0); p.x = x; p.y = y; }
+// A decision the embedded deck had Hunter confirm changes the funnel: the page is loaded again once the server has
+// answered (never while Deshacer can still take it back) and says what Hunter answered.
+document.addEventListener('hunter:decided', ev => {
+  try { sessionStorage.setItem('pano-said', ev.detail.text || ''); } catch (e) { /* private mode: no sentence */ }
+  location.reload();
+});
+let said = null;
+try { said = sessionStorage.getItem('pano-said'); sessionStorage.removeItem('pano-said'); } catch (e) { said = null; }
+if (said) {
+  const note = document.createElement('p');
+  note.className = 'flash'; note.setAttribute('role', 'status'); note.textContent = said;
+  const side = root.querySelector('.pano-side');
+  if (side) side.prepend(note);
+}
 root.addEventListener('pointermove', ev => {
   if (ev.pointerType === 'touch') return;
   const svg = ev.target.closest('.band') && ev.target.closest('.band').querySelector('.disc');

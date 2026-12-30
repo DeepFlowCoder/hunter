@@ -83,6 +83,14 @@ def panorama(tmp_path_factory):
 
 
 @pytest.fixture
+def fresh_panorama(tmp_path_factory):
+    """Its own server: a test that decides a role must not change the counts the shared one's journeys read."""
+    server = Hunter("panorama", tmp_path_factory.mktemp("panorama-fresh"))
+    yield server
+    server.stop()
+
+
+@pytest.fixture
 def person(tmp_path):
     """A signed-out Chrome at 1280x800: person.go(server) signs in with a one-time link."""
     chrome = Chrome(tmp_path / "profile")
@@ -387,6 +395,13 @@ def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_take
         person.navigated(lambda: _tap(person, ".pn-row", number))
         cases.append((person.where(), person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').textContent")))
         assert "‹ Panorama" in person.sees()
+        # the opened role's strip and title are in view on arrival, without the page being scrolled by the test
+        assert person.page.eval("(() => { const r = document.querySelector('.pano-back').getBoundingClientRect(); return r.top >= -1 && r.bottom <= innerHeight; })()")
+        # a stage name in focus is not the deck: its arrow keys decide nothing for the open role
+        person.page.eval("document.querySelector('.band').focus()")
+        _press(person, "ArrowLeft", "ArrowLeft", 37)
+        time.sleep(0.4)
+        assert person.page.eval("document.querySelectorAll('.deck-card[data-leaving]').length") == 0
         person.navigated(lambda: _tap(person, ".pano-back a"))
         assert "q=Lumbre" in person.where() and "etapa=0" in person.where() and person.page.eval("Boolean(document.querySelector('.pn-row.on'))")
         # coming back leaves the keyboard on the row that was opened, in view
@@ -550,12 +565,16 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     person.page.goes(press)
     send("Emulation.setScriptExecutionDisabled", {"value": False})
     assert "carril=curso" in person.where() and urllib.parse.quote(first_row, safe="") in person.where()
-    assert first_title in person.page.eval("document.querySelector('.case h2').textContent + document.querySelector('.pano-back').textContent")
-    assert person.page.eval("document.querySelectorAll('.case form button').length") > 0  # the received case carries its own actions
+    assert first_title in person.page.eval("document.querySelector('#caso-t').textContent")  # the case's own heading, not the strip's
+    sent = person.page.eval("[...document.querySelectorAll('.case form input[name=k]')].map(i => i.value)")
+    assert sent and set(sent) == {first_row}  # every action of the received case is for the chosen role
     # a saved Ver survives a reload and changes the drawing's explanation, its legend, the shapes and the labels
     person.visit("/?carril=panorama")
-    shapes = ("Object.fromEntries([...document.querySelectorAll('.bands .pn-pt')].map(e => [e.dataset.k,"
-              " (e.querySelector('path:not(.glyph), rect, circle:not(.pn-ring)') || {}).tagName]))")
+    shapes = ("Object.fromEntries([...document.querySelectorAll('.bands .pn-pt')].map(e => [e.dataset.k, (() => {"
+              " const c = [...e.children].find(x => ['path', 'rect', 'circle'].includes(x.tagName) && !x.classList.contains('pn-ring') && !x.classList.contains('glyph'));"
+              " return c ? c.tagName + (c.getAttribute('d') || '').replace(/[0-9.]+/g, '#') : ''; })()]))")
+    order = "[...document.querySelectorAll('.bands>li')[1].querySelectorAll('.pn-pt')].map(e => e.dataset.k)"
+    ordered = person.page.eval(order)
     drawn = person.page.eval(shapes)
     before = person.page.eval("[...document.querySelectorAll('.band-tag')].map(e => e.dataset.rest)")
     person.page.eval("document.querySelector('.pano-ver').open = true; for (const [n, v] of [['color', 'encaje'], ['forma', 'tipo'], ['agrupar', 'tipo'], ['etiqueta', 'puntaje']])"
@@ -567,4 +586,25 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     assert "la forma el tipo de puesto" in person.sees()
     after = person.page.eval("[...document.querySelectorAll('.band-tag')].map(e => e.dataset.rest)")
     assert after != before and all("punto" in t or t == "Sin puntaje" for t in after if t)
-    assert person.page.eval(shapes) != drawn and len(set(person.page.eval(shapes).values())) > 1  # shape now follows the type of role
+    follows = person.page.eval(shapes)
+    assert follows != drawn and len(set(follows.values())) > 1 and "" not in follows.values()  # shape now follows the type of role
+    grouped = person.page.eval(order)
+    assert grouped != ordered and len({follows[k] for k in grouped}) > 1  # Agrupar moved the points of the stage
+    runs = sum(follows[a] != follows[b] for a, b in zip(grouped, grouped[1:]))
+    assert runs <= len({follows[k] for k in grouped}) - 1  # and each type sits together
+
+
+def test_a_discard_hunter_confirms_inside_the_funnel_takes_the_role_out_of_it_and_says_what_was_answered(fresh_panorama, person):
+    """Protects: the review's finding that a confirmed Descartar left its point, count and strip in the funnel."""
+    _on_a_phone(person)
+    person.go(fresh_panorama, "/?carril=panorama&etapa=0")
+    person.navigated(lambda: _tap(person, ".pn-row", 5))
+    before = person.page.eval("+document.querySelector('.bands>li .band-n').textContent")
+    gone = urllib.parse.unquote(person.where().split("k=")[1].split("&")[0])
+    assert person.page.eval(f"document.querySelectorAll('.pn-pt[data-k=\"{gone}\"]').length") > 0
+    person.page.eval("document.getElementById('deck').dataset.wait = '100'")
+    person.page.eval("document.querySelector('[data-act=descartar]').click()")
+    person.page.wait("document.querySelector('.pano-side .flash')", timeout=20)
+    assert person.page.eval("+document.querySelector('.bands>li .band-n').textContent") == before - 1
+    assert person.page.eval(f"document.querySelectorAll('.pn-pt[data-k=\"{gone}\"]').length") == 0
+    assert "ya salió de esta lista" in person.sees()

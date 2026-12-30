@@ -15,7 +15,8 @@ import urllib.parse
 
 from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui,
                      documents, failures, funnel_metrics, grouping, interviews, mail_recruiters, mail_replies,
-                     ofertas, outreach, panorama, panorama_ui, proceso_ui, state_file, survey, ui_text, vistas, workflow)
+                     ofertas, outreach, panorama, panorama_ui, proceso_ui, second_reader, state_file, survey, triage, ui_text, vistas,
+                     workflow)
 from tooling.app_core import db_rows
 from tooling.bank_ui import pdf_actions
 from tooling.cards_html import verdict_html, verdict_summary_html
@@ -245,7 +246,7 @@ class Views:
         k = h.q.get("k")
         roles = [r for r in deck if r["key"] == k] if k else deck
         return deck_ui.deck_html(roles, h.sess["csrf"], "/?carril=decidir", profiles, h.nonce,
-                                 after=self._deck_after(moving, held))
+                                 after=self._deck_after(moving, held), embedded=h.q.get("desde") == "panorama" and bool(k))
 
     @staticmethod
     def _row(i, lane, mark):
@@ -529,30 +530,34 @@ class Views:
             body = strip + body
         if inside:
             body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds, case=body)
-        above = self._above(h, cards, rows, candidates, filled=not (lane == "decidir" and deck))
+        view = "panorama" if inside or lane == "panorama" else lane  # the frame follows what is shown: a case in the funnel is Panorama
+        above = self._above(h, cards, rows, candidates, filled=not (view == "decidir" and deck))
         # On a first start the «Empecemos» card already offers the profile; the example warning waits for real roles.
         warning = "" if fresh and "data-card=bring" in above else h._example_warning()
         st = self.app.search.status
-        pano = lane == "panorama"
+        pano = view == "panorama"
         week = self._head(rows, hist, today, fresh, foot="week") if pano else ""
         top = self._head(rows, hist, today, fresh, foot=pano)
-        h.page(lane_href(lane), "Oportunidades",
+        h.page(lane_href(view), "Oportunidades",
                h._gmail_reconnect() + warning + top + above
                + self._mail_asks(h.sess["csrf"], cards, today) + body + week
                + self._offer(h, fresh),
-               script=(SEARCH_SCRIPT if st["running"] else "") + (panorama_ui.SCRIPT if lane == "panorama" else ""))
+               script=(SEARCH_SCRIPT if st["running"] else "") + (panorama_ui.SCRIPT if pano else ""))
 
     def _panorama_points(self, deck, listed, profiles, today):
-        """One point per role for Panorama: the deck's roles to decide, then every role in motion or paused, each with
-        the group and step `proceso_ui.classify` gave it and the triage result `core.score_row` reads for it."""
+        """One point per role for Panorama, also when a case opened from it keeps the funnel around it: the deck's roles to
+        decide, then every role in motion or paused, each with the group and step `proceso_ui.classify` gave it and the
+        triage result `core.score_row` reads for it."""
         recruiters, receipts = mail_recruiters.followed_keys(), outreach.records()
         out = [panorama.point(r, 0, "sin", r["result"], origin_=panorama.origin(r, recruiters), days=None,
                               href=lane_href("decidir", r["key"]), step="Decidir", posting=r.get("posting")) for r in deck]
         rows = ({r["key"]: r for r in core.enriched([i["row"] for i in listed], self.app.targets_path)} if listed else {})
+        # One hash of the profiles and one evaluation key for the whole funnel, as `core.queues` does for its rows.
+        profiles_key, evaluation_key = (second_reader.profiles_hash(profiles), triage.evaluation_key(profiles)) if listed else (None, None)
         for i in listed:
             row = rows.get(i["row"]["key"]) or i["row"]
             try:
-                result = core.score_row(row, profiles, memo=self.app.scores)[1] if row.get("jd_path") else None
+                result = core.score_row(row, profiles, memo=self.app.scores, profiles_key=profiles_key, evaluation_key=evaluation_key)[1] if row.get("jd_path") else None
             except OSError:
                 result = None
             row = {**row, "ref_state": outreach.referral_state(receipts, row["key"])}
