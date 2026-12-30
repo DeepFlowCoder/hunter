@@ -84,8 +84,11 @@ def one_answer(hits, by_menu):
 
 
 def bare(text):
-    """`N` without a closing «(required)», «[optional]» or «*» mark: the presentation an ordinary portal adds, never part of a Workday question."""
-    return re.sub(r"\s*(?:[(\[]\s*(?:required|optional|obligatorio|opcional)\s*[)\]]|\*+)\s*$", "", N(text))
+    """`N` of a question without the presentation a portal adds at its end: «(required)», «[optional]», «(requerido)» or «*», even after the question mark,
+    and a last word «Required» when the question does not end in one (that word then belongs to the question: «Is travel required?»)."""
+    mark = r"(?:required|optional|requerido|obligatorio|opcional)"
+    text = re.sub(rf"\s*(?:[(\[]\s*{mark}\s*[)\]]|\*+)\s*$", "", str(text or "").strip(), flags=re.I)
+    return N(text if re.search(r"[?\uff1f]\s*$", text) else re.sub(rf"\s+{mark}\s*$", "", text, flags=re.I))
 
 
 def pending_match(items, question, group, exact, clean):
