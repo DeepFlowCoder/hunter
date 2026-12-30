@@ -10,7 +10,6 @@ Mac and not in the pull request.
 import base64
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -640,7 +639,7 @@ def test_a_discard_hunter_confirms_inside_the_funnel_takes_the_role_out_of_it_an
     gone = _open_undecided(person, fresh_panorama, 5)
     before = person.page.eval("+document.querySelector('.bands>li .band-n').textContent")
     assert person.page.eval(f"document.querySelectorAll('.pn-pt[data-k=\"{gone}\"]').length") > 0
-    title = person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').textContent.trim()")
+    name = person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"]').dataset.name")
     person.page.eval("document.getElementById('deck').dataset.wait = '100'")
     person.page.eval("document.querySelector('[data-act=descartar]').click()")
     person.page.wait("document.querySelector('.pano-side .flash')", timeout=20)
@@ -648,38 +647,42 @@ def test_a_discard_hunter_confirms_inside_the_funnel_takes_the_role_out_of_it_an
     assert person.page.eval(f"document.querySelectorAll('.pn-pt[data-k=\"{gone}\"]').length") == 0
     assert "ya salió de esta lista" in person.sees()
     flash = person.page.eval("document.querySelector('.pano-side .flash').textContent")
-    assert re.fullmatch(rf"Descartar: Invented Co \d+ — {re.escape(title)}\s*", flash)  # Hunter's own sentence, naming the role it saved
+    assert flash.strip() == f"Descartar: {name}"  # Hunter's own sentence, naming the role it saved
 
 
 def test_a_postular_hunter_confirms_inside_the_funnel_keeps_its_sentence_and_opens_the_role(fresh_panorama, person):
     """Protects: the review's finding that the funnel's refresh kept only the sentence of a Postular: after a normal one
     the notice names the role and keeps «Abrir ahora» to it."""
     key = _open_undecided(person, fresh_panorama, key=fresh_panorama.info["origins"]["k"][0])
-    title = person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').textContent.trim()")
+    name = person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"]').dataset.name")
     _postular_with_reason(person)
     person.page.wait("document.querySelector('.pano-side .flash')", timeout=20)
     flash = person.page.eval("document.querySelector('.pano-side .flash').textContent")
-    assert re.fullmatch(rf"Postular: Invented Co \d+ — {re.escape(title)} Abrir ahora", flash.strip())
+    assert flash.strip() == f"Postular: {name} Abrir ahora"
     assert person.page.eval("document.querySelector('.pano-side .flash a').getAttribute('href')") == f"/vacante?k={quoted(key)}"
 
 
-def test_a_postular_saved_but_not_prepared_keeps_its_link_to_that_role_even_without_tab_storage(unpreparable_panorama, person):
+def test_a_postular_saved_but_not_prepared_keeps_one_notice_with_its_link_also_without_tab_storage(unpreparable_panorama, person):
     """Protects: the review's finding that a Postular Hunter saved but could not prepare lost «Retomar la preparación»
-    on the funnel's refresh, also when the browser refuses to write tab storage (then the notice stays where it is)."""
+    on the funnel's refresh. Without tab storage the page is not loaded again: the deck's own notice stays the only one
+    and the funnel is drawn again from Hunter, with the role in Preparando."""
     first, second = unpreparable_panorama.info["origins"]["k"][:2]
     _open_undecided(person, unpreparable_panorama, key=first)
+    name = person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"]').dataset.name")
     _postular_with_reason(person)
     person.page.wait("document.querySelector('.pano-side .flash')", timeout=20)
-    flash = person.page.eval("document.querySelector('.pano-side .flash').textContent")
-    assert flash.startswith("Postulación guardada: ") and "No pude preparar la carpeta" in flash and flash.strip().endswith("Retomar la preparación")
+    flash = person.page.eval("document.querySelector('.pano-side .flash').textContent").strip()
+    assert flash.startswith(f"Postulación guardada: {name}. No pude preparar la carpeta") and flash.endswith("Retomar la preparación")
     assert person.page.eval("document.querySelector('.pano-side .flash a').getAttribute('href')") == f"/vacante?k={quoted(first)}"
     person.visit(f"/?carril=decidir&k={quoted(second)}&desde=panorama&etapa=0&foco={quoted(second)}")
+    stage = "[...document.querySelectorAll('.bands>li')].findIndex(li => li.querySelector('.pn-pt[data-k=\"%s\"]'))" % second
+    assert person.page.eval(stage) == 0
     person.page.eval("window.alive = true; Storage.prototype.setItem = () => { throw new Error('no storage'); }")
     _postular_with_reason(person)
-    person.page.wait("document.querySelector('.pano-side .flash')", timeout=20)
-    assert person.page.eval("window.alive") is True  # the page was not loaded again, so the notice was not lost
-    assert person.page.eval("document.querySelector('.pano-side .flash a').getAttribute('href')") == f"/vacante?k={quoted(second)}"
-    assert person.page.eval("document.querySelector('.pano-side .flash a').textContent") == "Retomar la preparación"
+    person.page.wait(f"{stage} === 1", timeout=20)  # the funnel was drawn again: the role stands in Preparando
+    assert person.page.eval("window.alive") is True and person.page.eval("document.querySelectorAll('.pano-side .flash').length") == 0
+    link = person.page.eval("(() => { const a = document.querySelector('.deck-recover'); return [a.hidden, a.getAttribute('href')]; })()")
+    assert link == [False, f"/vacante?k={quoted(second)}"]  # one notice, the deck's own, with the way to resume it
 
 
 def test_escape_from_the_embedded_deck_closes_a_question_then_waits_for_pending_answers_and_goes_back_to_the_row(fresh_panorama, person):
@@ -704,6 +707,7 @@ def test_escape_from_the_embedded_deck_closes_a_question_then_waits_for_pending_
         assert person.page.eval("document.activeElement.dataset.k") == asking and key != asking
     # a decision that has not been answered yet: Deshacer takes it back without loading the page, and Escape waits
     key = _open_undecided(person, fresh_panorama, index=1)
+    named = person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"]').dataset.name")
     before = person.page.eval("+document.querySelector('.bands>li .band-n').textContent")
     person.page.eval("window.alive = true; document.querySelector('[data-act=descartar]').click()")
     person.page.wait("!document.querySelector('[data-undo]').hidden")
@@ -716,4 +720,26 @@ def test_escape_from_the_embedded_deck_closes_a_question_then_waits_for_pending_
     assert "carril=panorama" in person.where() and "etapa=0" in person.where()
     assert person.page.eval("+document.querySelector('.bands>li .band-n').textContent") == before - 1
     assert person.page.eval(f"document.querySelectorAll('.pn-pt[data-k=\"{key}\"]').length") == 0
-    assert person.page.eval("document.querySelectorAll('.flash').length") == 0  # no second page load said it again
+    said = person.page.eval("[...document.querySelectorAll('.flash')].map(f => f.textContent.trim())")
+    assert said == [f"Descartar: {named}"]  # the answer is said once, at the destination, with no second page load
+
+
+def test_a_refusal_while_leaving_keeps_the_page_and_its_message_and_the_first_decision(fresh_panorama, person):
+    """Protects: the way back waits for Hunter and, if it refuses, keeps the person in the case with Hunter's reason. The
+    same role is open in two tabs; one discards it, then the other, still showing it, asks to go back with its own
+    discard pending: Hunter refuses it, the message stays and the first answer is the one that stands."""
+    key = _open_undecided(person, fresh_panorama, index=2)
+    before = person.page.eval("+document.querySelector('.bands>li .band-n').textContent")
+    other = person.chrome.open(f"http://127.0.0.1:{fresh_panorama.port}/?carril=decidir&k={quoted(key)}&desde=panorama&etapa=0")
+    other.wait("document.getElementById('deck') && document.readyState === 'complete'")
+    other.eval("document.getElementById('deck').dataset.wait = '100'; document.querySelector('[data-act=descartar]').click()")
+    other.wait("document.querySelector('.pano-side .flash')", timeout=20)
+    person.chrome.send("Page.bringToFront", {}, person.page.session)
+    person.page.eval("window.alive = true; document.querySelector('[data-act=descartar]').click()")
+    person.page.wait("document.querySelectorAll('.deck-card[data-leaving]').length === 1")
+    _press(person, "Escape", "Escape", 27)
+    person.page.wait("document.querySelector('.deck-say').textContent.includes('Esa vacante ya no aparece')", timeout=20)
+    assert person.page.eval("window.alive") is True and "desde=panorama" in person.where()  # still in the case
+    person.visit("/?carril=panorama&etapa=0")
+    assert person.page.eval("+document.querySelector('.bands>li .band-n').textContent") == before - 1  # discarded once, by the first
+    other.close()

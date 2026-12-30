@@ -37,7 +37,7 @@ FIRST_SEARCH_MINUTES = 30  # the card that closes the first search stays this lo
 # While a search runs the page asks for the first-search card every two seconds and swaps it in place. Without that
 # card (another search) the page reloads every five seconds as it always did.
 SEARCH_SCRIPT = """(function(){var box=document.getElementById('primera-busqueda');
-if(!box){setTimeout(function(){location.reload()},5000);return}
+if(!box){(function again(){setTimeout(function(){if(window.hunterBusy&&window.hunterBusy())again();else location.reload()},5000)})();return}
 var failed=0,last=null;function tick(){fetch('/busqueda/estado',{credentials:'same-origin',headers:{Accept:'application/json'}})
 .then(function(r){if(!r.ok)throw 0;return r.json()})
 .then(function(d){failed=0;if(d.html!==last){last=d.html;box.innerHTML=d.html;

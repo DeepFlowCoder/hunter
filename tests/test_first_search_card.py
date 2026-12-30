@@ -53,7 +53,7 @@ def test_a_search_that_is_not_the_first_keeps_the_hint_and_the_reload(running):
     page = _open(running).get("/")[2]
     assert "id=primera-busqueda" not in page and "Buscando…" in page
     assert "<noscript><meta http-equiv=refresh content=5></noscript>" in page  # scripts off: the page reloads
-    assert "setTimeout(function(){location.reload()},5000)" in page  # scripts on, no card to update: the reload stays
+    assert "location.reload()},5000)" in page  # scripts on, no card to update: the reload stays
     assert json.loads(_open(running).get("/busqueda/estado")[2])["html"] == ""
 
 
@@ -167,6 +167,26 @@ def test_the_card_that_finishes_beside_an_open_case_in_the_funnel_stays_tinted_a
         assert page.eval("window.stay") == 1  # swapped in place
         assert page.eval("document.querySelectorAll('#primera-busqueda .btn.p').length") == 0
         assert page.eval("document.querySelectorAll('#primera-busqueda a.btn.t[href=\"/?carril=decidir\"]').length") == 1
+    finally:
+        chrome.close()
+
+
+@needs_chrome
+def test_a_later_search_does_not_reload_the_page_while_a_decision_can_still_be_undone(running, tmp_path):
+    """Review: the five-second reload of a running later search could unload the page inside Deshacer's eight seconds."""
+    key = _db(running, "SELECT key FROM opportunities")[0][0]
+    _searching(running, first=False)
+    chrome = Chrome(tmp_path / "profile")
+    try:
+        page = chrome.open("about:blank")
+        chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"}, page.session)
+        page.wait("document.readyState === 'complete'")
+        chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/?carril=decidir&desde=panorama&etapa=0&k={urllib.parse.quote(key, safe='')}"}, page.session)
+        page.wait("document.readyState === 'complete' && document.getElementById('deck')")
+        page.eval("window.stay = 1; document.querySelector('[data-act=descartar]').click()")
+        time.sleep(6.5)  # past the reload's five seconds, inside Deshacer's eight
+        assert page.eval("window.stay") == 1 and page.eval("window.hunterBusy()") is True  # waiting, not reloaded
+        page.wait("window.stay === undefined", timeout=20)  # once the answer is sent the page may reload again
     finally:
         chrome.close()
 

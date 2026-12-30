@@ -422,7 +422,7 @@ const outbox = hunterSender({
   accepted: (item, said) => {
     info = {text: said.mensaje, k: item.d === 'aplicar' ? item.card.dataset.k : ''};
     if (said.aviso) warn = {text: said.mensaje, k: item.card.dataset.k};
-    if (!outbox.blocked()) document.dispatchEvent(new CustomEvent('hunter:decided', {detail: {k: item.card.dataset.k, d: item.d, text: said.mensaje, warn: !!said.aviso}}));
+    document.dispatchEvent(new CustomEvent('hunter:decided', {detail: {k: item.card.dataset.k, d: item.d, text: said.mensaje, warn: !!said.aviso, leaving: outbox.blocked()}}));
   },
   refused: async (item, said) => {
     const back = await offer(item.card.dataset.k);
@@ -433,6 +433,10 @@ const outbox = hunterSender({
   onGoing: () => cancelDrag(),
   beforeClose: () => cancelDrag(),
 });
+
+// While a decision waits for its 8 s or its answer, or the page is already leaving, a refresh of the whole page by
+// another script (the search's) must not send it early.
+window.hunterBusy = () => outbox.pending.length > 0 || outbox.blocked();
 
 // The decision exists from the gesture on: it waits for its 8 s and the pagehide send from this line, and the
 // card's flight is only how it looks.

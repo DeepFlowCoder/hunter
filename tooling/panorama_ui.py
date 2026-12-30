@@ -310,11 +310,12 @@ const angle = (a, b, f) => {
   return TAU * (lo - 1 + (span > 0 ? (goal - arc[lo - 1]) / span : 0)) / SAMPLES;
 };
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-const points = [...root.querySelectorAll('.pn-pt[data-m]')].map(el => {
+const collect = () => [...root.querySelectorAll('.pn-pt[data-m]')].map(el => {
   const svg = el.ownerSVGElement, d = el.dataset;
   return { el, svg, tail: el.querySelector('.pn-tl'), glow: el.querySelector('.pn-ring'), m: d.m, f: +d.f, th: +d.th, r: +d.r, a: +d.a, b: +d.b, s: +d.s,
            cx: +svg.dataset.cx, cy: +svg.dataset.cy, x: 0, y: 0 };
 });
+let points = collect();
 const where = (p, t) => {
   if (p.m === 'r') { const th = angle(p.a, p.b, p.f + p.s * t); return [p.cx + p.a * Math.cos(th), p.cy + p.b * Math.sin(th)]; }
   const th = p.th + p.s * t * TAU;
@@ -348,7 +349,8 @@ const tick = now => {
   frame = requestAnimationFrame(tick);
 };
 const wake = () => { if (!frame && moving()) frame = requestAnimationFrame(tick); };
-for (const p of points) { const [x, y] = where(p, 0); p.x = x; p.y = y; }
+const place = () => { for (const p of points) { const [x, y] = where(p, 0); p.x = x; p.y = y; } };
+place();
 // A decision the embedded deck had Hunter confirm changes the funnel: the page is loaded again once the server has
 // answered (never while Deshacer can still take it back) and says what Hunter answered, with the same link the deck's
 // notice had: «Abrir ahora» after a Postular, «Retomar la preparación» when Hunter saved it but could not prepare it.
@@ -364,11 +366,22 @@ const say = d => {
   const side = root.querySelector('.pano-side');
   if (side) side.prepend(note);
 };
+// Where the tab keeps no storage the funnel is drawn again from the server's answer instead (the deck's own notice, with
+// its link, stays the one notice) and the page is not loaded again.
+const redraw = async () => {
+  try {
+    const res = await fetch(location.href, {credentials: 'same-origin', headers: {Accept: 'text/html'}});
+    const fresh = new DOMParser().parseFromString(await res.text(), 'text/html').querySelector('.pano-funnel');
+    const mine = root.querySelector('.pano-funnel');
+    if (!res.ok || !fresh || !mine) return;
+    mine.replaceWith(document.importNode(fresh, true));
+    points = collect(); place(); wake();
+  } catch (e) { /* the notice already says what Hunter saved */ }
+};
 document.addEventListener('hunter:decided', ev => {
   const d = ev.detail || {}, mine = {text: d.text || '', k: d.k || '', d: d.d || '', warn: !!d.warn};
-  // Without tab storage the notice cannot cross a reload, so it stays where it is and the funnel is not redrawn.
-  try { sessionStorage.setItem('pano-said', JSON.stringify(mine)); } catch (e) { if (mine.text) say(mine); return; }
-  location.reload();
+  try { sessionStorage.setItem('pano-said', JSON.stringify(mine)); } catch (e) { if (!d.leaving) redraw(); return; }
+  if (!d.leaving) location.reload();  // a page already leaving shows the notice at its destination
 });
 let said = null;
 try { said = JSON.parse(sessionStorage.getItem('pano-said')); sessionStorage.removeItem('pano-said'); } catch (e) { said = null; }
