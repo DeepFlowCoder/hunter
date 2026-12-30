@@ -61,8 +61,8 @@ class Views:
 
     def __init__(self, app):
         self.app = app
-        self.sent = {}  # (session, `envio`) of each deck decision answered -> (its `_signature`, answer), the last 200
-        app.deck_receipts = self.sent  # Panorama says one of them once (`inicio_ui`)
+        self.sent = {}  # (session, `envio`) of each deck decision answered -> [its `_signature`, answer, said], the last 200
+        app.receipt_once = self.receipt_once  # Panorama says one of them once (`inicio_ui`)
 
     def decidir(self, h):
         if h.q.get("vista") == "nuevas":  # Nuevas became the home's Por decidir, an earlier link included
@@ -271,20 +271,29 @@ class Views:
     def _ref_keys():
         return {deck_ui.ref(r["key"]): r["key"] for r in core.db_rows("SELECT key FROM opportunities")}
 
+    def receipt_once(self, csrf, envio):
+        """(`_signature`, answer) of a send of this session the first time it is asked for, else None. The mark lives
+        in the receipt, so it leaves with it, and the answer a retry of the same send gets stays as it was."""
+        got = self.sent.get((csrf, envio))
+        if got is None or got[2]:
+            return None
+        got[2] = True
+        return got[0], got[1]
+
     def _once(self, h, form):
         """One of the deck's decisions, decided at most once. A send met again (its `envio`: the page sent it again
         after a lost answer, or at close while it was still on its way) gets the answer the first one got; the same
         id for another session or for a different decision is not that send."""
         sent = (h.sess["csrf"], form.get("envio", ""))
         if form.get("envio") and sent in self.sent:
-            signature, short = self.sent[sent]
+            signature, short, _ = self.sent[sent]
             if signature == self._signature(form):
                 return short
             return {"ok": False, "mensaje": "Ese envío ya se usó para otra decisión.", "aviso": False}
         ok, text, _, aviso = self._decide(h, form)
         short = {"ok": ok, "mensaje": text, "aviso": aviso}
         if form.get("envio"):
-            self.sent[sent] = (self._signature(form), short)
+            self.sent[sent] = [self._signature(form), short, False]
             while len(self.sent) > 200:
                 del self.sent[next(iter(self.sent))]
         return short

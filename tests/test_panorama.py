@@ -359,3 +359,17 @@ def test_the_pause_mark_is_drawn_in_the_legend_and_the_list_figure_not_only_the_
     assert "glyph" in panorama_ui._legend([paused], pref, {})
     assert "glyph" in panorama_ui._mini(paused, pref, {})
     assert "glyph" not in panorama_ui._legend([_point(2, state="sin")], pref, {})
+
+
+def test_a_receipt_is_said_once_and_its_mark_leaves_with_it():
+    """Review: Panorama's «said» mark must expire with Decidir's own receipt (the last 200) and leave a retry's answer as it was."""
+    from types import SimpleNamespace
+    from tooling import decidir_ui
+    views = decidir_ui.Views(SimpleNamespace())
+    short = {"ok": True, "mensaje": "Postular: Invented Co 1 — Analyst", "aviso": False}
+    views.sent[("s", "a")] = [("k1", "aplicar"), short, False]
+    assert views.receipt_once("s", "a") == (("k1", "aplicar"), short)
+    assert views.receipt_once("s", "a") is None and views.receipt_once("other", "a") is None
+    assert views.sent[("s", "a")][1] is short  # a retry of the same send still gets the first answer
+    del views.sent[("s", "a")]  # the receipt left (past 200): nothing remains of its mark
+    assert views.receipt_once("s", "a") is None

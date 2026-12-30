@@ -687,9 +687,10 @@ def test_a_postular_saved_but_not_prepared_says_its_answer_once_where_the_person
     assert person.page.eval(stage % first) == 1  # the point moved to Preparando
     facts = person.page.eval("document.querySelector('.pano-back .pn-row-s').textContent")
     assert "Preparando" in facts and "Sin decidir" not in facts
-    # leaving: the held link carries the receipt, the destination says it once with the role's link
+    # leaving: the held link carries the receipt (Deshacer keeps its normal wait: the link sends what waits), the
+    # destination says it once with the role's link
     person.visit(f"/?carril=decidir&k={quoted(second)}&desde=panorama&etapa=0&foco={quoted(second)}")
-    person.page.eval("document.getElementById('deck').dataset.wait = '100'; document.querySelector('[data-act=aplicar]').click()")
+    person.page.eval("document.querySelector('[data-act=aplicar]').click()")
     person.page.wait("document.querySelector('.deck-gate:not([hidden])')")
     person.page.eval("""(() => { const g = document.querySelector('.deck-gate');
         g.querySelectorAll('input:not([type=checkbox])').forEach(i => { i.value = 'Conozco al equipo'; });
@@ -701,13 +702,16 @@ def test_a_postular_saved_but_not_prepared_says_its_answer_once_where_the_person
     assert len(said) == 1 and said[0][0].endswith("Retomar la preparación") and said[0][1].endswith(f"/vacante?k={quoted(second)}")
     person.page.eval("location.reload()"); settle_page(person.page)
     assert notice() == []  # a receipt is said once
-    # leaving for Ajustes while a decision waits: the answer is not carried anywhere else
+    # leaving for Ajustes while a decision waits: the link sends it, and the answer is not carried anywhere else
     person.visit(f"/?carril=decidir&k={quoted(third)}&desde=panorama&etapa=0&foco={quoted(third)}")
-    person.page.eval("document.getElementById('deck').dataset.wait = '100'; document.querySelector('[data-act=descartar]').click()")
+    person.page.eval("document.querySelector('[data-act=descartar]').click()")
+    person.page.wait("!document.querySelector('[data-undo]').hidden")  # waiting, not sent
     person.navigated(lambda: person.page.eval("document.querySelector('a[href=\"/ajustes\"]').click()"))
     assert person.where().startswith("/ajustes") and notice() == []
     person.visit(f"/?carril=decidir&k={quoted(fourth)}&desde=panorama&etapa=0&foco={quoted(fourth)}")
     assert notice() == []  # nor in a later case of Panorama
+    person.visit("/?carril=panorama&etapa=0")
+    assert person.page.eval(f"document.querySelectorAll('.pn-pt[data-k=\"{third}\"]').length") == 0  # the discard was saved on leaving
 
 
 def test_escape_from_the_embedded_deck_closes_a_question_then_waits_for_pending_answers_and_goes_back_to_the_row(fresh_panorama, person):
@@ -769,3 +773,14 @@ def test_a_refusal_while_leaving_keeps_the_page_and_its_message_and_the_first_de
     row = person.page.eval(f"(() => {{ const r = document.querySelector('.pn-row[data-k=\"{key}\"]'); return r ? r.textContent : null; }})()")
     assert row is not None and "En pausa" in row
     other.close()
+
+
+def test_the_independent_deck_leaves_for_panorama_with_no_receipt_in_the_address(fresh_panorama, person):
+    """Protects: only the single role's case in Panorama hands its answer over; the independent Por decidir deck, which may
+    hold several decisions, keeps its own confirmations and sends the person to Panorama's plain address."""
+    person.go(fresh_panorama, "/?carril=decidir")
+    person.page.wait("document.querySelector('[data-act=descartar]')")
+    person.page.eval("document.querySelector('[data-act=descartar]').click()")
+    person.page.wait("!document.querySelector('[data-undo]').hidden")
+    person.navigated(lambda: person.page.eval("document.querySelector('a[href=\"/?carril=panorama\"]').click()"))
+    assert "carril=panorama" in person.where() and "dijo" not in person.where()

@@ -433,8 +433,8 @@ const outbox = hunterSender({
     info = {text: said.mensaje, k: item.d === 'aplicar' ? item.card.dataset.k : ''};
     if (said.aviso) warn = {text: said.mensaje, k: item.card.dataset.k};
     const leaving = outbox.blocked();
-    if (leaving) outbox.tell(item.id);
-    document.dispatchEvent(new CustomEvent('hunter:decided', {detail: {id: item.id, k: item.card.dataset.k, d: item.d, text: said.mensaje, warn: !!said.aviso, leaving}}));
+    if (leaving && deck.hasAttribute('data-embedded')) outbox.tell(item.id);  // the one role of the case in Panorama; the independent deck keeps its own confirmations
+    document.dispatchEvent(new CustomEvent('hunter:decided', {detail: {id: item.id, leaving}}));
   },
   refused: async (item, said) => {
     const back = await offer(item.card.dataset.k);

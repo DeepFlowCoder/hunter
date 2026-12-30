@@ -92,7 +92,6 @@ class Views:
         """`copilot` reads the situation the cards come from (copiloto_ui); `move_stage(key, to, expected)` is the role
         screen's own stage change (vacante_ui), which closing a rejection uses."""
         self.app, self.copilot, self.move_stage = app, copilot, move_stage
-        self.told = set()  # (session, `envio`) of the receipts Panorama already said
 
     # ---- above the lane ----
     def _first_search(self, found, passing, filled=True):
@@ -550,11 +549,9 @@ class Views:
     def _said(self, h):
         """Hunter's answer to the decision the address names (`dijo`, a deck send id of this session), said once: the
         receipt Decidir keeps, never a copy the browser carried, so another visit or session never shows it."""
-        sent = (h.sess["csrf"], h.q.get("dijo", ""))
-        got = getattr(self.app, "deck_receipts", {}).get(sent)
-        if not got or sent in self.told:
+        got = getattr(self.app, "receipt_once", lambda *_: None)(h.sess["csrf"], h.q.get("dijo", ""))
+        if not got:
             return ""
-        self.told.add(sent)
         signature, short = got
         return panorama_ui.said_html(short["mensaje"], signature[0], signature[1], short["aviso"])
 
