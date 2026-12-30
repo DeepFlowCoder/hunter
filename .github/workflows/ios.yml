@@ -276,51 +276,18 @@ jobs:
           sleep 2; xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/screens/notice-placeholder.png" || true
           test "$GOT" = "$PLACEHOLDER"
 
-      - name: A Release build keeps no http exception and carries the version it is given, and the debug build keeps the test host's
+      - name: The debug build keeps the test host's http exception
         shell: bash
         run: |
-          xcodebuild build -project ios/Hunter.xcodeproj -scheme Hunter -configuration Release \
-            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-release" CODE_SIGNING_ALLOWED=NO \
-            MARKETING_VERSION=9.8.7 CURRENT_PROJECT_VERSION=9.8.7.1 | tail -n 20
-          for build in "Release:$RUNNER_TEMP/dd-release" "Debug:$RUNNER_TEMP/dd"; do
-            config=${build%%:*}
-            app="${build#*:}/Build/Products/$config-iphonesimulator/Hunter.app"
-            for plist in "$app/Info.plist" "$app/PlugIns/HunterShare.appex/Info.plist" "$app/PlugIns/NotificationService.appex/Info.plist"; do
-              if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" >/dev/null 2>&1; then has=yes; else has=no; fi
-              echo "$config ${plist#"$app"/}: http exception $has"
-              if [ "$config" = Release ]; then
-                # The release passes the Mac's version and a build number (tooling/testflight_upload.sh): every bundle must carry them.
-                got="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$plist") $(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$plist")"
-                echo "$config ${plist#"$app"/}: version and build $got"
-                [ "$got" = "9.8.7 9.8.7.1" ] || exit 1
-              fi
-              if [ "$config" = Release ] && [ "$has" = yes ]; then exit 1; fi
-              if [ "$config" = Debug ] && [ "$has" = no ]; then exit 1; fi
-            done
+          app="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Hunter.app"
+          for plist in "$app/Info.plist" "$app/PlugIns/HunterShare.appex/Info.plist" "$app/PlugIns/NotificationService.appex/Info.plist"; do
+            if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" >/dev/null 2>&1; then
+              echo "Debug ${plist#"$app"/}: http exception yes"
+            else
+              echo "Debug ${plist#"$app"/}: http exception no"
+              exit 1
+            fi
           done
-          widget="$RUNNER_TEMP/dd-release/Build/Products/Release-iphonesimulator/Hunter.app/PlugIns/HunterWidget.appex/Info.plist"
-          got="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$widget") $(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$widget")"
-          echo "Release HunterWidget.appex/Info.plist: version and build $got"
-          [ "$got" = "9.8.7 9.8.7.1" ] || exit 1
-
-      - name: The Release app carries the icon App Store Connect asks for
-        shell: bash
-        # Apple's upload check wants CFBundleIconName in the app's Info.plist (90713) and an iPhone icon (90022); both
-        # come from the asset catalog that ios/project.yml names. For an iOS 18 deployment target the compiler keeps only
-        # the 1024 px image in Assets.car, and iOS draws every smaller size from it.
-        run: |
-          app="$RUNNER_TEMP/dd-release/Build/Products/Release-iphonesimulator/Hunter.app"
-          name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName" "$app/Info.plist")
-          echo "Release Hunter.app/Info.plist: primary icon $name"
-          [ "$name" = AppIcon ] || exit 1
-          xcrun assetutil --info "$app/Assets.car" > "$RUNNER_TEMP/assets.json"
-          python3 - "$RUNNER_TEMP/assets.json" <<'PY'
-          import json, sys
-          sizes = sorted({(a.get("PixelWidth"), a.get("PixelHeight")) for a in json.load(open(sys.argv[1]))
-                          if a.get("Name") == "AppIcon" and a.get("PixelWidth")})
-          print("AppIcon sizes in Assets.car:", sizes)
-          sys.exit(0 if (1024, 1024) in sizes else 1)
-          PY
 
       - name: Collect the screenshots
         if: always()
@@ -355,3 +322,55 @@ jobs:
         run: |
           sudo pkill -f tests/ios_server.py || true
           pkill -f tests/ios_impostor.py || true
+
+  # The Release build and the icon Apple's upload check reads run on Xcode 27 and its iOS 27 SDK, which App Store Connect
+  # requires from April 2027. The simulator journey above stays on macos-26 until its iOS 27 repair lands.
+  ios-release:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Generate the Xcode project
+        # ios/xcodegen/generate.sh: XcodeGen at the version and sha256 kept in ios/xcodegen/SHA256SUMS.
+        run: bash ios/xcodegen/generate.sh "$RUNNER_TEMP"
+
+      - name: A Release build keeps no http exception and carries the version it is given
+        shell: bash
+        run: |
+          xcodebuild build -project ios/Hunter.xcodeproj -scheme Hunter -configuration Release \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath "$RUNNER_TEMP/dd-release" CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION=9.8.7 CURRENT_PROJECT_VERSION=9.8.7.1 | tail -n 20
+          app="$RUNNER_TEMP/dd-release/Build/Products/Release-iphonesimulator/Hunter.app"
+          for plist in "$app/Info.plist" "$app/PlugIns/HunterShare.appex/Info.plist" "$app/PlugIns/NotificationService.appex/Info.plist"; do
+            if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" >/dev/null 2>&1; then
+              echo "Release ${plist#"$app"/}: http exception yes"
+              exit 1
+            fi
+            echo "Release ${plist#"$app"/}: http exception no"
+          done
+          # The release passes the Mac's version and a build number (tooling/testflight_upload.sh): every bundle must carry them.
+          for plist in "$app/Info.plist" "$app/PlugIns/HunterShare.appex/Info.plist" "$app/PlugIns/NotificationService.appex/Info.plist" "$app/PlugIns/HunterWidget.appex/Info.plist"; do
+            got="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$plist") $(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$plist")"
+            echo "Release ${plist#"$app"/}: version and build $got"
+            [ "$got" = "9.8.7 9.8.7.1" ] || exit 1
+          done
+
+      - name: The Release app carries the icon App Store Connect asks for
+        shell: bash
+        # Apple's upload check wants CFBundleIconName in the app's Info.plist (90713) and an iPhone icon (90022); both
+        # come from the asset catalog that ios/project.yml names. For an iOS 18 deployment target the compiler keeps only
+        # the 1024 px image in Assets.car, and iOS draws every smaller size from it.
+        run: |
+          app="$RUNNER_TEMP/dd-release/Build/Products/Release-iphonesimulator/Hunter.app"
+          name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName" "$app/Info.plist")
+          echo "Release Hunter.app/Info.plist: primary icon $name"
+          [ "$name" = AppIcon ] || exit 1
+          xcrun assetutil --info "$app/Assets.car" > "$RUNNER_TEMP/assets.json"
+          python3 - "$RUNNER_TEMP/assets.json" <<'PY'
+          import json, sys
+          sizes = sorted({(a.get("PixelWidth"), a.get("PixelHeight")) for a in json.load(open(sys.argv[1]))
+                          if a.get("Name") == "AppIcon" and a.get("PixelWidth")})
+          print("AppIcon sizes in Assets.car:", sizes)
+          sys.exit(0 if (1024, 1024) in sizes else 1)
+          PY

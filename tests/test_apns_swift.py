@@ -1,4 +1,4 @@
-"""The window program's APNs signing and request reading, compiled alone on a Mac (ios.yml runs it on the xcode-27 runner).
+"""The window program's APNs signing and request reading, compiled alone on a Mac (ios.yml runs it on macos-26).
 
 Intent: the iPhone notice's requirements say the window program signs the ES256 token against the person's .p8 key; the key here
 is made by the test, never a real one. Skipped where there is no macOS and swiftc, like tests/test_ofertas.py.
