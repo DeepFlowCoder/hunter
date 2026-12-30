@@ -26,11 +26,35 @@ def open_vacancy(running, page, key):
     page.eval(POSTS)
 
 
+def find_row(key):
+    """The page expression for the row link of a role in Todas."""
+    return ("[...document.querySelectorAll('a[data-row]')].find(x => "
+            "new URL(x.href).searchParams.get('caso') === " + json.dumps(key) + ")")
+
+
 def row_state(key):
     """The row link of a role in Todas: hidden or leaving, from the page."""
-    return ("(() => { const a = [...document.querySelectorAll('a[data-row]')].find(x => "
-            "new URL(x.href).searchParams.get('caso') === " + json.dumps(key) + "); "
-            "return a ? [Boolean(a.hidden), a.hasAttribute('data-leaving')] : null; })()")
+    return "(a => a ? [Boolean(a.hidden), a.hasAttribute('data-leaving')] : null)(" + find_row(key) + ")"
+
+
+def at_once(page, steps):
+    """Runs each step's page expression in order in one script run and returns their values by name.
+
+    A page's timers run only between script runs, so a press and the reads of what it left see one moment. Read one
+    round trip at a time instead, they race the row's 160 ms exit and a short decision wait: on a loaded hosted Mac
+    runner a few round trips to Chrome outlast both."""
+    return page.eval("({" + ", ".join(f"{json.dumps(name)}: {expression}" for name, expression in steps.items()) + "})")
+
+
+def undo_once_the_row_is_gone(key):
+    """Arms the case to press Deshacer the moment the row's exit hides it, keeping in `__gone` what the row showed then.
+
+    The press runs in the observer's microtask right after the exit's timer, before any other task can run. That
+    timer is set before the decision's wait and is shorter, so it fires first: the press lands after the exit, as a
+    person's does, and before the wait ends, however slowly the runner gets there."""
+    return ("(a => new MutationObserver((_, watch) => { if (!a.hidden) return; watch.disconnect(); "
+            "window.__gone = " + row_state(key) + "; document.querySelector('.case[data-disp] [data-undo]').click(); })"
+            ".observe(a, {attributeFilter: ['hidden']}))(" + find_row(key) + ")")
 
 
 def test_the_case_decides_in_place_with_its_notice_undo_and_reason_after(app_page, running):
@@ -43,17 +67,26 @@ def test_the_case_decides_in_place_with_its_notice_undo_and_reason_after(app_pag
     assert page.eval("getComputedStyle(document.querySelector('.case[data-disp] .deck-notice')).display") == "none"
     assert page.eval("getComputedStyle(document.querySelector('.case[data-disp] .deck-notice + .hint')).marginTop") != "0px"
     page.eval("document.querySelector('.case[data-disp]').dataset.wait = 400")
-    page.eval("document.querySelector('.case[data-disp] button[name=d][value=descartar]').click()")
-    assert page.eval("location.pathname") == "/decidir"
-    said = page.eval("document.querySelector('.case[data-disp] .deck-say').textContent")
-    assert said.startswith("Descartada: ") and APPLY_ROLE in said
-    assert page.eval("getComputedStyle(document.querySelector('.case[data-disp] .deck-notice')).display") != "none"
-    assert not page.eval("document.querySelector('.case[data-disp] .deck-why').hidden")
-    assert "¿Por qué? (opcional)" in page.eval("document.querySelector('.case[data-disp] .deck-why').textContent")
-    assert not page.eval("document.querySelector('.case[data-disp] [data-undo]').hidden")
-    assert page.eval("document.querySelector('.case[data-disp] form').hidden")
-    assert page.eval(row_state(key)) == [False, True]  # it leaves with a short exit
-    page.eval("document.querySelector('.case[data-disp] [data-undo]').click()")  # undo before its wait ends
+    page.eval(undo_once_the_row_is_gone(key))
+    seen = at_once(page, {
+        "press": "document.querySelector('.case[data-disp] button[name=d][value=descartar]').click()",
+        "path": "location.pathname",
+        "said": "document.querySelector('.case[data-disp] .deck-say').textContent",
+        "notice": "getComputedStyle(document.querySelector('.case[data-disp] .deck-notice')).display",
+        "why_hidden": "document.querySelector('.case[data-disp] .deck-why').hidden",
+        "why": "document.querySelector('.case[data-disp] .deck-why').textContent",
+        "undo_hidden": "document.querySelector('.case[data-disp] [data-undo]').hidden",
+        "form_hidden": "document.querySelector('.case[data-disp] form').hidden",
+        "row": row_state(key),
+    })
+    assert seen["path"] == "/decidir"
+    assert seen["said"].startswith("Descartada: ") and APPLY_ROLE in seen["said"]
+    assert seen["notice"] != "none"
+    assert not seen["why_hidden"] and "¿Por qué? (opcional)" in seen["why"]
+    assert not seen["undo_hidden"] and seen["form_hidden"]
+    assert seen["row"] == [False, True]  # it leaves with a short exit
+    assert wait_for(lambda: page.eval("window.__gone") is not None)
+    assert page.eval("window.__gone") == [True, True]  # the exit was over when Deshacer was pressed, inside the wait
     assert page.eval("document.querySelector('.case[data-disp] form').hidden") is False
     assert page.eval(row_state(key)) == [False, False]
     assert "Deshecho" in page.eval("document.querySelector('.case[data-disp] .deck-say').textContent")
@@ -61,8 +94,11 @@ def test_the_case_decides_in_place_with_its_notice_undo_and_reason_after(app_pag
     assert page.eval("window.__posts.length") == 0 and status(running, key) is None
     # decide again, ask the reason after, and send it with the decision
     page.eval("document.querySelector('.case[data-disp]').dataset.wait = 500")
-    page.eval("document.querySelector('.case[data-disp] button[name=d][value=descartar]').click()")
-    page.eval("const s = document.querySelector('.case[data-disp] .deck-why select'); s.value = 'sueldo'; s.dispatchEvent(new Event('change'))")
+    at_once(page, {
+        "press": "document.querySelector('.case[data-disp] button[name=d][value=descartar]').click()",
+        "reason": "(s => { s.value = 'sueldo'; s.dispatchEvent(new Event('change')); })"
+                  "(document.querySelector('.case[data-disp] .deck-why select'))",
+    })
     assert wait_for(lambda: status(running, key) == "Skipped")
     assert _db(running, "SELECT reason FROM app_decisions WHERE key=?", (key,))[0][0] == "sueldo"
     assert wait_for(lambda: page.eval("window.__posts.length") == 1)
@@ -198,13 +234,17 @@ def test_the_role_page_decides_in_place_and_undoes_before_the_wait_ends(app_page
     open_vacancy(running, page, key)
     assert page.eval("document.querySelector('[data-disp]').dataset.wait") == "8000"
     page.eval("document.querySelector('[data-disp]').dataset.wait = 500")
-    page.eval("document.querySelector('[data-disp] button[name=d][value=despues]').click()")
-    assert page.eval("location.pathname") == "/vacante"
-    said = page.eval("document.querySelector('[data-disp] .deck-say').textContent")
-    assert said.startswith("En 7 días: ") and APPLY_ROLE in said
-    assert page.eval("document.querySelector('[data-disp] form').hidden")
-    page.eval("document.querySelector('[data-disp] [data-undo]').click()")
-    assert page.eval("document.querySelector('[data-disp] form').hidden") is False
+    seen = at_once(page, {
+        "press": "document.querySelector('[data-disp] button[name=d][value=despues]').click()",
+        "path": "location.pathname",
+        "said": "document.querySelector('[data-disp] .deck-say').textContent",
+        "form_hidden": "document.querySelector('[data-disp] form').hidden",
+        "undo": "document.querySelector('[data-disp] [data-undo]').click()",
+        "form_back": "document.querySelector('[data-disp] form').hidden",
+    })
+    assert seen["path"] == "/vacante"
+    assert seen["said"].startswith("En 7 días: ") and APPLY_ROLE in seen["said"]
+    assert seen["form_hidden"] and seen["form_back"] is False
     time.sleep(0.7)
     assert page.eval("window.__posts.length") == 0 and status(running, key) is None
     page.eval("document.querySelector('[data-disp]').dataset.wait = 100")
