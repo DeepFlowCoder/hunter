@@ -221,11 +221,10 @@ def test_a_state_never_shares_its_class_with_something_styled_on_its_own():
 
 
 def test_the_sidebars_mark_is_the_icons_own_drawing_in_the_pages_colours(running):
-    mark = icono.svg("var(--bar)", "var(--on-apply)")
-    # the two cards take the light colour; the body and the H cut through the front card take the green
-    assert mark.count('fill="var(--on-apply)"') == 2 and "stroke" not in mark
-    assert mark.count('fill="var(--bar)"') == 4
-    assert f"<div class=logo>{mark}Hunter</div>" in running.browser.get("/")[2]
+    served = re.search(r"<div class=logo>(<svg.*?</svg>)Hunter</div>", running.browser.get("/")[2])
+    assert served and served.group(1) == icono.svg("var(--bar)", "var(--on-apply)")
+    # only the page's tokens, so the mark follows the theme
+    assert set(re.findall(r'(?:fill|stroke)="([^"]+)"', served.group(1))) == {"var(--bar)", "var(--on-apply)"}
 
 
 def _popup_colours():

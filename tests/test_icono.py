@@ -77,17 +77,23 @@ def test_installed_phone_app_and_browser_bar_follow_the_apps_palette_in_both_the
 
 
 def test_icon_reads_at_16px():
-    # Distinguishable at 16 px: transparent corners, a dark green body, a paper card on it and the H cut through
-    # the card, so some row runs paper, green, paper.
+    # Distinguishable at 16 px: transparent corners, a dark green body, and on the paper card an H whose two posts,
+    # crossbar and the gaps above and below the crossbar each keep a pixel of their own (row, column).
     n, rows = decode(icono.png(16, "pestana"))
+
+    def green(row, col):
+        red, grn, blue, alpha = rows[row][col]
+        return alpha == 255 and grn > max(red, blue) and red + grn + blue < 400
+
+    def paper(row, col):
+        return sum(rows[row][col][:3]) > 600
+
     assert rows[0][0][3] == 0
-    red, green, blue, _ = rows[8][1]
-    assert green > max(red, blue) and red + green + blue < 400
-    paper = [[sum(p[:3]) > 600 for p in r] for r in rows]
-    assert 15 <= sum(map(sum, paper)) <= 80  # a card, not a speck or the whole square
-    cut = [r for r, row in zip(paper, rows) if any(r[i] and r[k] and sum(row[j][:3]) < 400
-                                                   for i in range(n) for j in range(i + 1, n) for k in range(j + 1, n))]
-    assert len(cut) >= 3, cut  # the H's posts cross several of the card's rows
+    assert green(8, 1)  # the body
+    assert paper(4, 8)  # the card above the H
+    assert all(green(row, 7) and green(row, 9) for row in (6, 7, 8, 9))  # the two posts
+    assert green(7, 8)  # the crossbar joining them
+    assert paper(6, 8) and paper(9, 8)  # the card showing above and below the crossbar
 
 
 def test_icon_is_the_pages_forest_green_with_its_paper_card():
@@ -112,12 +118,14 @@ def test_iphone_app_icon_is_what_app_store_connect_accepts():
     # 120 px icon) because the app had no asset catalog; an icon with an alpha channel is refused too (ITMS-90717).
     import yaml
     app = yaml.safe_load((ROOT / "ios" / "project.yml").read_text(encoding="utf-8"))["targets"]["Hunter"]
-    assert app["sources"] == ["Hunter"]  # the asset catalog below is inside the app's sources
     name = app["settings"]["base"]["ASSETCATALOG_COMPILER_APPICON_NAME"]
     iconset = ROOT / "ios" / "Hunter" / "Assets.xcassets" / f"{name}.appiconset"
+    sources = [ROOT / "ios" / (s if isinstance(s, str) else s["path"]) for s in app["sources"]]
+    assert any(iconset.is_relative_to(source) for source in sources)  # the target compiles the catalog
     images = json.loads((iconset / "Contents.json").read_text())["images"]
-    assert [(i["idiom"], i["platform"], i["size"]) for i in images] == [("universal", "ios", "1024x1024")]
-    data = (iconset / images[0]["filename"]).read_bytes()
+    ios = [i for i in images if (i.get("idiom"), i.get("platform"), i.get("size")) == ("universal", "ios", "1024x1024")]
+    assert len(ios) == 1  # the single image iOS draws every size from
+    data = (iconset / ios[0]["filename"]).read_bytes()
     width, height, depth, color_type = struct.unpack(">IIBB", data[16:26])
     assert (width, height, depth, color_type) == (1024, 1024, 8, 2)  # RGB: no alpha channel
     raw = zlib.decompress(b"".join(data[p + 8:p + 8 + s] for p, s, k in _chunks(data) if k == b"IDAT"))

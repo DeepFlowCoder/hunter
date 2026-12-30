@@ -148,10 +148,12 @@ The team also needs at least one registered device (Certificates, Identifiers & 
 UDID): the archive signs for development before the export signs for the App Store, and without a device Apple makes no
 development profile, so `xcodebuild archive` stops with "Your team has no devices from which to generate a
 provisioning profile". The App Group `group.io.github.deepflowcoder.hunter` is registered by hand too (Identifiers →
-App Groups) and assigned to the app and its three extensions (`.widget`, `.notificationservice`, `.share`) in each App
-ID's App Groups → Configure: signing with the API key registers the extensions' App IDs and turns the capability on,
-but never creates the group, and the archive then stops with "doesn't match the entitlements file's value for the
-com.apple.security.application-groups entitlement".
+App Groups): signing with the API key turns the capability on but never creates the group. It is then assigned to the
+app and its three extensions (`.widget`, `.notificationservice`, `.share`) in each App ID's App Groups → Configure. On a
+new team the extensions' App IDs do not exist yet. Either register them by hand first (Identifiers → App IDs), or let
+the first upload's signing run register them: that run then stops with "doesn't match the entitlements file's value for
+the com.apple.security.application-groups entitlement", and once the group is assigned to all four App IDs, the upload
+is run again.
 
 **Builds expire after 90 days.** `testflight-renew.yml` runs daily on main without any secret and starts
 `testflight-rebuild.yml` on the newest stable tag (the environment refuses main, so the rebuild runs on the tag).
