@@ -7,7 +7,7 @@
   globalThis.MiBusquedaContent = true;
   const form = globalThis.MiBusquedaForm;
 
-  const LAPSED = { ok: false, quiet: true, error: "La página cambió mientras se llenaba: pulsa Llenar otra vez." };
+  const LAPSED = { ok: false, quiet: true, error: "Otro llenado de esta página tomó el relevo: mira su panel." };
 
   async function fill(onlyEmpty = false) {
     const fields = form.describe();

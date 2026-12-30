@@ -456,7 +456,7 @@ def test_a_list_already_open_for_the_neighbour_is_not_taken_for_the_one_this_men
         page.close()
 
 
-@pytest.mark.parametrize("option, value", [("Straẞe", "Strasse"), ("Diyarbakır", "Diyarbakir"), ("ᾳ", "αι"), ("İstanbul", "istanbul"), ("ς", "σ"), ("Ａ", "A"), ("Nuevo León", "Nuevo Leon")])
+@pytest.mark.parametrize("option, value", [("Straẞe", "Strasse"), ("Diyarbakır", "Diyarbakir"), ("ᾳ", "αι"), ("İstanbul", "istanbul"), ("ς", "σ"), ("Ａ", "A"), ("Nuevo León", "Nuevo Leon"), ("A\u20dd", "A")])
 def test_an_option_is_chosen_exactly_when_the_standing_answers_judge_it_equal(workday, option, value):
     # Intent: «exact normalized equality, as respuestas_fijas does»: the script's comparison agrees with respuestas_datos.N, the one that owns it.
     page, context, found = workday_menus(workday)
@@ -589,6 +589,22 @@ def test_once_the_person_takes_a_search_box_over_hunter_leaves_the_next_one_and_
         page.close()
 
 
+def test_a_menu_the_page_answered_meanwhile_is_not_listed_when_the_person_takes_a_search_box_over(workday):
+    # Intent: «Te tocan» lists only what is still open: handing the focus back does not turn a question the page filled into a task.
+    page, context, found = workday_menus(workday)
+    try:
+        hear, state = (next(f for f in found if f["label"].startswith(start)) for start in ("How Did", "State"))
+        page.eval("window.slow = true")
+        decisions = [{"id": hear["id"], "action": "fill", "value": "LinkedIn", "label": hear["label"]}, {"id": state["id"], "action": "fill", "value": "Jalisco", "label": state["label"]}]
+        page.eval(f"window.job = MiBusquedaForm.apply({json.dumps(decisions)}, null)", context)
+        page.wait("document.getElementById('hear-search').value === 'LinkedIn'")
+        page.eval("document.getElementById('state').textContent = 'Jalisco'; document.getElementById('hear-search').select()")
+        page.chrome.send("Input.insertText", {"text": "LinkedIn"}, page.session)
+        assert [(r["id"], r["done"]) for r in page.eval("window.job", context, wait=True)] == [(hear["id"], False)]
+    finally:
+        page.close()
+
+
 def test_a_plan_is_over_when_another_reading_replaces_its_numbers_during_a_wait(workday):
     # Intent: «that same question»: a plan belongs to the reading that asked for it, also while Hunter waits for a list.
     page, context, found = workday_menus(workday)
@@ -624,9 +640,9 @@ def test_a_list_that_names_two_menus_by_aria_labelledby_is_nobodys(workday):
         page.close()
 
 
-def test_a_lapsed_plan_draws_no_panel_and_marks_nothing_when_another_reading_replaced_it(workday):
-    # Intent: «that same question»: when a later reading answers first, the extension's older pass neither marks the controls nor
-    # replaces the panel with a summary of a plan that stopped at its first decision.
+def test_a_lapsed_plan_marks_nothing_and_leaves_the_panel_of_the_reading_that_replaced_it(workday):
+    # Intent: «that same question»: when another reading replaces a pass while it waits for a list, the older pass neither outlines the field
+    # nor replaces the newer reading's panel, and tells the popup what happened rather than asking to repeat.
     page, context, found = workday_menus(workday)
     try:
         hear = next(f for f in found if f["label"].startswith("How Did"))
@@ -634,13 +650,17 @@ def test_a_lapsed_plan_draws_no_panel_and_marks_nothing_when_another_reading_rep
           globalThis.chrome = {runtime: {id: 'x', getURL: () => 'chrome-extension://x/', onMessage: {addListener: (fn) => { window.listener = fn; }},
             sendMessage: () => new Promise((resolve) => { window.release = resolve; })}};""", context)
         page.eval((EXTENSION / "content.js").read_text(encoding="utf-8"), context)
+        page.eval("window.slow = true")
         page.eval("window.replies = []; window.listener({type: 'fill'}, {id: 'x', url: 'chrome-extension://x/popup.html'}, (r) => window.replies.push(r))", context)
-        decision = {"id": "f1", "action": "fill", "value": "LinkedIn", "label": hear["label"]}
-        page.eval("MiBusquedaForm.describe()", context)  # the second reading answers while the first still waits for the app
+        decision = {"id": hear["id"], "action": "fill", "value": "LinkedIn", "label": hear["label"]}
         page.eval(f"window.release({{ok: true, fields: [{json.dumps(decision)}], file: null, note_file: null}})", context)
+        page.wait("document.getElementById('hear-search').value === 'LinkedIn'")  # the pass is waiting for the list
+        page.eval("MiBusquedaForm.describe(); MiBusquedaForm.panel({company: 'Example', title: 'Role', filled: [], left: [], warnings: []}); document.getElementById('mi-busqueda-panel').dataset.reading = 'newer'", context)
         page.eval("new Promise((done) => { const t = setInterval(() => { if (window.replies.length) { clearInterval(t); done(true); } }, 20); })", context, wait=True)
         assert page.eval("window.replies[0].ok", context) is False and page.eval("window.replies[0].quiet", context) is True
-        assert page.eval("document.getElementById('mi-busqueda-panel') === null") is True
+        assert "Otro llenado" in page.eval("window.replies[0].error", context)
+        assert page.eval("document.querySelector('#mi-busqueda-panel').dataset.reading === 'newer'") is True
+        assert page.eval("document.querySelectorAll('[style*=outline]').length === 0") is True
     finally:
         page.close()
 

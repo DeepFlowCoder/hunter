@@ -903,19 +903,29 @@ def test_two_answers_that_differ_only_by_a_symbol_are_both_kept_and_other_menus_
     assert prefill.plan(other, {**ANA, "answers": answers}, "k", "lever")[0]["value"] == "Remote"
 
 
-def test_two_spellings_the_menus_read_as_one_question_are_one_pending_question_and_one_saved_answer(tmp_path):
-    # Intent: the identity used to list, save and find a Workday question is the one its menus compare by: Straße and Strasse are one question.
-    pend, store = tmp_path / "preguntas.json", tmp_path / "postular.yaml"
-    menu = lambda n, label: {"id": n, "kind": "menu", "type": "listbox", "name": "", "label": label, "options": []}
-    fields = [menu("f1", "Straße?"), menu("f2", "Strasse?")]
-    decisions = prefill.plan(fields, {**ANA, "answers": []}, "k", "workday")
-    prefill.remember(fields, decisions, {"key": "k", "company": "Example"}, "2026-01-01", pend)
-    assert len(prefill.pending(pend)) == 1
+def test_two_spellings_the_menus_read_as_one_question_keep_their_own_records_and_leave_a_contradiction_to_the_person(tmp_path):
+    # Intent: «comparar en Workday; guardar y borrar por separado»: Straße and Strasse are one question for a Workday menu, yet each saved answer
+    # keeps its own Borrar, and two that disagree are not chosen between.
+    store = tmp_path / "postular.yaml"
+    menu = {"id": "f1", "kind": "menu", "type": "listbox", "name": "", "label": "Strasse?", "options": []}
     prefill.save_answer("Straße?", "Yes", "all", "choice", store)
     prefill.save_answer("Strasse?", "No", "all", "choice", store)
     answers = prefill.load_data(store)["answers"]
-    assert [x["answer"] for x in answers] == ["No"]
-    assert [d["value"] for d in prefill.plan(fields, {**ANA, "answers": answers}, "k", "workday")] == ["No", "No"]
+    assert [x["answer"] for x in answers] == ["Yes", "No"] and len({prefill.answer_id(x) for x in answers}) == 2
+    assert prefill.plan([menu], {**ANA, "answers": answers}, "k", "workday")[0]["action"] == "leave"
+    prefill.delete_answer(prefill.answer_id(answers[0]), store)
+    kept = prefill.load_data(store)["answers"]
+    assert [x["question"] for x in kept] == ["Strasse?"]
+    assert prefill.plan([menu], {**ANA, "answers": kept}, "k", "workday")[0]["value"] == "No"
+    agree = [{**answers[0], "answer": "no"}, answers[1]]
+    assert prefill.plan([menu], {**ANA, "answers": agree}, "k", "workday")[0]["value"] == "No"
+
+
+def test_the_id_of_an_ordinary_question_is_the_one_an_earlier_version_gave_it():
+    # Intent: updating loses nothing: a question whose own form adds nothing to its cleaned words keeps the id it had, so earlier answers and
+    # pending entries still match. The expected id is typed from the earlier formula (sha256 of «cleaned|scope»).
+    answer = {"question": "Is your name?", "scope": "all"}
+    assert prefill.answer_id(answer) == hashlib.sha256(b"is your name|all").hexdigest()[:12]
 
 
 @pytest.mark.parametrize("first, second", [("Experience with C#", "Experience with C++"), ("Version 1.2?", "Version 1-2?"), ("Can you work required overtime?", "Can you work optional overtime?"), ("Is travel required?", "Is travel optional?")])

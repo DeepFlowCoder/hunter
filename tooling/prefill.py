@@ -823,7 +823,7 @@ def _value(key, data):
 def _saved(field, answers):
     group = "choice" if field["kind"] in CHOICE_KINDS else "text"
     norm = respuestas_datos.N if field["kind"] == "menu" and field.get("type") in {"listbox", "prompt"} else _clean  # Workday's menus keep symbols: C++ is not C#
-    return next((x for x in reversed(answers) if norm(x["question"]) == norm(field["label"]) and x.get("kind", group) == group), None)
+    return respuestas_datos.one_answer([x for x in answers if norm(x["question"]) == norm(field["label"]) and x.get("kind", group) == group], norm is respuestas_datos.N)
 
 
 def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", pdf=False, pdf_reason="", note_pdf=False):

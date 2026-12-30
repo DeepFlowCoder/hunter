@@ -32,7 +32,7 @@ globalThis.MiBusquedaWorkday = (k) => {
   const SPACES = /[\t-\r \u001c-\u001f\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g;
   const fold = (t) => t.toUpperCase().toLowerCase().toUpperCase().toLowerCase();
   const same = (a, b) => {
-    const form = (t) => String(t || "").normalize("NFKC").replace(/\u2019/g, "'").split("\u0131").map(fold).join("\u0131").normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC")
+    const form = (t) => String(t || "").normalize("NFKC").replace(/\u2019/g, "'").split("\u0131").map(fold).join("\u0131").normalize("NFD").replace(/(\p{Script=Latin})\p{Mn}+/gu, "$1").normalize("NFC")
       .replace(/([\p{L}\p{N}_])[\u2010-\u2015-](?=[\p{L}\p{N}_])/gu, "$1 ").replace(SPACES, " ").replace(/^[ .,:;!?\u00bf\u00a1*"']+|[ .,:;!?\u00bf\u00a1*"']+$/g, "");
     return form(a) === form(b) && form(a) !== "";
   };

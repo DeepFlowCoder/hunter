@@ -62,8 +62,17 @@ ROBOTS = re.compile(r"\bfor\s+robots?\s+only\b|\brobots?\s+only\b|\b(?:this|the)
 
 
 def qid(question, cleaned):
-    """The identity of a question for its saved answer and its pending entry: its exact form (`N`), the one Workday's menus read it by,
-    so two questions they tell apart (C++ against C#, 1.2 against 1-2, «travel required» against «travel optional») keep their own answer
-    and two they read as one (Straße and Strasse) share it. Other portals still pair answers by the cleaned words (`prefill._saved`);
-    the cleaned words serve only a question `N` leaves empty."""
-    return N(question) or cleaned
+    """The identity of a question for its saved answer and its pending entry. It is never coarser than the cleaned words every portal has
+    always used, so no record is merged with another it was kept apart from: where the question's own form (lower-cased, spaces and edge
+    punctuation aside) says more than the cleaned words, it is added, so C++ and C#, 1.2 and 1-2, «travel required» and «travel optional»,
+    Straße and Strasse each keep their own answer and their own Borrar. Finding an answer to a Workday menu is `one_answer`'s job, not this."""
+    own = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(question or "")).lower()).strip(" .,:;!?\u00bf\u00a1*\"'")
+    return cleaned if own == cleaned else f"{cleaned}|{own}"
+
+
+def one_answer(hits, by_menu):
+    """The saved answer for a question: the newest, except on a Workday menu, where records `N` reads as one question must also agree on the answer
+    (Straße and Strasse saved apart with different answers contradict each other, so none is chosen and the person answers)."""
+    if by_menu and len({N(x["answer"]) for x in hits}) > 1:
+        return None
+    return hits[-1] if hits else None
