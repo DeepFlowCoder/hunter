@@ -662,33 +662,33 @@ def test_a_postular_hunter_confirms_inside_the_funnel_keeps_its_sentence_and_ope
     assert person.page.eval("document.querySelector('.pano-side .flash a').getAttribute('href')") == f"/vacante?k={quoted(key)}"
 
 
-def test_a_postular_saved_but_not_prepared_keeps_one_notice_with_its_link_also_without_tab_storage(unpreparable_panorama, person):
-    """Protects: the review's finding that a Postular Hunter saved but could not prepare lost «Retomar la preparación»
-    on the funnel's refresh. Without tab storage the page is not loaded again: the deck's own notice stays the only one
-    and the funnel is drawn again from Hunter, with the role in Preparando."""
-    first, second = unpreparable_panorama.info["origins"]["k"][:2]
+def test_a_postular_saved_but_not_prepared_says_its_answer_once_where_the_person_chose_to_go_also_without_tab_storage(unpreparable_panorama, person):
+    """Protects: the review's findings that a Postular Hunter saved but could not prepare lost «Retomar la preparación»,
+    and that a notice carried by the browser could reach an unrelated visit. The tab denies its storage from the first
+    byte of every document: the answer is Hunter's own receipt, named in the address of the page the person chose
+    (staying or «‹ Panorama»), said once there with the link of that role, and never in Ajustes or a later case."""
+    first, second, third, fourth = unpreparable_panorama.info["origins"]["k"][:4]
+    person.chrome.send("Page.addScriptToEvaluateOnNewDocument", {"source":
+        "Object.defineProperty(window, 'sessionStorage', {get() { throw new DOMException('denied', 'SecurityError'); }});"
+        "Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('denied', 'SecurityError'); }});"}, person.page.session)
+
+    def notice():
+        return person.page.eval("[...document.querySelectorAll('.flash')].map(f => [f.textContent.trim(), (f.querySelector('a') || {}).href])")
+
+    stage = "[...document.querySelectorAll('.bands>li')].findIndex(li => li.querySelector('.pn-pt[data-k=\"%s\"]'))"
+    # staying: the page opens again with Hunter's answer; the funnel and the strip over the case say where the role stands
     _open_undecided(person, unpreparable_panorama, key=first)
     name = person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"]').dataset.name")
-    _postular_with_reason(person)
-    person.page.wait("document.querySelector('.pano-side .flash')", timeout=20)
-    flash = person.page.eval("document.querySelector('.pano-side .flash').textContent").strip()
-    assert flash.startswith(f"Postulación guardada: {name}. No pude preparar la carpeta") and flash.endswith("Retomar la preparación")
-    assert person.page.eval("document.querySelector('.pano-side .flash a').getAttribute('href')") == f"/vacante?k={quoted(first)}"
-    person.visit(f"/?carril=decidir&k={quoted(second)}&desde=panorama&etapa=0&foco={quoted(second)}")
-    stage = "[...document.querySelectorAll('.bands>li')].findIndex(li => li.querySelector('.pn-pt[data-k=\"%s\"]'))" % second
-    assert person.page.eval(stage) == 0
-    person.page.eval("window.alive = true; Storage.prototype.setItem = () => { throw new Error('no storage'); }")
-    _postular_with_reason(person)
-    person.page.wait(f"{stage} === 1", timeout=20)  # the funnel was drawn again: the role stands in Preparando
-    assert person.page.eval("window.alive") is True and person.page.eval("document.querySelectorAll('.pano-side .flash').length") == 0
-    link = person.page.eval("(() => { const a = document.querySelector('.deck-recover'); return [a.hidden, a.getAttribute('href')]; })()")
-    assert link == [False, f"/vacante?k={quoted(second)}"]  # one notice, the deck's own, with the way to resume it
+    assert person.page.eval(stage % first) == 0
+    person.navigated(lambda: _postular_with_reason(person))
+    said = notice()
+    assert len(said) == 1 and said[0][0].startswith(f"Postulación guardada: {name}. No pude preparar la carpeta")
+    assert said[0][0].endswith("Retomar la preparación") and said[0][1].endswith(f"/vacante?k={quoted(first)}")
+    assert person.page.eval(stage % first) == 1  # the point moved to Preparando
     facts = person.page.eval("document.querySelector('.pano-back .pn-row-s').textContent")
-    assert "Preparando" in facts and "Sin decidir" not in facts  # the strip over the case says where the role stands now
-    # leaving instead of staying: the notice reaches the destination once, with its link, and nothing is decided again
-    third = unpreparable_panorama.info["origins"]["k"][2]
-    person.visit(f"/?carril=decidir&k={quoted(third)}&desde=panorama&etapa=0&foco={quoted(third)}")
-    person.page.eval("Storage.prototype.setItem = () => { throw new Error('no storage'); }")
+    assert "Preparando" in facts and "Sin decidir" not in facts
+    # leaving: the held link carries the receipt, the destination says it once with the role's link
+    person.visit(f"/?carril=decidir&k={quoted(second)}&desde=panorama&etapa=0&foco={quoted(second)}")
     person.page.eval("document.getElementById('deck').dataset.wait = '100'; document.querySelector('[data-act=aplicar]').click()")
     person.page.wait("document.querySelector('.deck-gate:not([hidden])')")
     person.page.eval("""(() => { const g = document.querySelector('.deck-gate');
@@ -696,9 +696,18 @@ def test_a_postular_saved_but_not_prepared_keeps_one_notice_with_its_link_also_w
         g.querySelectorAll('input[type=checkbox]').forEach(i => { i.checked = true; });
         g.querySelector('.deck-gate-actions button.t').click(); })()""")
     person.navigated(lambda: person.page.eval("document.querySelector('.pano-back a').click()"))
-    person.page.wait("document.querySelector('.pano-side .flash')", timeout=20)
-    said = person.page.eval("[...document.querySelectorAll('.flash')].map(f => [f.textContent.trim(), (f.querySelector('a') || {}).href])")
-    assert len(said) == 1 and said[0][0].endswith("Retomar la preparación") and said[0][1].endswith(f"/vacante?k={quoted(third)}")
+    assert "carril=panorama" in person.where()
+    said = notice()
+    assert len(said) == 1 and said[0][0].endswith("Retomar la preparación") and said[0][1].endswith(f"/vacante?k={quoted(second)}")
+    person.page.eval("location.reload()"); settle_page(person.page)
+    assert notice() == []  # a receipt is said once
+    # leaving for Ajustes while a decision waits: the answer is not carried anywhere else
+    person.visit(f"/?carril=decidir&k={quoted(third)}&desde=panorama&etapa=0&foco={quoted(third)}")
+    person.page.eval("document.getElementById('deck').dataset.wait = '100'; document.querySelector('[data-act=descartar]').click()")
+    person.navigated(lambda: person.page.eval("document.querySelector('a[href=\"/ajustes\"]').click()"))
+    assert person.where().startswith("/ajustes") and notice() == []
+    person.visit(f"/?carril=decidir&k={quoted(fourth)}&desde=panorama&etapa=0&foco={quoted(fourth)}")
+    assert notice() == []  # nor in a later case of Panorama
 
 
 def test_escape_from_the_embedded_deck_closes_a_question_then_waits_for_pending_answers_and_goes_back_to_the_row(fresh_panorama, person):
@@ -737,7 +746,7 @@ def test_escape_from_the_embedded_deck_closes_a_question_then_waits_for_pending_
     assert person.page.eval("+document.querySelector('.bands>li .band-n').textContent") == before - 1
     assert person.page.eval(f"document.querySelectorAll('.pn-pt[data-k=\"{key}\"]').length") == 0
     said = person.page.eval("[...document.querySelectorAll('.flash')].map(f => f.textContent.trim())")
-    assert said == [f"Descartar: {named}"]  # the answer is said once, at the destination, with no second page load
+    assert said == [f"Descartar: {named}"]  # the answer is said once, at the destination
 
 
 def test_a_refusal_while_leaving_keeps_the_page_and_its_message_and_the_first_decision(fresh_panorama, person):

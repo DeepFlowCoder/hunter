@@ -62,6 +62,7 @@ class Views:
     def __init__(self, app):
         self.app = app
         self.sent = {}  # (session, `envio`) of each deck decision answered -> (its `_signature`, answer), the last 200
+        app.deck_receipts = self.sent  # Panorama says one of them once (`inicio_ui`)
 
     def decidir(self, h):
         if h.q.get("vista") == "nuevas":  # Nuevas became the home's Por decidir, an earlier link included

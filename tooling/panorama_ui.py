@@ -239,9 +239,10 @@ def _reading(pref):
     return f"Cada punto es una oportunidad: el lugar dice la etapa, {color} y {shape}."
 
 
-def lane(points, q, csrf, pref, comet, kinds=None, case=None):
+def lane(points, q, csrf, pref, comet, kinds=None, case=None, notice=""):
     """The lane's body for these `points` (panorama.point dicts) and the request's query `q`. With `case` (a role's own
-    case, already built) it takes the place of the stage list: the funnel stays, that role's point is lit and no stage is open."""
+    case, already built) it takes the place of the stage list: the funnel stays, that role's point is lit and no stage is open.
+    `notice` (`said_html`) opens the side column."""
     stages = panorama.by_stage(points)
     stage = None if case is not None else stage_of(q)
     kinds = _kinds(points, kinds)
@@ -256,13 +257,22 @@ def lane(points, q, csrf, pref, comet, kinds=None, case=None):
                           panorama.arrange(stages[i], pref["agrupar"])[0] if stages[i] else None, current)
                     for i in range(len(panorama.STAGES)))
     still = " data-still" if stage is not None or case is not None else ""
-    side = (f'<section class=pano-side id=caso-lugar>{case}</section>' if case is not None else
-            _side(stage, in_stage, found, pref, kinds, comet, q, state) if stage is not None else
-            '<p class="hint pano-hint">Toca una etapa para elegir una oportunidad por su nombre.</p>')
+    side = (f'<section class=pano-side id=caso-lugar>{notice}{case}</section>' if case is not None else
+            _side(stage, in_stage, found, pref, kinds, comet, q, state).replace(">", ">" + notice, 1) if stage is not None else
+            f'<section class=pano-side>{notice}<p class="hint pano-hint">Toca una etapa para elegir una oportunidad por su nombre.</p></section>')
     pause = "" if stage is not None or case is not None else '<button type=button class=pano-pause data-pause hidden aria-pressed=false>Pausar giro</button>'
     head = (f'<div class=pano-bar><p class=hint>{_reading(pref)}</p>{pause}{_ver(csrf, pref)}</div>')
     return (f'<section class=pano data-pano{still} aria-label="Panorama de tus oportunidades">{head}'
             f'<div class=pano-grid><div class=pano-funnel><ol class=bands>{bands}</ol>{_legend(points, pref, q)}</div>{side}</div></section>')
+
+
+def said_html(text, key, code, warn):
+    """What Hunter answered to the decision the person left or stayed on: its sentence and, after a Postular, the way to
+    open the role, or, when Hunter saved it but could not prepare it, to resume the preparation."""
+    link = ""
+    if key and (warn or code == "aplicar"):
+        link = f' <a href="/vacante?k={urllib.parse.quote(key, safe="")}">{"Retomar la preparación" if warn else "Abrir ahora"}</a>'
+    return f'<p class=flash role=status>{_e(text)}{link}</p>'
 
 
 def back_url(q, focus=True):
@@ -351,58 +361,17 @@ const tick = now => {
 const wake = () => { if (!frame && moving()) frame = requestAnimationFrame(tick); };
 const place = () => { for (const p of points) { const [x, y] = where(p, 0); p.x = x; p.y = y; } };
 place();
-// A decision the embedded deck had Hunter confirm changes the funnel: the page is loaded again once the server has
-// answered (never while Deshacer can still take it back) and says what Hunter answered, with the same link the deck's
-// notice had: «Abrir ahora» after a Postular, «Retomar la preparación» when Hunter saved it but could not prepare it.
-const say = d => {
-  const note = document.createElement('p');
-  note.className = 'flash'; note.setAttribute('role', 'status'); note.textContent = d.text + ' ';
-  if (d.k && (d.warn || d.d === 'aplicar')) {
-    const link = document.createElement('a');
-    link.href = '/vacante?k=' + encodeURIComponent(d.k);
-    link.textContent = d.warn ? 'Retomar la preparación' : 'Abrir ahora';
-    note.append(link);
-  }
-  const side = root.querySelector('.pano-side');
-  if (side) side.prepend(note);
-};
-// Where the tab keeps no storage the funnel is drawn again from the server's answer instead (the deck's own notice, with
-// its link, stays the one notice) and the page is not loaded again.
-const redraw = async () => {
-  try {
-    const res = await fetch(location.href, {credentials: 'same-origin', headers: {Accept: 'text/html'}});
-    const page = new DOMParser().parseFromString(await res.text(), 'text/html');
-    const fresh = page.querySelector('.pano-funnel'), mine = root.querySelector('.pano-funnel');
-    if (!res.ok || !fresh || !mine) return;
-    mine.replaceWith(document.importNode(fresh, true));
-    // The strip over the case says where the role stands: draw it again, or drop its figure and facts when the role
-    // has left the funnel (a discard), keeping the way back and the name.
-    const strip = root.querySelector('.pano-back'), now = page.querySelector('.pano-back');
-    if (strip && now) strip.replaceWith(document.importNode(now, true));
-    else if (strip) for (const x of strip.querySelectorAll('.pn-mini,.pn-row-s')) x.remove();
-    points = collect(); place(); wake();
-  } catch (e) { /* the notice already says what Hunter saved */ }
-};
-// The notice crosses a page change in the tab's storage; where the browser refuses it, in the tab's window name, which
-// needs no storage, for a minute at most so no later, unrelated Panorama says it.
-const NAME = 'hunter-said:';
+// A decision the embedded deck had Hunter confirm changes the funnel: the page is loaded again with the answer's
+// receipt (`dijo`, the decision's own send id), which the server turns into Hunter's sentence once, with its link. A
+// page that is already leaving takes the same id along in the address it was going to (`deck_ui`), so nothing is
+// kept in the browser and no other visit says it.
 document.addEventListener('hunter:decided', ev => {
-  const d = ev.detail || {}, mine = {text: d.text || '', k: d.k || '', d: d.d || '', warn: !!d.warn};
-  try { sessionStorage.setItem('pano-said', JSON.stringify(mine)); } catch (e) {
-    if (!d.leaving) { redraw(); return; }
-    window.name = NAME + JSON.stringify(Object.assign({at: Date.now()}, mine));
-    return;
-  }
-  if (!d.leaving) location.reload();  // a page already leaving shows the notice at its destination
+  const d = ev.detail || {};
+  if (d.leaving || !d.id) return;
+  const next = new URL(location.href);
+  next.searchParams.set('dijo', d.id);
+  location.replace(next.href);
 });
-let said = null;
-try { said = JSON.parse(sessionStorage.getItem('pano-said')); sessionStorage.removeItem('pano-said'); } catch (e) { said = null; }
-if (!said && window.name.startsWith(NAME)) {
-  try { said = JSON.parse(window.name.slice(NAME.length)); } catch (e) { said = null; }
-  window.name = '';
-  if (said && Date.now() - said.at > 60000) said = null;
-}
-if (said && said.text) say(said);
 root.addEventListener('pointermove', ev => {
   if (ev.pointerType === 'touch') return;
   const svg = ev.target.closest('.band') && ev.target.closest('.band').querySelector('.disc');

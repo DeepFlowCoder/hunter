@@ -92,6 +92,7 @@ class Views:
         """`copilot` reads the situation the cards come from (copiloto_ui); `move_stage(key, to, expected)` is the role
         screen's own stage change (vacante_ui), which closing a rejection uses."""
         self.app, self.copilot, self.move_stage = app, copilot, move_stage
+        self.told = set()  # (session, `envio`) of the receipts Panorama already said
 
     # ---- above the lane ----
     def _first_search(self, found, passing, filled=True):
@@ -516,11 +517,12 @@ class Views:
         strip = panorama_ui.back_strip(h.q, points, kinds)
         h.pano_back = panorama_ui.back_url(h.q) if h.q.get("desde") == "panorama" and h.q.get("k") else None
         h.pano_strip = strip if lane in ("curso", "despues") else ""
+        notice = self._said(h) if lane == "panorama" or inside else ""
         left = self._left_the_list(h, lane, deck, moving, held)
         if left is not None:
             body = left
         elif lane == "panorama":
-            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds)
+            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds, notice=notice)
         elif lane == "decidir":
             body = self._decide_lane(h, deck, moving, held, profiles)
         elif lane == "curso":
@@ -530,7 +532,7 @@ class Views:
         if lane == "decidir":  # also over the line of a role that left Por decidir: it says where the role stands now
             body = strip + body
         if inside:
-            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds, case=body)
+            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds, case=body, notice=notice)
         view = "panorama" if inside or lane == "panorama" else lane  # the frame follows what is shown: a case in the funnel is Panorama
         above = self._above(h, cards, rows, candidates, filled=not ((view == "decidir" and deck) or (inside and left is None)))  # the case in the funnel keeps its own filled button
         # On a first start the «Empecemos» card already offers the profile; the example warning waits for real roles.
@@ -544,6 +546,17 @@ class Views:
                + self._mail_asks(h.sess["csrf"], cards, today) + body + week
                + self._offer(h, fresh),
                script=(SEARCH_SCRIPT if st["running"] else "") + (panorama_ui.SCRIPT if pano else ""))
+
+    def _said(self, h):
+        """Hunter's answer to the decision the address names (`dijo`, a deck send id of this session), said once: the
+        receipt Decidir keeps, never a copy the browser carried, so another visit or session never shows it."""
+        sent = (h.sess["csrf"], h.q.get("dijo", ""))
+        got = getattr(self.app, "deck_receipts", {}).get(sent)
+        if not got or sent in self.told:
+            return ""
+        self.told.add(sent)
+        signature, short = got
+        return panorama_ui.said_html(short["mensaje"], signature[0], signature[1], short["aviso"])
 
     def _panorama_points(self, deck, listed, profiles, today):
         """One point per role for Panorama, also when a case opened from it keeps the funnel around it: the deck's roles to

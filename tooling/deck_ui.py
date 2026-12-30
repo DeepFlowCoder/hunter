@@ -295,7 +295,17 @@ function hunterSender(ctx) {
   };
   // A page kept by the browser's back button has stale state and a navigation flag left over: start from the server's.
   addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
-  return {pending, add, newest, remove, blocked};
+  // The link that waits for the answers takes the receipt of the decision Hunter just confirmed (its `envio`) into
+  // Panorama's address, so the page it opens says it, once, and no other page does.
+  function tell(id) {
+    if (!going) return;
+    const next = new URL(going.href, location.href);
+    if (next.pathname === '/' && next.searchParams.get('carril') === 'panorama') {
+      next.searchParams.set('dijo', id);
+      going.href = next.href;
+    }
+  }
+  return {pending, add, newest, remove, blocked, tell};
 }
 """
 
@@ -422,7 +432,9 @@ const outbox = hunterSender({
   accepted: (item, said) => {
     info = {text: said.mensaje, k: item.d === 'aplicar' ? item.card.dataset.k : ''};
     if (said.aviso) warn = {text: said.mensaje, k: item.card.dataset.k};
-    document.dispatchEvent(new CustomEvent('hunter:decided', {detail: {k: item.card.dataset.k, d: item.d, text: said.mensaje, warn: !!said.aviso, leaving: outbox.blocked()}}));
+    const leaving = outbox.blocked();
+    if (leaving) outbox.tell(item.id);
+    document.dispatchEvent(new CustomEvent('hunter:decided', {detail: {id: item.id, k: item.card.dataset.k, d: item.d, text: said.mensaje, warn: !!said.aviso, leaving}}));
   },
   refused: async (item, said) => {
     const back = await offer(item.card.dataset.k);

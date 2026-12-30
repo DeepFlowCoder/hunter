@@ -779,15 +779,17 @@ document.addEventListener('submit', event => {
   setTimeout(() => release(form), form.hasAttribute('data-download') ? 4000 : 30000);
   if (form.method === 'post' && !form.closest('.decide, dialog')) {
     const card = form.closest('.dcard');
-    sessionStorage.setItem(PLACE, JSON.stringify({path: location.pathname, y: scrollY, form: [...document.forms].indexOf(form),
-      action: form.getAttribute('action'), slot: card ? slots().indexOf(card) : -1}));
+    try {
+      sessionStorage.setItem(PLACE, JSON.stringify({path: location.pathname, y: scrollY, form: [...document.forms].indexOf(form),
+        action: form.getAttribute('action'), slot: card ? slots().indexOf(card) : -1}));
+    } catch (e) { /* no storage: the form still goes and the page opens at its top */ }
   }
 });
 addEventListener('pageshow', event => {
   if (event.persisted) document.querySelectorAll('form[data-sending]').forEach(release);
 });
-  const kept = JSON.parse(sessionStorage.getItem(PLACE) || 'null');
-  sessionStorage.removeItem(PLACE);
+  let kept = null;  // a browser that denies the tab's storage keeps no place, and the scripts after this one still run
+  try { kept = JSON.parse(sessionStorage.getItem(PLACE) || 'null'); sessionStorage.removeItem(PLACE); } catch (e) { kept = null; }
   const note = document.querySelector('main > .flash:not(.err)');
   if (kept && kept.path === location.pathname && !document.querySelector('.flash.err')) {
     const form = document.forms[kept.form];
