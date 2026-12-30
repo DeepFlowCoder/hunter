@@ -25,7 +25,8 @@ SENT = {"Applied", "Submitted"}
 INTERVIEWS = {"Phone Screen", "Technical", "Onsite"}
 CLOSED = db.DEAD | {"Withdrawn"}
 # Runs where the app moved a stage on its own; pace and news count only the person's moves.
-AUTOMATIC = {"app-auto-close-30d", "app-missing-jd-5d", "app-snooze-return", "discover-getonboard-retired"}
+AUTOMATIC = {"app-auto-close-30d", "app-missing-jd-5d", "app-snooze-return", "discover-getonboard-retired",
+             "app-posting-gone"}
 DISCARD_REASONS = ("sueldo", "ubicación", "nivel", "sector", "no me llama")
 # The verdicts a Postular may go against on purpose; "" is a Postular the gate let through.
 AGAINST = ("", "SKIP", "CONSIDER")

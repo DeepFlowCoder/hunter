@@ -29,7 +29,7 @@ from tooling import rutas
 LANES = (("decidir", "Por decidir"), ("curso", "En curso"), ("despues", "Después"))
 MAIL_ASKS = ("process", "assign", "opportunity")  # the cards about mail outside the lanes, drawn above them
 MAIL_ASKS_SHOWN = 3
-ASKS = ("reply", "offer", "sent", "interview", "stuck")  # the cards of decision_cards.build a role in motion opens with
+ASKS = ("reply", "offer", "sent", "gone", "interview", "stuck")  # the cards of decision_cards.build a role in motion opens with
 NEXT_LABELS = {"Applied": "Ya la envié", "Phone Screen": "Tengo entrevista", "Technical": "Pasé a técnica",
                "Onsite": "Pasé a final", "Offer": "Tengo oferta"}
 FIRST_SEARCH_MINUTES = 30  # the card that closes the first search stays this long, then the lanes carry on alone
@@ -375,7 +375,7 @@ class Views:
         full = core.find_row(r["key"], self.app.targets_path) or r  # its folder and posting, for the folds
         back = lane_href("curso", r["key"])
         mine = [c for c in asks if c["row"]["key"] == r["key"]]
-        skip = "Applied" if any(c["kind"] == "sent" for c in mine) else ""
+        skip = "Applied" if any(c["kind"] in ("sent", "gone") for c in mine) else ""
         return (self._case_head(h, i, "curso", close, self._dates(i, today))
                 + self._asks_html(h, i, mine, back, today) + self._prepared(h, full, back)
                 + agente_tarjeta_ui.box_html(h, full, "curso")
@@ -458,7 +458,8 @@ class Views:
             sit = {**sit, "search": None}
         cards = decision_cards.build(sit, rows, hist, mail_replies.load_events(), outreach.records(),
                                      {"bring": not profiled and h.sess.get("via") != "phone"}, self._answered_offers(),
-                                     recruiters=mail_recruiters.load())
+                                     recruiters=mail_recruiters.load(),
+                                     gone={k: c["checked_on"] for k, c in core.posting_checks().items() if c["state"] == "closed"})
         fresh = not rows and not profiled
         if lane == "decidir":
             body = self._decide_lane(h, deck, moving, held, profiles)

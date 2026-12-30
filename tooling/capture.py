@@ -265,12 +265,18 @@ def link_reason(exc):
     return "no se pudo abrir la página"
 
 
-def _json_ld(html):
+def postings(html):
+    """Every schema.org JobPosting the page's JSON-LD scripts hold, as published."""
     page = _Posting()
     page.feed(html)
-    if len(page.jobs) != 1:
+    return page.jobs
+
+
+def _json_ld(html):
+    jobs = postings(html)
+    if len(jobs) != 1:
         return None
-    job = page.jobs[0]
+    job = jobs[0]
     org = job.get("hiringOrganization") or {}
     places = job.get("jobLocation") or []
     places = places if isinstance(places, list) else [places]

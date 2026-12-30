@@ -52,7 +52,7 @@ import urllib.parse
 import http.server
 import http.cookies
 from typing import BinaryIO
-from tooling import apns, correo_proceso_ui, claude_code, filevault, discover, gmail_alerts, mail_llm, linkedin_alerts, pipeline_db, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, envio_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, agente_formulario_ui, respuestas_fijas_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
+from tooling import apns, correo_proceso_ui, claude_code, filevault, discover, expiry, gmail_alerts, mail_llm, linkedin_alerts, pipeline_db, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, envio_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, agente_formulario_ui, respuestas_fijas_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
 from tooling.phone_pairing import PairingMixin, tokens_match
 from tooling import app_core as core
 from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
@@ -179,6 +179,12 @@ class Search:
                                    f"{s['still_needs_jd']} siguen pendientes", not s["board_failed"])
             else:
                 self._line("Bolsas", "aún no hay empresas objetivo (Fuentes)", False)
+            with self._source("Vigencia"):
+                s = expiry.run(client=a.client_factory(), page=a.capture_client_factory(), today=core._today(), lock=a.lock,
+                               log=io.StringIO())
+                if s["checked"]:
+                    self._line("Vigencia", f"{ui_text.n(s['checked'], 'revisada', 'revisadas')} en su sitio, "
+                                           f"{ui_text.n(len(s['closed']), 'caducada', 'caducadas')}")
             d = triage.run_daily(triage.load_profiles(), n=10, targets_path=a.targets_path,
                                  caller=second_reader.Caller(), lock=a.lock)
             if d.get("connections_error"):

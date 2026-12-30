@@ -11,7 +11,7 @@ import sqlite3
 import datetime
 from typing import Any
 
-from tooling import discover, linkedin_connections, pipeline_db, second_reader, state_file, triage, workflow, outreach, capture, page_extract, quadrant
+from tooling import discover, expiry, linkedin_connections, pipeline_db, second_reader, state_file, triage, workflow, outreach, capture, page_extract, quadrant
 from tooling.ui_base import DISPOSITIONS, REC_ES, SOURCE_ES
 
 
@@ -66,29 +66,39 @@ def _linkedin_meta(folder):
 
 
 def _sources():
-    return {r["key"]: r for r in db_rows("SELECT key, source, board, external_id FROM discovered")}
+    return {r["key"]: r for r in db_rows("SELECT key, source, board, external_id, posted_at FROM discovered")}
 
 
 def _captured_keys():
     return {r["key"] for r in db_rows("SELECT key FROM captured_roles")}
 
 
-def _enrich(row, fmap, sources, captured=None):
-    """`captured`: the captured_roles keys, read once per listing instead of once per row."""
+def posting_checks() -> dict[str, dict[str, Any]]:
+    """key -> the newest reading of whether that role's own site still publishes it (expiry.run writes them)."""
+    return {r["key"]: r for r in db_rows("SELECT * FROM posting_checks")}
+
+
+def _enrich(row, fmap, sources, captured=None, checks=None):
+    """`captured` and `checks`: the captured_roles keys and the posting readings, read once per listing instead of
+    once per row. `posting` is what the role's cards say about its posting's age and site (expiry.status)."""
     folder = _folder(row, fmap)
     jd_path = os.path.join(folder, "JD.md") if folder else ""
     li = _linkedin_meta(folder) if folder else {}
-    src = (sources.get(row["key"]) or {}).get("source") or ""
+    found = sources.get(row["key"]) or {}
+    src = found.get("source") or ""
     captured = row["key"] in (_captured_keys() if captured is None else captured)
-    return {**row, "captured": captured, "folder": folder, "jd_path": jd_path if jd_path and os.path.isfile(jd_path) else "",
-            "li": li, "source": src, "source_es": SOURCE_ES.get(src, "Manual" if not src else src)}
+    check = (posting_checks() if checks is None else checks).get(row["key"]) or {}
+    dated = {**row, "posted_at": found.get("posted_at") or "", "check": check}
+    return {**dated, "captured": captured, "folder": folder, "jd_path": jd_path if jd_path and os.path.isfile(jd_path) else "",
+            "li": li, "source": src, "source_es": SOURCE_ES.get(src, "Manual" if not src else src),
+            "posting": expiry.status(dated, _today())}
 
 
 def _roles(rows, targets_path=None) -> list[dict[str, Any]]:
     """Pipeline rows with their folder, posting, source and the people you know at each company."""
-    fmap, sources, captured = pipeline_db.load_fmap(), _sources(), _captured_keys()
+    fmap, sources, captured, checks = pipeline_db.load_fmap(), _sources(), _captured_keys(), posting_checks()
     connections = linkedin_connections.load(targets_path=targets_path)
-    return [{**_enrich(r, fmap, sources, captured),
+    return [{**_enrich(r, fmap, sources, captured, checks),
              "contacts": connections.for_role(r.get("company"), r.get("title") or "")}
             for r in rows]
 

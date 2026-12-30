@@ -3,7 +3,7 @@ import urllib.parse
 from tooling import caso, caso_ui, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, vacante_html, evaluator, ui_text, uploads
 from tooling import app_core as core
 from tooling.app_core import append_decision
-from tooling.cards_html import _gate, contacts_html, criteria_html, notice_html, role_ref, rules_details_html, verdict_html
+from tooling.cards_html import _gate, contacts_html, criteria_html, notice_html, posting_chip, role_ref, rules_details_html, verdict_html
 from tooling.decision import same_company
 from tooling.flow_html import PREPARING, _paste_box, apply_steps_html, closed_label, interview_ahead, outreach_html, packet_html, stage_html
 from tooling.ui_base import APPLIED, REC_ES, _e, _fmt, _hidden, _is_linkedin, _safe_href
@@ -152,9 +152,10 @@ class Views:
         disp = stage_html(r, csrf, workflow.history(), core._today()) if decided else ""
         log = "".join(f"<li>{_e(ui_text.date(x.get('snapshot_date')))} · {_e(workflow.STAGES.get(x.get('status') or '') or closed_label(x.get('status') or '') or 'Descubierta')}</li>" for x in workflow.history() if x["key"] == r["key"])
         where = " · ".join(x for x in (r.get("company"), r.get("location"), r.get("type")) if x)
+        posting = f"<p>{posting_chip(r)}</p>" if r.get("posting") else ""
         if not r["jd_path"]:
             stage = f'<section class=box><h2>Siguiente paso</h2>{disp}</section>' if decided in APPLIED else ''
-            body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)} · sin descripción todavía</p>"
+            body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)} · sin descripción todavía</p>{posting}"
                     f"<p class=hint>Puntaje por reglas.</p>{stage}"
                     f"<div class=box>{self._capture_context(h, r)}{_paste_box(r, csrf, vol, primary=not stage)}</div>"
                     + vacante_html.panel(vacante_html.fold(
@@ -222,7 +223,7 @@ class Views:
                    f" data-name=\"{_e(name)}\" data-wait=8000")
             next_step = f"<section class=box{tag}><h2>Siguiente paso</h2>{disp}{notice_html()}</section>"
             headline = verdict_html(res, h._profiles())
-        body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)}</p>{headline}{lead}"
+        body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)}</p>{posting}{headline}{lead}"
                 f"{next_step}{caso_ui.block(r, res, csrf, h.nonce, vol, h.sess.get('via') != 'phone', fill=decided not in PREPARING)}"
                 f"{self._capture_context(h, r)}{panel}{trajectory_html(r['key'])}")
         h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body,

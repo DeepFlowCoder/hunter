@@ -125,7 +125,7 @@ def test_daily_shell_runs_every_step_in_order(tmp_path):
     commands = calls.read_text().splitlines()
     assert commands == ["-m tooling.discover run", "-m tooling.mail_sync sync --if-connected --replies",
                         "-m tooling.capture_mail", "-m tooling.linkedin_alerts run --inbox",
-                        "-m tooling.linkedin_alerts resolve", "-m tooling.triage daily --report",
+                        "-m tooling.linkedin_alerts resolve", "-m tooling.expiry check", "-m tooling.triage daily --report",
                         "-m tooling.daily_notice send"]
 
 

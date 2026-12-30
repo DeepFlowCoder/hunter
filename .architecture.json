@@ -74,7 +74,7 @@
     {
       "from": "Local app",
       "to": "Career sites",
-      "why": "discovers postings, retrieves job descriptions and reads one company page for interview prep where robots.txt allows"
+      "why": "discovers postings, checks each open role's posting is still published, retrieves job descriptions and reads one company page for interview prep where robots.txt allows"
     },
     {
       "from": "Local app",
@@ -156,7 +156,7 @@
         {
           "from": "Undecided",
           "to": "Expired",
-          "why": "description is still missing after five days or listing retires",
+          "why": "description is still missing after five days, or its board or its own site no longer lists it",
           "by": "Local app"
         },
         {

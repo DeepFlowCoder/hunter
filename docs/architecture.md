@@ -40,12 +40,13 @@ failure and search logs.
 `phone_keys`, `phone_pairing`, `process_lock`, `qrcode_min`, `search_log`,
 `uploads`.
 
-### Sources and discovery (19)
+### Sources and discovery (20)
 
 Finding roles: public job boards and employer sites, email alerts, page and
-connection intake, geography rules and the configured source list.
+connection intake, geography rules, the configured source list and whether each
+posting is still published.
 
-`board_discovery`, `capture`, `capture_mail`, `career_sites`, `discover`,
+`board_discovery`, `capture`, `capture_mail`, `career_sites`, `discover`, `expiry`,
 `geography`, `getonboard`, `gmail_alerts`, `large_boards`, `linkedin_alerts`,
 `linkedin_connections`, `mail_domains`, `mail_follow`, `mail_link`, `mail_process`, `mail_replay`, `mail_replies`, `page_extract`, `sources`.
 

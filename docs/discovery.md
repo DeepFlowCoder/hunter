@@ -387,12 +387,55 @@ This runs, in order:
 5. `linkedin_alerts.py resolve`: known boards or verified ATS discovery through
    `board_discovery.py`, with a private weekly negative cache; it never adds targets
    (see «LinkedIn job alerts»).
-6. `triage.py daily --report`.
-7. `daily_notice.py send`, at most once per weekday; its failure never marks the
+6. `python3 -m tooling.expiry check`: asks each open role's own site whether it
+   still publishes it (see «When a posting expires»).
+7. `triage.py daily --report`.
+8. `daily_notice.py send`, at most once per weekday; its failure never marks the
    day's search as failed (`docs/telefono.md`).
 
 If discovery fails, triage still runs, so yesterday's queue still gets a report.
 The exit code is non-zero if any step failed.
+
+## When a posting expires
+
+Postings close: the role is filled, or the company takes it down. Hunter measures
+the time and asks the posting's own site (`tooling/expiry.py`).
+
+Time. A role's age counts from the day its source says it was published
+(`discovered.posted_at`), else from the day Hunter found it. Its cards in Por
+decidir, Decidir and its own page say «Publicada hace 12 días»; from 30 days on
+(`LIKELY_DAYS`) the chip turns into a warning, «Puede estar cerrada: publicada
+hace 41 días», unless its site said in the last three days that it still lists it.
+Time alone never closes a role. Decidir's rows carry only the warning; the age
+itself waits in the role's case.
+
+Site. Once a day, the daily command and «Buscar ahora» (after the boards are
+read) ask, for each role waiting for a decision or being prepared:
+
+| Published on | Asked | Gone when |
+|---|---|---|
+| Greenhouse | `GET boards-api.greenhouse.io/v1/boards/{board}/jobs/{id}` | 404 (`{"status":404,"error":"Job not found"}`) |
+| Lever | `GET api.lever.co/v0/postings/{site}/{id}` (`api.eu.lever.co` for an EU board) | 404 (`{"ok":false,"error":"Document not found"}`) |
+| Ashby | the board's public list, once per board and run | the board stops listing it, or the board answers 404 |
+| any other page | the posting's own page | 404 or 410, or its schema.org `JobPosting` has a `validThrough` already past |
+
+Get on Board is left to its own complete read above, linkedin.com is never
+requested, and a role with no address to ask is measured by time alone. A role
+found today is not asked, since its site just showed it, and each role is asked at
+most once a day, those being prepared first, up to 100 per run and five minutes.
+An answer that says neither (no network, a 5xx, an empty board, a page without
+`validThrough`) is «unknown» and changes nothing, and a host that failed is not
+asked again in the same run.
+
+A role waiting for a decision whose site says it is gone becomes «Caducada»
+(status `Expired`, run op `app-posting-gone`, a line «su sitio ya no la publica»
+in its folder's decision log), which takes it out of Por decidir. A role being
+prepared keeps its stage: its case in En curso asks «Ya no está publicada», with
+«Cerrar» and «Sí, la envié» through the same stage gate as «¿Enviaste tu
+postulación…?». Roles already sent are not asked: a posting that closes then is
+the process moving on. The newest reading of each role is its row in the pipeline
+DB's `posting_checks` (day, state, what the site answered, and the `validThrough`
+day when there is one).
 
 ## Dedup: what counts as "already known"
 

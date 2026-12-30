@@ -129,7 +129,7 @@ class Views:
                 body.append(f'<p class=warn>{_e(exc)}</p>')
         else:
             fmap = pipeline_db.load_fmap()
-            rows = [r for r in (_enrich(r, fmap, {}) for r in db_rows("SELECT * FROM opportunities ORDER BY company,title"))
+            rows = [r for r in (_enrich(r, fmap, {}, checks={}) for r in db_rows("SELECT * FROM opportunities ORDER BY company,title"))
                     if r.get("application_path") or _sent_documents(r)]
             live = [r for r in rows if (r.get("status") or "") in workflow.STAGES or r.get("status") in ("", None, "Hold")]
             for row in live:
