@@ -88,12 +88,24 @@ jobs:
         run: bash ios/xcodegen/generate.sh "$RUNNER_TEMP"
 
       - name: Pick and boot an iPhone simulator
+        # The newest numbered iPhone (a Pro when there is one) on the newest iOS runtime, never whichever the list holds
+        # last: on the xcode-27 image that was the iPhone Duo, where pressing Home sent the app no resign or background
+        # signal, so the journey's trips away never left the app.
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          phones = [d for runtime, ds in json.load(sys.stdin)["devices"].items() if "iOS" in runtime
-                    for d in ds if d["name"].startswith("iPhone") and d["isAvailable"]]
-          print(phones[-1]["udid"])')
+          import json, re, sys
+          phones = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              version = re.search(r"\.iOS-(\d+)-(\d+)$", runtime)
+              for d in devices:
+                  model = re.fullmatch(r"iPhone (\d+)( Pro)?", d["name"])
+                  if version and model and d["isAvailable"]:
+                      phones.append(((int(version[1]), int(version[2])), int(model[1]), bool(model[2]), d["name"], d["udid"]))
+          if not phones:
+              sys.exit("no numbered iPhone simulator on any iOS runtime")
+          (major, minor), _, _, name, udid = max(phones)
+          print(f"{name} on iOS {major}.{minor}", file=sys.stderr)
+          print(udid)')
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
