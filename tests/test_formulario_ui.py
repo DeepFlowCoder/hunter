@@ -411,6 +411,7 @@ def test_an_answer_saved_from_a_workday_menu_is_offered_to_no_other_reader_and_a
     answers = [{"question": f["label"], "answer": "Yes", "scope": "all", "kind": "choice", "exact": True} for f in fields]
     plan = prefill.plan(fields, {**ANA, "answers": answers}, "k", "workday")
     assert all(f["cut"] for f in fields) and [(d["action"], d["reason"]) for d in plan] == [("leave", "recortada")] * 2
+    assert all("no pude leer la pregunta completa" in d["note"].lower() and "no la guardo" in d["note"] and "Puedes guardar" not in d["note"] for d in plan)
     prefill.remember(fields, plan, {"key": "k", "company": "Example"}, "2026-01-01")
     assert [x["question"] for x in prefill.pending()] == ["Experience with C++?"]
 
@@ -447,3 +448,12 @@ def test_an_earlier_ordinary_pending_text_question_is_updated_when_it_returns_wi
     field = {"id": "f1", "kind": "text", "type": "text", "name": "", "label": "Area preferida", "options": []}
     prefill.remember([field], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
     assert [(x["id"], x["question"]) for x in prefill.pending()] == [(legacy, "Area preferida")]
+
+
+def test_an_earlier_text_pending_question_keeps_its_row_when_it_returns_with_a_required_mark():
+    """The earlier version kept «Preferred shift» one row when the page showed «Preferred shift (required)»; it still does."""
+    legacy = hashlib.sha256(b"preferred shift|text").hexdigest()[:12]
+    prefill._write_pending([{"id": legacy, "question": "Preferred shift", "kind": "text", "options": [], "key": "old", "company": "Example", "seen_on": "2025-12-01"}])
+    field = {"id": "f1", "kind": "text", "type": "text", "name": "", "label": "Preferred shift (required)", "options": []}
+    prefill.remember([field], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
+    assert [(x["id"], x["question"]) for x in prefill.pending()] == [(legacy, "Preferred shift (required)")]

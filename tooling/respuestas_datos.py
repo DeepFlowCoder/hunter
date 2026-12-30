@@ -86,7 +86,7 @@ def one_answer(hits, by_menu):
 def pending_match(items, question, group, exact, clean):
     """(entry, id) of a question about to be listed. A Workday menu (`exact`) is its own text: the entry marked for it, or an unmarked one an
     earlier version listed under the id it gave that question, else a new id built from that text. Any other question keeps the identity it
-    always had, the cleaned words, and marks its entries `plain`; it takes an entry marked `plain`, or an unmarked one of the same text, and
+    always had, the cleaned words, and marks its entries `plain`; it takes an entry marked `plain`, or an unmarked one of the same text (a text question is never a Workday menu, so any), and
     never one a Workday menu holds: when that id is taken it gets an id of its own."""
     legacy = hashlib.sha256(f"{clean(question)}|{group}".encode()).hexdigest()[:12]
     if exact:
@@ -94,5 +94,5 @@ def pending_match(items, question, group, exact, clean):
                       and (x.get("exact") or (x["id"] == legacy and not x.get("plain")))), None)
         return (found, found["id"]) if found else (None, hashlib.sha256(f"exact|{own(question)}|{group}".encode()).hexdigest()[:12])
     alt = hashlib.sha256(f"plain|{clean(question)}|{group}".encode()).hexdigest()[:12]
-    item = next((x for x in items if x["id"] in (legacy, alt) and not x.get("exact") and (x.get("plain") or N(x.get("question")) == N(question))), None)
+    item = next((x for x in items if x["id"] in (legacy, alt) and not x.get("exact") and (x.get("plain") or group == "text" or N(x.get("question")) == N(question))), None)
     return item, item["id"] if item else alt if any(x["id"] == legacy for x in items) else legacy
