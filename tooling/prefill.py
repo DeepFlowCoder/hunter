@@ -60,7 +60,7 @@ REASONS = {
     "nota_pdf": "No hay una nota aprobada para subir como archivo: redáctala y apruébala en la app.",
     "desconocida": "No sé qué va aquí: te toca. Puedes guardar tu respuesta en Mis datos.",
     "opcion": "Tu respuesta guardada no está entre las opciones de este formulario: elige tú.", "conflicto": "Tus respuestas guardadas para esta pregunta no coinciden entre sí: elige tú; no cambié ninguna.",
-    "sin_dato": "Falta este dato en Mis datos.", "archivo": "Solo subo tu CV en PDF; este archivo lo decides tú.",
+    "recortada": "No pude leer la pregunta completa: te toca a ti, y no la guardo en Mis datos.", "sin_dato": "Falta este dato en Mis datos.", "archivo": "Solo subo tu CV en PDF; este archivo lo decides tú.",
     "sin_pdf": "No hay PDF de tu CV para esta vacante; no subí nada.", "otro_cv": "Ya subí tu CV en otro campo.",
     "control": "Este control no es un campo estándar: llénalo tú.",
 }
@@ -822,7 +822,7 @@ def _saved(field, answers):
     group = "choice" if field["kind"] in CHOICE_KINDS else "text"
     by_menu = field["kind"] == "menu" and field.get("type") in {"listbox", "prompt"}  # Workday's menus keep symbols (C++ is not C#); a record saved from one answers only them
     norm = respuestas_datos.N if by_menu else _clean
-    return None if by_menu and field.get("cut") else respuestas_datos.one_answer([x for x in answers if norm(x["question"]) == norm(field["label"]) and x.get("kind", group) == group and (by_menu or not x.get("exact"))], by_menu)
+    return respuestas_datos.one_answer([x for x in answers if norm(x["question"]) == norm(field["label"]) and x.get("kind", group) == group and (by_menu or not x.get("exact"))], by_menu)
 
 
 def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", pdf=False, pdf_reason="", note_pdf=False):
@@ -832,7 +832,7 @@ def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", 
     out, resume_used = [], False
     for field in fields:
         kind, decision = field["kind"], None
-        reason = never(field)
+        reason = never(field) or ("recortada" if field.get("cut") and field.get("type") in {"listbox", "prompt"} else None)  # a prefix is not the question
         known = None if reason else _known(field, system)
         if reason:
             pass
@@ -940,7 +940,7 @@ def remember(fields, decisions, row, today, path=None):
         if d["action"] != "leave" or d["reason"] not in {"elegibilidad", "desconocida", "opcion"}:
             continue
         exact = field.get("type") in {"listbox", "prompt"}
-        if field["kind"] not in {"text", "textarea"} | CHOICE_KINDS or not _clean(field["label"]) or (exact and field.get("cut")):  # a cut label is no question to save
+        if field["kind"] not in {"text", "textarea"} | CHOICE_KINDS or not _clean(field["label"]):
             continue
         group = "choice" if field["kind"] in CHOICE_KINDS else "text"
         item, pid = respuestas_datos.pending_match(items, field["label"], group, exact, _clean)

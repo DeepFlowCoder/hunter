@@ -94,5 +94,5 @@ def pending_match(items, question, group, exact, clean):
                       and (x.get("exact") or (x["id"] == legacy and not x.get("plain")))), None)
         return (found, found["id"]) if found else (None, hashlib.sha256(f"exact|{own(question)}|{group}".encode()).hexdigest()[:12])
     alt = hashlib.sha256(f"plain|{clean(question)}|{group}".encode()).hexdigest()[:12]
-    item = next((x for x in items if x["id"] in (legacy, alt) and not x.get("exact") and (x.get("plain") or own(x.get("question")) == own(question))), None)
+    item = next((x for x in items if x["id"] in (legacy, alt) and not x.get("exact") and (x.get("plain") or N(x.get("question")) == N(question))), None)
     return item, item["id"] if item else alt if any(x["id"] == legacy for x in items) else legacy

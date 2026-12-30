@@ -395,15 +395,23 @@ def test_saving_two_workday_questions_from_mis_datos_keeps_both_and_a_selector_o
 
 
 def test_an_answer_saved_from_a_workday_menu_is_offered_to_no_other_reader_and_a_cut_question_is_never_listed():
-    """The form agent and Preparar respuestas read no record marked for a Workday menu; a menu whose label was cut is left to the person unlisted."""
+    """The form agent and Preparar respuestas read no record marked for a Workday menu; a menu whose label was cut is left to the person, unlisted."""
     from tooling import agente_formulario, drafting
+    sources = lambda: [s.label for s in agente_formulario.sources(prefill.load_data(), "k") if s.label == "Do you require visa sponsorship?"]
+    prefill.save_answer("Do you require visa sponsorship?", "No", "all", "choice")
+    assert sources()  # an ordinary answer to an eligible topic is offered: only the mark explains the absence below
+    prefill.delete_answer(prefill.answer_id({"question": "Do you require visa sponsorship?", "scope": "all"}))
+    prefill.save_answer("Do you require visa sponsorship?", "No", "all", "choice", exact=True)
+    assert not sources()
     prefill.save_answer("Experience with C#?", "No", "all", "choice", exact=True)
-    assert not [s for s in agente_formulario.sources(prefill.load_data(), "k") if s.label.startswith("Experience with C#")]
     prefill.remember([{"id": "f1", "kind": "text", "type": "text", "name": "", "label": "Experience with C++?", "options": []}], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
     assert [q["question"] for q in drafting.open_questions({"key": "k"})] == ["Experience with C++?"]
-    menu = {"id": "f2", "kind": "menu", "type": "listbox", "name": "", "label": "x" * 501, "options": [], "cut": True}
-    assert prefill.plan([menu], {**ANA, "answers": [{"question": "x" * 501, "answer": "Yes", "scope": "all", "kind": "choice", "exact": True}]}, "k", "workday")[0]["action"] == "leave"
-    prefill.remember([menu], [{"id": "f2", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
+    raw = [{"id": f"f{n}", "kind": "menu", "type": "listbox", "name": "email" if n == 1 else "", "label": "Describe your experience with " + "very " * 110 + end, "options": []} for n, end in ((1, "Python"), (2, "Rust"))]
+    fields = prefill.descriptors(raw)
+    answers = [{"question": f["label"], "answer": "Yes", "scope": "all", "kind": "choice", "exact": True} for f in fields]
+    plan = prefill.plan(fields, {**ANA, "answers": answers}, "k", "workday")
+    assert all(f["cut"] for f in fields) and [(d["action"], d["reason"]) for d in plan] == [("leave", "recortada")] * 2
+    prefill.remember(fields, plan, {"key": "k", "company": "Example"}, "2026-01-01")
     assert [x["question"] for x in prefill.pending()] == ["Experience with C++?"]
 
 
@@ -430,3 +438,12 @@ def test_a_new_ordinary_pending_row_is_never_taken_by_a_workday_menu_and_is_foun
     seen(select)
     seen(menu)
     assert sorted(bool(x.get("exact")) for x in prefill.pending()) == [False, True]
+
+
+def test_an_earlier_ordinary_pending_text_question_is_updated_when_it_returns_with_another_accent():
+    """Outside Workday's menus the earlier version updated «Área preferida» when «Area preferida» came back; it still does, from an unmarked row."""
+    legacy = hashlib.sha256(b"area preferida|text").hexdigest()[:12]
+    prefill._write_pending([{"id": legacy, "question": "\u00c1rea preferida", "kind": "text", "options": [], "key": "old", "company": "Example", "seen_on": "2025-12-01"}])
+    field = {"id": "f1", "kind": "text", "type": "text", "name": "", "label": "Area preferida", "options": []}
+    prefill.remember([field], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
+    assert [(x["id"], x["question"]) for x in prefill.pending()] == [(legacy, "Area preferida")]
