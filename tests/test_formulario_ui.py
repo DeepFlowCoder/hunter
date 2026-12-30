@@ -459,12 +459,25 @@ def test_an_earlier_text_pending_question_keeps_its_row_when_it_returns_with_a_r
     assert [(x["id"], x["question"]) for x in prefill.pending()] == [(legacy, "Preferred shift (required)")]
 
 
-@pytest.mark.parametrize("old, new", [("Preferred shift", "Preferred shift (required)"), ("\u00bfQu\u00e9 turno prefieres?", "\u00bfQu\u00e9 turno prefieres? (required)"),
-                                       ("Turno", "Turno (requerido)"), ("Preferred shift", "Preferred shift Required")])
-def test_an_earlier_ordinary_choice_pending_question_keeps_its_row_when_the_page_adds_a_required_mark(old, new):
+@pytest.mark.parametrize("old, clean, new", [("Preferred shift", "preferred shift", "Preferred shift (required)"),
+                                             ("\u00bfQu\u00e9 turno prefieres?", "que turno prefieres", "\u00bfQu\u00e9 turno prefieres? (required)"),
+                                             ("Turno", "turno", "Turno (requerido)"), ("Preferred shift", "preferred shift", "Preferred shift Required")])
+def test_an_earlier_ordinary_choice_pending_question_keeps_its_row_when_the_page_adds_a_required_mark(old, clean, new):
     """A selector pending before the update (Day or Night) stays one row, with its id, when the page adds a presentation mark."""
-    legacy = hashlib.sha256(f"{prefill._clean(old)}|choice".encode()).hexdigest()[:12]
+    legacy = hashlib.sha256(f"{clean}|choice".encode()).hexdigest()[:12]
     prefill._write_pending([{"id": legacy, "question": old, "kind": "choice", "options": ["Day", "Night"], "key": "old", "company": "Example", "seen_on": "2025-12-01"}])
     field = {"id": "f1", "kind": "select", "type": "select", "name": "", "label": new, "options": ["Day", "Night"]}
     prefill.remember([field], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
     assert [(x["id"], x["question"]) for x in prefill.pending()] == [(legacy, new)]
+
+
+def test_a_workday_menu_seen_first_after_the_update_leaves_an_earlier_ordinary_selector_row_with_its_options_and_id():
+    """The row an earlier version listed for a selector (Day or Night) stays that selector's; Workday's same-worded menu, which has no options, gets its own."""
+    legacy = hashlib.sha256(b"preferred shift|choice").hexdigest()[:12]
+    prefill._write_pending([{"id": legacy, "question": "Preferred shift", "kind": "choice", "options": ["Day", "Night"], "key": "old", "company": "Example", "seen_on": "2025-12-01"}])
+    menu = {"id": "f1", "kind": "menu", "type": "listbox", "name": "", "label": "Preferred shift", "options": []}
+    select = {"id": "f1", "kind": "select", "type": "select", "name": "", "label": "Preferred shift", "options": ["Day", "Night"]}
+    for field in (menu, select):
+        prefill.remember([field], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
+    rows = {bool(x.get("exact")): x for x in prefill.pending()}
+    assert len(prefill.pending()) == 2 and rows[False]["id"] == legacy and rows[False]["options"] == ["Day", "Night"] and rows[True]["id"] != legacy
