@@ -746,7 +746,7 @@ Panorama (`/?carril=panorama`, the first lane of Oportunidades) draws every oppo
 of seven stages: Por decidir, Preparando, Postulada, Primera llamada, Técnica, Final, Oferta. `panorama.py` holds the data
 and geometry (no HTML, no scoring), `panorama_ui.py` the server-drawn SVG, and `inicio_ui._panorama_points` reads the
 points from what the home already has: the deck's roles (`core.queues`) and `proceso_ui.items`, each with the triage
-result `core.score_row` gives it. Nothing is scored, sent or asked of a model; paused roles wait in Por decidir as «En pausa».
+result `core.score_row` gives it. Panorama adds no scoring of its own and sends nothing or asks no model; the triage result comes from the memoized `core.score_row` (a cold read of a role's description still runs it once); paused roles wait in Por decidir as «En pausa».
 
 - **State** is `proceso_ui.classify`'s group and step, never lateness read alone: a ring for «Te toca» (a late preparation or
   interview stays «Te toca»), hollow only for the step `empujon` («Sin respuesta»), «En marcha» for the rest of the waiting
@@ -766,7 +766,7 @@ result `core.score_row` gives it. Nothing is scored, sent or asked of a model; p
 - **Choosing by name**: a stage's band is one link (the whole strip, 56 px) to `?etapa=N`: its list of company and position, ten
   rows and a fold «Ver N más» (`panorama.LISTED`, like `quadrant.LISTED`), searched over the whole stage without accents
   (`?q=`). A row is a link to the role's case by key (`/?carril=decidir|curso|despues&k=…&desde=panorama`), so no role is chosen
-  by how near a finger lands. The case then starts with «‹ Panorama», the role's figure and where it stands (stage, place, state, origin, recommendation and score in words); on a paired phone En curso and Después show only that role's case (`inicio_ui._only_case`), or a line saying it left the list; the link goes back to the same
+  by how near a finger lands. The case then starts with «‹ Panorama», the role's figure and where it stands (stage, place, state, origin, recommendation and score in words); the strip sits inside the case's sheet (never under it), «Cerrar» leads to the same row, and a posting that may be closed keeps its chip. On a paired phone En curso and Después show only that role's case (`inicio_ui._only_case`); on any session a key that is no longer in the lane's list shows a line with the way back and no role's actions (`_left_the_list`); the link goes back to the same
   stage, search and focused point (`foco`). On a phone the open stage's zoomed disc sits above its list; wider than 56 rem
   the list is beside the funnel. The legend's entries are links that highlight (`resalta`). Coming back puts the keyboard on the row that was opened (open in the fold when it sits there); arrows move between rows and Escape returns to the stage. Opening a case computes only that role's point. Everything but the motion and these keys works
   without a script. Existing gates, the closure warning and the single filled button are those of the cases it opens.

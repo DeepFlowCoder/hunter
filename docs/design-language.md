@@ -183,8 +183,10 @@ simply indented).
 **Órbitas** (`panorama_ui`, `panorama_css`): Panorama's drawing of a stage, a tapered ellipse of points (100 to 30 % wide
 over seven stages). Colour carries the state (or the fit), the shape the origin, a ring «Te toca», hollow «Sin respuesta»,
 a pause mark «En pausa»; the brightness of a point follows its place on the ellipse and never replaces any of those.
-Rules use only existing tokens, every class is prefixed `pn-`/`pano-`, a band is one 56 px link, and one clock moves every
-ring in opposite senses. The legend, rows, case strip and drawing all take their symbols from `panorama_ui._look`.
+Rules use only existing tokens (its own classes are `pn-`/`pano-`, beside the band's `.band`, `.disc` and `.orbit`), a band
+is one 56 px link, and one clock moves every ring in opposite senses. The funnel's points and the miniatures of the rows,
+the case strip and the legend take colour and shape from `panorama_ui._look` and the ring and pause mark from `_marks`;
+the legend builds its own small figure around them. The far side of an orbit never drops below `panorama.DEPTH_MIN`.
 
 **Empty place** (`empty_html(icon, title, sentence, action, heading="h2")`): a place's line icon at 32 px in
 `--muted` inside a 64 px `--sunken` circle, a `--t-lg` 500 title, one muted sentence on what fills it and where to

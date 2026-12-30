@@ -475,7 +475,7 @@ def test_the_home_deals_every_undecided_role_as_cards_and_todas_ends_calmly(runn
     """Intent (approved plan of the card home): Por decidir leads while it has cards and deals every undecided role,
     for a person who chose to open on the deck (Panorama, the approved first lane, is tested in tests/test_panorama.py)."""
     b = running.browser
-    vistas.save_panorama_abre("mazo")
+    vistas.save_settings("vacante", "mazo")
     page = b.get("/")[2]
     n = int(re.search(r"Todas <span class=n>(\d+)</span></a>", b.get("/decidir?vista=todas")[2]).group(1))
     assert n > 0 and '<a href="/?carril=decidir" aria-current=page>Por decidir</a>' in page

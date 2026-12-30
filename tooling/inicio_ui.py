@@ -292,9 +292,11 @@ class Views:
     def _case_head(self, h, i, lane, close, meta, name=None):
         """The role's name (or `name`), its dates and, in a case the person opened, the result of their last press there."""
         r = i["row"]
-        closer = f"<a class=btn href=\"{_e(lane_href(lane))}\" data-close-case>Cerrar</a>" if close else ""
+        back = getattr(h, "pano_back", None) or lane_href(lane)  # a case opened from Panorama closes onto its row
+        closer = f"<a class=btn href=\"{_e(back)}\" data-close-case>Cerrar</a>" if close else ""
         return (f"<div class=sheet-head><div><h2 id=caso-t>{_e(_role_name(r) if name is None else name)}</h2>"
-                f"<p class=hint>{meta}</p></div>{closer}</div>" + (self._note(h) if close else ""))
+                f"<p class=hint>{meta}</p></div>{closer}</div>" + (getattr(h, "pano_strip", "") if close else "")
+                + (self._note(h) if close else ""))
 
     @staticmethod
     def _dates(i, today):
@@ -426,14 +428,29 @@ class Views:
     def _only_case(self, h, lane, items, case_of):
         """A case opened from Panorama on a phone: just the role of `k` with its own actions, or a line saying it left the
         funnel. None when the visit did not come from Panorama."""
-        key = h.q.get("k")
-        if h.q.get("desde") != "panorama" or not key:
+        chosen = next((i for i in items if h.q.get("k") in self._keys_of(i)), None)
+        if chosen is None or h.q.get("desde") != "panorama":
             return None
-        chosen = next((i for i in items if key in {i["row"]["key"], *(m["row"]["key"] for m in i.get("members", ()))}), None)
-        if chosen is None:
-            return ("<p class=hint>Esa oportunidad ya salió de esta lista. "
-                    f"<a href=\"{_e(panorama_ui.lane_url({}))}\">Volver a Panorama</a></p>")
         return self._list_case(h, lane, [("", [chosen])], case_of)
+
+    @staticmethod
+    def _keys_of(item):
+        """The keys an item of a lane answers to: its own role and, for the roles still to prepare, each of them."""
+        return {item["row"]["key"], *(m["row"]["key"] for m in item.get("members", ()))}
+
+    def _left_the_list(self, h, lane, deck, moving, held):
+        """The line a case opened from Panorama shows instead of any role's actions when its key is no longer in the
+        lane it names (the role moved on, or the lane is empty); None when the key is there or nothing was asked."""
+        key = h.q.get("k")
+        if h.q.get("desde") != "panorama" or not key or lane == "panorama":
+            return None
+        present = {"decidir": {r["key"] for r in deck},
+                   "curso": {k for i in moving for k in self._keys_of(i)},
+                   "despues": {i["row"]["key"] for i in held}}[lane]
+        if key in present:
+            return None
+        back = getattr(h, "pano_back", None) or panorama_ui.lane_url({})
+        return f"<p class=hint>Esa oportunidad ya salió de esta lista. <a href=\"{_e(back)}\">Volver a Panorama</a></p>"
 
     def _curso_lane(self, h, moving, asks, today):
         # Interview transcripts that wait for their evaluation lead the lane, folded, only when there are some.
@@ -493,7 +510,13 @@ class Views:
             points = self._panorama_points(deck, moving + held, profiles, today, only=h.q.get("k"))
         else:
             points = []
-        if lane == "panorama":
+        strip = panorama_ui.back_strip(h.q, points)
+        h.pano_back = panorama_ui.back_url(h.q) if strip else None
+        h.pano_strip = strip if lane in ("curso", "despues") else ""
+        left = self._left_the_list(h, lane, deck, moving, held)
+        if left is not None:
+            body = left
+        elif lane == "panorama":
             body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa())
         elif lane == "decidir":
             body = self._decide_lane(h, deck, moving, held, profiles)
@@ -501,8 +524,8 @@ class Views:
             body = self._curso_lane(h, moving, [c for c in cards if c["kind"] in ASKS], today)
         else:
             body = self._despues_lane(h, held, today)
-        if lane != "panorama":
-            body = panorama_ui.back_strip(h.q, points) + body
+        if lane == "decidir" and left is None:
+            body = strip + body
         above = self._above(h, cards, rows, candidates, filled=not (lane == "decidir" and deck))
         # On a first start the «Empecemos» card already offers the profile; the example warning waits for real roles.
         warning = "" if fresh and "data-card=bring" in above else h._example_warning()
@@ -523,7 +546,7 @@ class Views:
             deck, listed = [r for r in deck if r["key"] == only], [i for i in listed if i["row"]["key"] == only]
         recruiters, receipts = mail_recruiters.followed_keys(), outreach.records()
         out = [panorama.point(r, 0, "sin", r["result"], origin_=panorama.origin(r, recruiters), days=None,
-                              href=lane_href("decidir", r["key"]), step="Decidir") for r in deck]
+                              href=lane_href("decidir", r["key"]), step="Decidir", posting=r.get("posting")) for r in deck]
         rows = ({r["key"]: r for r in core.enriched([i["row"] for i in listed], self.app.targets_path)} if listed else {})
         for i in listed:
             row = rows.get(i["row"]["key"]) or i["row"]
@@ -535,7 +558,8 @@ class Views:
             lane = "despues" if i["group"] == "pausa" else "curso"
             out.append(panorama.point(row, panorama.stage_index(i), panorama.state_of(i), result,
                                       origin_=panorama.origin(row, recruiters), days=panorama.days_since(i["clock"].get("since"), today),
-                                      href=lane_href(lane, row["key"]), step=i["label"], why=i["why"]))
+                                      href=lane_href(lane, row["key"]), step=i["label"], why=i["why"],
+                                      posting=row.get("posting")))
         return out
 
     def panorama_ver(self, h, form):

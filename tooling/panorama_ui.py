@@ -10,8 +10,10 @@ The state in the address (`etapa`, `q`, `foco`, `resalta`) is all the lane remem
 restores the stage, the search and the focused point.
 """
 import urllib.parse
+import zlib
 
 from tooling import panorama, vistas
+from tooling.cards_html import posting_chip
 from tooling.ui_base import _e, _hidden, segmented_html
 
 CLASS_OF_STATE = {"marcha": "bar", "toca": "consider", "empujon": "consider", "sin": "muted", "pausa": "muted"}
@@ -43,7 +45,9 @@ def stage_of(q):
 
 
 def _kinds(points):
-    return {name: SHAPES[n % len(SHAPES)] for n, name in enumerate(sorted({p["profile"] for p in points if p["profile"]}))}
+    """The shape of each profile's type of role. It comes from the profile's name alone, so a row, the funnel and a lone
+    case strip draw the same profile with the same shape whatever set of roles each one holds."""
+    return {name: SHAPES[zlib.crc32(name.encode()) % len(SHAPES)] for name in {p["profile"] for p in points if p["profile"]}}
 
 
 def _shape(kind, r):
@@ -106,8 +110,7 @@ def _point(p, pref, kinds, comet, state, detail=False):
             if p["mode"] == "ring" else
             f' data-m=a data-th="{p["theta"]:.5f}" data-r="{p["r"]:.4f}" data-a="{state["a"]:.2f}" data-b="{state["b"]:.2f}" '
             f'data-s="{p["speed"]:.5f}"')
-    ring = f'<circle class=pn-ring r="{round(r + 3.2, 1)}"/>' if p["state"] == "toca" else ""
-    pause = '<path class=glyph d="M-1.1-1.8v3.6M1.1-1.8v3.6"/>' if p["state"] == "pausa" else ""
+    ring, pause = _marks(p["state"], round(r + 3.2, 1))
     tail = _tail(panorama.trail(p), r, comet, p["days"] == 0)
     title = f'{p["title"]} · {p["company"]}'
     return (f'<g class="{" ".join(marks)}" data-k="{_e(p["key"])}" data-tag="{_e(_tag(p, pref))}" transform="translate({p["x"]:.1f} {p["y"]:.1f})"{move}>'
@@ -127,12 +130,18 @@ def _disc(points, stage, pref, kinds, comet, state, detail=False):
 
 
 def _mini(p, pref, kinds):
+    """A role's figure at list size: the funnel's own colour, shape and marks (`_look`, `_marks`)."""
     cls, kind = _look(p, pref, kinds)
+    ring, pause = _marks(p["state"], 8.5)
     hollow = " is-hollow" if p["state"] == "empujon" else ""
-    ring = '<circle class=pn-ring r="8.5"/>' if p["state"] == "toca" else ""
-    pause = '<path class=glyph d="M-1.1-1.8v3.6M1.1-1.8v3.6"/>' if p["state"] == "pausa" else ""
     return (f'<svg class="pn-mini c-{cls}{hollow}{" is-held" if pause else ""}" viewBox="-11 -11 22 22" aria-hidden=true '
             f'focusable=false>{ring}{_shape(kind, 5.2)}{pause}</svg>')
+
+
+def _marks(state, ring_r):
+    """The ring of «Te toca» and the pause mark of «En pausa», the two things beyond colour and shape a state draws."""
+    return (f'<circle class=pn-ring r="{ring_r}"/>' if state == "toca" else "",
+            '<path class=glyph d="M-1.1-1.8v3.6M1.1-1.8v3.6"/>' if state == "pausa" else "")
 
 
 def _tag(p, pref):
@@ -165,11 +174,11 @@ def _legend(points, pref, q):
             continue
         cls = (CLASS_OF_STATE if pref["color"] == "estado" else CLASS_OF_REC)[key]
         on = chosen == key
-        mark = '<circle class=pn-ring r="7.5"/>' if key == "toca" else ""
+        ring, pause = _marks(key, 7.5)
         hollow = " is-hollow" if key == "empujon" else ""
         items.append(f'<li><a href="{_e(lane_url(q, resalta="" if on else key))}"{" aria-current=true" if on else ""}>'
-                     f'<svg class="pn-mini c-{cls}{hollow}" viewBox="-11 -11 22 22" aria-hidden=true focusable=false>{mark}'
-                     f'<circle r=5.2 /></svg>{_e(words)}</a></li>')
+                     f'<svg class="pn-mini c-{cls}{hollow}{" is-held" if pause else ""}" viewBox="-11 -11 22 22" aria-hidden=true '
+                     f'focusable=false>{ring}<circle r=5.2 />{pause}</svg>{_e(words)}</a></li>')
     return f'<ul class=pano-legend aria-label="Qué significa cada color">{"".join(items)}</ul>' if items else ""
 
 
@@ -248,6 +257,11 @@ def lane(points, q, csrf, pref, comet):
             f'<div class=pano-grid><div class=pano-funnel><ol class=bands>{bands}</ol>{_legend(points, pref, q)}</div>{side}</div></section>')
 
 
+def back_url(q):
+    """Where «‹ Panorama» and «Cerrar» of a case opened from here lead: the same stage, search and row."""
+    return lane_url({}, etapa=q.get("etapa", ""), q=q.get("q", ""), foco=q.get("k", "")) + ("#etapa" if q.get("etapa", "") != "" else "")
+
+
 def back_strip(q, points):
     """The line a case opened from Panorama starts with: the role's figure and name, and the way back to the same stage,
     search and focus. Empty when the case was not opened from there or the role is not in the funnel."""
@@ -257,13 +271,14 @@ def back_strip(q, points):
     if p is None:
         return ""
     pref = vistas.panorama_ver()
-    back = lane_url({}, etapa=q.get("etapa", ""), q=q.get("q", ""), foco=p["key"]) + ("#etapa" if q.get("etapa", "") != "" else "")
+    back = back_url(q)
     stage = panorama.STAGES[p["stage"]]
     facts = " · ".join(x for x in (stage, p["location"], panorama.STATE_WORDS[p["state"]],
                                    panorama.ORIGIN_WORDS[p["origin"]], panorama.REC_WORDS[p["rec"]],
                                    f'{p["score"]} puntos' if p["score"] is not None else "") if x)
     return (f'<p class=pano-back><a href="{_e(back)}">‹ Panorama</a>{_mini(p, pref, _kinds(points))}'
-            f'<span><b>{_e(p["company"])}</b> · {_e(p["title"])}<span class=pn-row-s>{_e(facts)}</span></span></p>')
+            f'<span><b>{_e(p["company"])}</b> · {_e(p["title"])}<span class=pn-row-s>{_e(facts)}</span>'
+            f'{posting_chip(p)}</span></p>')
 
 
 SCRIPT = r"""(() => {
@@ -295,7 +310,7 @@ const where = (p, t) => {
   const th = p.th + p.s * t * TAU;
   return [p.cx + p.a * p.r * Math.cos(th), p.cy + p.b * p.r * Math.sin(th)];
 };
-let t = 0, rate = 1, target = 1, last = 0, frame = 0, paused = false, visible = true, near = new Set(), held = new Set();
+let shown = null, t = 0, rate = 1, target = 1, last = 0, frame = 0, paused = false, visible = true, near = new Set(), held = new Set();
 const button = root.querySelector('[data-pause]');
 const moving = () => !paused && visible && !reduced.matches && !root.hasAttribute('data-still') && !document.hidden;
 const paint = () => {
@@ -305,7 +320,7 @@ const paint = () => {
     if (p.tail && Math.hypot(dx, dy) > .01) p.tail.setAttribute('transform', 'rotate(' + (Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1) + ')');
     p.x = x; p.y = y;
     const depth = Math.max(-1, Math.min(1, (y - p.cy) / (p.b * (p.m === 'r' ? 1 : p.r || 1))));
-    p.el.style.setProperty('--d', (.62 + .38 * (1 + depth) / 2).toFixed(2));
+    p.el.style.setProperty('--d', (DEPTH_MIN + (1 - DEPTH_MIN) * (1 + depth) / 2).toFixed(2));
     if (p.glow) p.glow.setAttribute('opacity', (.48 + .48 * (1 - Math.cos(t * TAU / 3.2 + (p.m === 'r' ? p.f : p.th) * TAU)) / 2).toFixed(2));
   }
 };
@@ -330,16 +345,18 @@ root.addEventListener('pointermove', ev => {
   near.clear(); held.clear();
   let nearest = null, best = 30;
   if (svg) {
-    const box = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
-    const x = (ev.clientX - box.left) * vb.width / box.width, y = (ev.clientY - box.top) * vb.height / box.height;
+    const spot = svg.createSVGPoint(); spot.x = ev.clientX; spot.y = ev.clientY;
+    const { x, y } = spot.matrixTransform(svg.getScreenCTM().inverse());
     for (const p of points) if (p.svg === svg) { const d = Math.hypot(p.x - x, p.y - y); if (d < 30) near.add(p); if (d < 8) held.add(p); if (d < best) { best = d; nearest = p; } }
   }
   const band = ev.target.closest('.band'), tag = band && band.querySelector('.band-tag');
+  if (shown && shown !== tag) shown.textContent = shown.dataset.rest;
+  shown = tag;
   if (tag) tag.textContent = nearest ? nearest.el.dataset.tag : tag.dataset.rest;
   wake();
 });
 root.addEventListener('pointerleave', () => {
-  near.clear(); held.clear();
+  near.clear(); held.clear(); shown = null;
   for (const tag of root.querySelectorAll('.band-tag')) tag.textContent = tag.dataset.rest;
   wake();
 });
@@ -377,4 +394,4 @@ reduced.addEventListener('change', () => { if (button) button.hidden = reduced.m
 document.addEventListener('visibilitychange', () => { last = 0; wake(); });
 if (window.IntersectionObserver) new IntersectionObserver(items => { visible = items[0].isIntersecting; last = 0; wake(); }).observe(root);
 wake();
-})();"""
+})();""".replace("DEPTH_MIN", str(panorama.DEPTH_MIN))

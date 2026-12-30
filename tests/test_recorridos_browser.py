@@ -406,3 +406,109 @@ def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_take
     assert wanted in person.page.eval("decodeURIComponent(location.search)")
     person.navigated(lambda: _tap(person, ".pano-back a"))
     assert person.page.eval("document.activeElement.dataset.k") == wanted and person.page.eval("document.querySelector('.plist details').open")
+
+
+def _press(person, key, code, vk):
+    """One real key press at the page's focus."""
+    for kind in ("keyDown", "keyUp"):
+        person.chrome.send("Input.dispatchKeyEvent", {"type": kind, "key": key, "code": code, "windowsVirtualKeyCode": vk}, person.page.session)
+
+
+def _active(person):
+    return person.page.eval("document.activeElement.dataset.k || document.activeElement.className")
+
+
+def _on_a_phone(person):
+    person.chrome.send("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 900, "deviceScaleFactor": 1, "mobile": False},
+                       person.page.session)
+
+
+def test_panorama_cases_in_motion_and_paused_keep_their_way_back_in_view_and_a_gone_key_shows_no_actions(panorama, person):
+    """Protects: the plan of Panorama («Choosing by name»): a role in motion or paused opens its own sheet from its row,
+    the way back sits in the sheet where a finger reaches it, and a key that left the list shows no role's actions."""
+    _on_a_phone(person)
+    person.go(panorama, "/?carril=panorama&etapa=1")
+    assert person.page.eval("document.querySelectorAll('.pn-row').length") > 0
+    wanted = person.page.eval("document.querySelector('.pn-row').dataset.k")
+    person.navigated(lambda: _tap(person, ".pn-row", 0))
+    assert "carril=curso" in person.where() and wanted in person.page.eval("decodeURIComponent(location.search)")
+    reach = ("(() => { const a = document.querySelector('.case .pano-back a'); a.scrollIntoView({block: 'center'});"
+             " const r = a.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);"
+             " return Boolean(top && a.contains(top)); })()")
+    assert person.page.eval(reach)  # the strip is not under the sheet's own fixed background
+    person.navigated(lambda: _tap(person, ".case .pano-back a"))
+    assert _active(person) == wanted
+    stale = person.page.eval("document.querySelector('.pn-row').dataset.k")  # a role of this stage, asked for in another lane
+    person.visit(f"/?carril=despues&k={quoted(stale)}&desde=panorama&etapa=1")
+    assert "ya salió de esta lista" in person.sees() and person.page.eval("document.querySelectorAll('section.case').length") == 0
+    # the paused Lumbre role waits in Por decidir's stage as «En pausa» and opens its own Después sheet
+    person.visit("/?carril=panorama&etapa=0&q=Lumbre")
+    held = person.page.eval("[...document.querySelectorAll('.pn-row')].findIndex(a => a.textContent.includes('En pausa'))")
+    assert held >= 0
+    person.navigated(lambda: _tap(person, ".pn-row", held))
+    assert "carril=despues" in person.where() and "Strategy Program Manager" in person.page.eval("document.querySelector('.case').textContent")
+    assert person.page.eval(reach)
+    person.navigated(lambda: _tap(person, ".case [data-close-case]"))
+    assert "etapa=0" in person.where() and "q=Lumbre" in person.where()
+    person.visit("/?carril=panorama")  # the legend's «En pausa» figure shows its mark, drawn and not only named
+    assert person.page.eval("getComputedStyle(document.querySelector('.pano-legend .glyph')).stroke") != "none"
+
+
+def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_view(panorama, person):
+    """Protects: the plan of Panorama (keyboard, reduced motion, works without a script, Ver kept after a reload): the
+    arrows, Intro and Escape move between rows and open the fold, focus stops the turning and leaving it resumes, reduced
+    motion draws one still picture, the lists open without a script, and a saved Ver changes what is drawn and said."""
+    _on_a_phone(person)
+    person.go(panorama, "/?carril=panorama&etapa=1")
+    person.page.eval("document.querySelectorAll('.pn-row')[0].focus()")
+    _press(person, "ArrowDown", "ArrowDown", 40)
+    second = person.page.eval("document.querySelectorAll('.pn-row')[1].dataset.k")
+    assert _active(person) == second
+    _press(person, "ArrowUp", "ArrowUp", 38)
+    assert _active(person) == person.page.eval("document.querySelectorAll('.pn-row')[0].dataset.k")
+    _press(person, "Escape", "Escape", 27)
+    assert person.page.eval("document.activeElement.classList.contains('band') && document.activeElement.classList.contains('on')")
+    person.page.eval("document.querySelectorAll('.pn-row')[0].focus()")
+    person.navigated(lambda: _press(person, "Enter", "Enter", 13))
+    assert "carril=curso" in person.where()
+    person.visit("/?carril=panorama&etapa=0")
+    person.page.eval("document.querySelectorAll('.pn-row')[9].focus()")
+    _press(person, "ArrowDown", "ArrowDown", 40)  # the eleventh row waits in the closed fold and opens with the arrow
+    assert person.page.eval("document.querySelector('.plist details').open && document.activeElement === document.querySelectorAll('.pn-row')[10]")
+    # focus on a stage stops the turning; leaving it lets it turn again
+    person.visit("/?carril=panorama")
+    person.page.eval("document.querySelector('.band').focus()")
+    time.sleep(0.6)
+    held = _positions(person)
+    time.sleep(0.8)
+    assert _positions(person) == held
+    person.page.eval("document.activeElement.blur()")
+    time.sleep(1.2)
+    assert _positions(person) != held
+    # one band's label follows the point under the pointer and returns when the pointer moves to another band
+    assert person.page.eval("document.querySelectorAll('.band-tag').length") == 7
+    counts = person.page.eval("[...document.querySelectorAll('.band-n')].map(e => +e.textContent)")
+    assert sum(counts) == 140 and person.page.eval("new Set([...document.querySelectorAll('.bands .pn-pt')].map(e => e.dataset.k)).size") == 140
+    # reduced motion: one still picture and no pause button
+    person.chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}, person.page.session)
+    person.visit("/?carril=panorama")
+    still = _positions(person)
+    time.sleep(1.0)
+    assert _positions(person) == still and person.page.eval("document.querySelector('[data-pause]').hidden")
+    person.chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "no-preference"}]}, person.page.session)
+    # without a script the stage lists are still links to each role's case
+    origin = person.page.eval("location.origin")
+    person.chrome.send("Emulation.setScriptExecutionDisabled", {"value": True}, person.page.session)
+    person.chrome.send("Page.navigate", {"url": f"{origin}/?carril=panorama&etapa=1"}, person.page.session)
+    time.sleep(1.5)
+    person.chrome.send("Emulation.setScriptExecutionDisabled", {"value": False}, person.page.session)
+    assert person.page.eval("document.querySelector('.pn-pt').style.getPropertyValue('--d')") == ""  # the page's script never ran
+    person.navigated(lambda: _tap(person, ".pn-row", 0))
+    assert "carril=curso" in person.where()
+    # a saved Ver survives a reload and changes both the drawing's explanation and its legend
+    person.visit("/?carril=panorama")
+    person.page.eval("document.querySelector('.pano-ver').open = true; document.querySelector('.pano-ver input[name=color][value=encaje]').checked = true")
+    person.navigated(lambda: _tap(person, ".pano-ver button"))
+    person.visit("/?carril=panorama")
+    legend = person.page.eval("document.querySelector('.pano-legend').textContent")
+    assert "su encaje con tu búsqueda" in person.sees() and "Te toca" not in legend and ("Considerar" in legend or "Postular" in legend)

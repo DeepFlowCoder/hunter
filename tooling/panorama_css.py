@@ -23,7 +23,7 @@ background:var(--card);border:1px solid var(--line);border-radius:var(--r-2);col
 .pn-pt.c-muted,.pn-mini.c-muted{color:var(--muted)}
 .pn-pt .pn-tl>*{fill:currentColor}.pn-pt .pn-ring,.pn-mini .pn-ring{fill:none;stroke:currentColor;stroke-width:1.2}
 .pn-pt.is-hollow>:not(.pn-tl):not(title),.pn-mini.is-hollow>:not(.pn-ring){fill:var(--card);stroke:currentColor;stroke-width:1.8}
-.pn-pt .glyph{fill:none;stroke:var(--card);stroke-width:1.2}.pn-pt.is-held{opacity:.75}
+.pn-pt .glyph,.pn-mini .glyph{fill:none;stroke:var(--card);stroke-width:1.2}.pn-pt.is-held{opacity:.75}
 .pn-pt.is-dim{opacity:.22}.pn-pt.is-hit,.pn-pt.is-focus{opacity:1}
 .pn-pt.is-focus>:not(.pn-tl):not(title):not(.pn-ring){stroke:var(--fg);stroke-width:1.6;paint-order:stroke}
 .pn-pt.is-focus .pn-ring{stroke:var(--fg)}.pn-pt.is-hit>:not(.pn-tl):not(title){stroke:var(--fg);stroke-width:1}

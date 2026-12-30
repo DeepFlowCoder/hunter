@@ -135,7 +135,7 @@ package checks and release probes.
 
 | Rule | Test | Limit today |
 |---|---|---|
-| A screen is imported only by `app` or another screen | `tests/test_module_boundaries.py` | 43 modules in `SCREENS`; 7 exceptions, shrink-only |
+| A screen is imported only by `app` or another screen | `tests/test_module_boundaries.py` | 49 modules in `SCREENS`; 7 exceptions, shrink-only |
 | No tooling module imports `app` | `tests/test_module_boundaries.py` | none |
 | Module-level imports have no cycles | `tests/test_module_boundaries.py` | none |
 | Function-level cycles do not grow | `tests/test_module_boundaries.py` | 2 listed sets, shrink-only |

@@ -25,6 +25,7 @@ GALAXY_FROM = 49  # from this many points a stage draws two spiral arms
 OUTER_SECONDS, INNER_SECONDS = 45.0, 25.7  # one turn of the outer track, of the inner one the other way round
 INNER_SCALE = 0.6  # the inner track's size over the outer one's
 TRAIL_DAYS = (1.0, 0.85, 0.7, 0.55, 0.35, 0.35, 0.35)  # strength of the recent-change trail by days since, then none
+DEPTH_MIN = .78  # the far side of an orbit keeps 3:1 against the card and page in both themes (tests/test_panorama.py)
 LISTED = 10  # rows of a stage list shown at once; the rest wait in a fold (quadrant.LISTED)
 SAMPLES = 360
 
@@ -79,13 +80,13 @@ def trail(point):
     return TRAIL_DAYS[point["days"]] if point["days"] < len(TRAIL_DAYS) else 0.0
 
 
-def point(row, stage, state, result, *, origin_, days, href, step="", why=""):
+def point(row, stage, state, result, *, origin_, days, href, step="", why="", posting=None):
     """One opportunity, all it takes to draw it and to list it. `result` is the triage result, or None."""
     score = (result or {}).get("final_score")
     return {"key": row["key"], "company": row.get("company") or "", "title": row.get("title") or "(sin título)",
             "location": row.get("location") or "", "stage": stage, "state": state, "rec": recommendation(result),
             "score": round(score) if isinstance(score, (int, float)) else None, "profile": (result or {}).get("profile") or "",
-            "origin": origin_, "days": days, "href": href, "step": step, "why": why}
+            "origin": origin_, "days": days, "href": href, "step": step, "why": why, "posting": posting}
 
 
 def stage_index(item):

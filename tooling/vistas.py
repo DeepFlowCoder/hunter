@@ -70,12 +70,6 @@ def panorama_cometa(path=None):
     return _read("panorama_cometa", PANORAMA_COMETA, path)
 
 
-def save_panorama_abre(value, path=None):
-    if value not in dict(PANORAMA_ABRE):
-        raise ValueError("Elige una de las opciones de la lista.")
-    grouping.write_state({"panorama_abre": value}, path)
-
-
 def save_settings(agrupar, abre=None, path=None):
     """Ajustes' «Guardar»: Historial's grouping and, when the form has it, where Hunter opens, validated together and
     written in one update so a refusal leaves neither half saved."""

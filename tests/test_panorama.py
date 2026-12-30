@@ -6,6 +6,7 @@ links to its own case by key; the tracks follow the plan's counts (one up to 11,
 turn opposite ways; a trail fades with the days. Roles are invented."""
 import math
 import re
+import sqlite3
 import urllib.parse
 
 import pytest
@@ -13,6 +14,12 @@ import pytest
 from tooling import grouping, panorama, panorama_ui, phone, vistas, workflow
 from tests.support_app import Browser, _contrast, _db, _tokens
 from tests.support_discover import TODAY
+
+
+def _over(ink, ground, alpha):
+    """The colour `ink` drawn at `alpha` opacity over `ground`, both #rrggbb."""
+    mixed = [round(int(ink[i:i + 2], 16) * alpha + int(ground[i:i + 2], 16) * (1 - alpha)) for i in (1, 3, 5)]
+    return "#" + "".join(f"{c:02x}" for c in mixed)
 
 
 def _point(n, stage=0, state="sin", company=None, title=None, **kw):
@@ -105,13 +112,16 @@ def test_the_colours_panorama_uses_keep_their_contrast_in_both_themes():
             assert _contrast(t[ink], t["card"]) >= 4.5, ink
             assert _contrast(t[ink], t["bg"]) >= 4.5, ink
         assert _contrast(t["field"], t["card"]) >= 3
+        for ink in ("bar", "consider", "muted"):  # the far side of an orbit is drawn at DEPTH_MIN, over the card and the page
+            for ground in ("card", "bg"):
+                assert _contrast(_over(t[ink], t[ground], panorama.DEPTH_MIN), t[ground]) >= 3, (ink, ground)
 
 
 def test_the_front_page_opens_on_panorama_and_the_choice_to_open_on_the_deck_is_kept(running):
     b = running.browser
     page = b.get("/")[2]
     assert "data-pano" in page
-    vistas.save_panorama_abre("mazo")
+    vistas.save_settings("vacante", "mazo")
     assert "data-pano" not in b.get("/")[2]
     assert "data-pano" in b.get("/?carril=panorama")[2]
 
@@ -166,30 +176,46 @@ def _enough(vac):  # a pattern the browser sees: the phone's host name is the lo
     return {f"127.0.0.1:{vac}"}
 
 
-def _case_on_phone(running, lane, key, via_panorama=True):
-    b = _phone_browser(running)
+def _case_on_phone(running, lane, key, via_panorama=True, phone_session=True):
+    b = _phone_browser(running) if phone_session else running.browser
     suffix = "&desde=panorama&etapa=2" if via_panorama else ""
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(phone, "allowed_hosts", lambda cfg, port: _enough(port))
         return b.get(f"/?carril={lane}&k={urllib.parse.quote(key, safe='')}{suffix}")[2]
 
 
-def test_a_paired_phone_opens_from_panorama_only_the_chosen_role_in_motion_or_paused(running):
-    """Review finding: En curso and Después ignored `k` on a paired phone and showed the whole queue."""
+def _sheet(page):
+    return page.split("<section class=case")[1].split("</section>")[0]
+
+
+def _titled(running, key):
+    return _db(running, "SELECT title FROM opportunities WHERE key=?", (key,))[0][0]
+
+
+def test_a_case_opened_from_panorama_holds_the_chosen_role_and_only_its_actions(running):
+    """Review finding: En curso and Después showed the whole queue, or another role's actions, for a chosen key."""
     keys = [r[0] for r in _db(running, "SELECT key FROM opportunities")]
-    for k in keys[:2]:
+    for k in keys[:2]:  # sent: Esperando respuesta
         workflow.decide(k, "To Apply", TODAY)
         workflow.transition(k, "Applied", "To Apply", TODAY)
-    workflow.decide(keys[2], "Hold", TODAY, return_on="2026-12-05")
-    workflow.decide(keys[3], "Hold", TODAY, return_on="2026-12-05")
-    for lane, key, other in (("curso", keys[0], keys[1]), ("despues", keys[2], keys[3])):
-        page = _case_on_phone(running, lane, key)
-        assert "<section class=case" in page and "‹ Panorama" in page
-        before_case = page.split("<section class=case")[0]
-        assert "data-k=" not in before_case and f"k={urllib.parse.quote(other, safe='')}" not in before_case, lane
-    # a role that already left the list says so instead of showing the queue
-    gone = _case_on_phone(running, "curso", keys[2])
-    assert "ya salió de esta lista" in gone and "Volver a Panorama" in gone
+    for k in keys[2:4]:  # chosen to apply, no CV yet: the roles still to prepare, one grouped case
+        workflow.decide(k, "To Apply", TODAY)
+    workflow.decide(keys[4], "Hold", TODAY, return_on="2026-12-05")
+    workflow.decide(keys[5], "Hold", TODAY, return_on="2026-12-05")
+    pairs = [("curso", keys[0], keys[1]), ("curso", keys[1], keys[0]), ("curso", keys[2], keys[3]), ("curso", keys[3], keys[2]),
+             ("despues", keys[4], keys[5]), ("despues", keys[5], keys[4])]
+    for via_phone in (True, False):
+        for lane, key, other in pairs:
+            page = _case_on_phone(running, lane, key, phone_session=via_phone)
+            sheet = _sheet(page)
+            quoted = urllib.parse.quote(key, safe="")
+            assert _titled(running, key) in sheet and _titled(running, other) not in sheet, (lane, key, via_phone)
+            assert f"foco={quoted}" in sheet and "‹ Panorama" in sheet  # the way back is inside the sheet, never under it
+            assert "etapa=2" in sheet.split("data-close-case")[0].rsplit("<a", 1)[1]  # Cerrar returns to the same stage
+    for lane, key in (("curso", keys[4]), ("despues", keys[0]), ("curso", "https://example.invalid/nobody")):
+        for via_phone in (True, False):  # a role that left the list shows no role's actions
+            gone = _case_on_phone(running, lane, key, phone_session=via_phone)
+            assert "ya salió de esta lista" in gone and "Volver a Panorama" in gone and "<section class=case" not in gone
 
 
 def test_a_case_opened_from_panorama_says_where_the_role_stands(running):
@@ -199,6 +225,17 @@ def test_a_case_opened_from_panorama_says_where_the_role_stands(running):
     page = _case_on_phone(running, "curso", keys[0])
     strip = page.split("class=pano-back>")[1].split("</p>")[0]
     assert "Postulada" in strip and "En marcha" in strip and "Bolsa o sitio" in strip
+
+
+def test_a_case_from_panorama_keeps_the_warning_that_the_posting_may_be_closed(running):
+    key = _db(running, "SELECT key FROM opportunities")[1][0]
+    workflow.decide(key, "To Apply", TODAY)
+    con = sqlite3.connect(running.db)
+    assert con.execute("UPDATE discovered SET posted_at=?1 WHERE key=?2", ("2020-01-01", key)).rowcount == 1
+    con.commit()
+    con.close()
+    strip = _case_on_phone(running, "curso", key).split("class=pano-back>")[1].split("</p>")[0]
+    assert "Puede estar cerrada: publicada hace" in strip and "is-warn" in strip
 
 
 def test_the_weeks_sentence_closes_panoramas_page_instead_of_leading_it(running):
@@ -256,3 +293,20 @@ def test_one_save_in_ajustes_writes_both_choices_or_neither(running):
     assert (vistas.historial_agrupar(), vistas.panorama_abre()) == ("semana", "mazo")  # the refusal kept both as they were
     b.post("/ajustes/vistas", {"csrf": csrf, "agrupar": "vacante"})  # an older form without the new field
     assert (vistas.historial_agrupar(), vistas.panorama_abre()) == ("vacante", "mazo")
+
+
+def test_a_profile_keeps_its_shape_whatever_set_of_roles_draws_it():
+    """Review finding: a lone case strip drew every type of role as a circle while the list drew diamonds and squares."""
+    names = ["ai-fde", "ops", "data", "product", "strategy"]
+    everyone = panorama_ui._kinds([_point(i, profile=n) for i, n in enumerate(names)])
+    for n, name in enumerate(names):
+        assert panorama_ui._kinds([_point(n, profile=name)]) == {name: everyone[name]}
+    assert set(everyone.values()) <= set(panorama_ui.SHAPES)
+
+
+def test_the_pause_mark_is_drawn_in_the_legend_and_the_list_figure_not_only_the_funnel():
+    pref = vistas.panorama_ver()
+    paused = _point(1, state="pausa")
+    assert "glyph" in panorama_ui._legend([paused], pref, {})
+    assert "glyph" in panorama_ui._mini(paused, pref, {})
+    assert "glyph" not in panorama_ui._legend([_point(2, state="sin")], pref, {})
