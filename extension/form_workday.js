@@ -9,7 +9,6 @@ globalThis.MiBusquedaWorkday = (k) => {
   // takes typed text before it offers options. Only the page's top frame counts.
   const PROMPT = "[data-automation-id=multiSelectContainer]";
   const inWorkday = () => window === window.top && /^[a-z0-9-]+\.(?:wd\d+\.)?myworkdayjobs\.com$/i.test(location.hostname);
-  const on = inWorkday;
   const isDropdown = (n) => n instanceof HTMLButtonElement && inWorkday() && (n.getAttribute("aria-haspopup") || "").toLowerCase() === "listbox";
   const promptOf = (n) => (n instanceof HTMLInputElement && inWorkday() && n.getAttribute("data-automation-id") === "searchBox" ? n.closest(PROMPT) : null);
   // Only a whole «nothing chosen» text counts as empty: an answer that merely starts with «Select» is the person's.
@@ -29,8 +28,9 @@ globalThis.MiBusquedaWorkday = (k) => {
   // Latin letters, a dash between letters read as a space, the right quote as an apostrophe, edge punctuation ignored. Case folding is
   // upper- then lower-casing, twice (Straße, Straẞe and ᾳ expand as Python's casefold does), with the dotless ı held apart from i, which casefold keeps apart.
   // No look-behind: WebKit before Safari 16.4 would not load the script.
+  const fold = (t) => t.toUpperCase().toLowerCase().toUpperCase().toLowerCase();
   const same = (a, b) => {
-    const form = (t) => clean(t).normalize("NFKC").replace(/\u0131/g, "\ue000").replace(/\u2019/g, "'").toUpperCase().toLowerCase().toUpperCase().toLowerCase().normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC")
+    const form = (t) => clean(t).normalize("NFKC").replace(/\u2019/g, "'").split("\u0131").map(fold).join("\u0131").normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC")
       .replace(/([\p{L}\p{N}_])[\u2010-\u2015-](?=[\p{L}\p{N}_])/gu, "$1 ").replace(/\s+/g, " ").replace(/^[\s.,:;!?\u00bf\u00a1*"']+|[\s.,:;!?\u00bf\u00a1*"']+$/g, "");
     return form(a) === form(b) && form(a) !== "";
   };
@@ -64,6 +64,11 @@ globalThis.MiBusquedaWorkday = (k) => {
   const listboxes = () => new Set([...document.querySelectorAll("[role=listbox]")].filter(visible));
   const SELECTED = "[data-automation-id=selectedItem]";
 
+  // A list is the control's by aria-labelledby only when the control is the one control (button or box) the list names.
+  function labelledBy(list, control) {
+    const owners = String(list.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => id && document.getElementById(id)).filter((n) => n && n.matches("button, input"));
+    return owners.length === 1 && owners[0] === control;
+  }
   // The list this control opened: the one its aria-controls or aria-owns names, else the one list that was not on the page before the
   // control was pressed and that is tied to the question: named by the control's id (aria-labelledby) or drawn inside the question's own
   // container when that holds this question alone. A list that was already open (a neighbour's, even one this control names), two new ones or a new one tied to nothing belong to no one in particular: none is chosen.
@@ -74,7 +79,7 @@ globalThis.MiBusquedaWorkday = (k) => {
         && document.querySelectorAll(`[aria-controls~="${CSS.escape(n.id)}"], [aria-owns~="${CSS.escape(n.id)}"]`).length === 1);  // two controls naming one list: no one in particular opened it
       return named.length === 1 ? named[0] : null;
     }
-    const tied = (n) => (alone(owner, [control]) && owner.contains(n)) || (control.id && String(n.getAttribute("aria-labelledby") || "").split(/\s+/).includes(control.id));
+    const tied = (n) => (alone(owner, [control]) && owner.contains(n)) || labelledBy(n, control);
     const fresh = [...listboxes()].filter((n) => !before.has(n));
     return fresh.length === 1 && tied(fresh[0]) ? fresh[0] : null;
   }
@@ -113,14 +118,14 @@ globalThis.MiBusquedaWorkday = (k) => {
   // Workday's multiselect prompt: type exactly the wanted text in an empty search box, then choose the one new option that shows
   // it. The text goes nowhere else. Anything the person does meanwhile (a key of their own in the box, an option chosen, the question
   // replaced) ends the attempt without choosing, and the text is taken back out only while it is still the one Hunter typed.
-  async function choosePrompt(input, value, label, stop = () => false, asked = label) {
+  async function choosePrompt(input, value, label, stop = () => false, asked = label, pass = {}) {
     const owner = promptOf(input);
     // The control still being this prompt's box and still asking this question, as of right now: asked again after focus(), which a page may answer by reusing the box.
     const ours = () => input.isConnected && promptOf(input) === owner && usable(input) && !input.readOnly && !isDate(input, asked) && same(labelOf(input, true), asked);
     if (!owner || !ours() || input.value !== "" || owner.querySelector(SELECTED)) return false;
     const before = listboxes();
     let theirs = false;
-    const watch = (e) => { if (e.isTrusted) theirs = true; };  // Hunter's own events are untrusted, a person's are not
+    const watch = (e) => { if (e.isTrusted) theirs = pass.taken = true; };  // Hunter's own events are untrusted, a person's are not
     input.addEventListener("input", watch, true);
     input.focus();
     if (!ours() || input.value !== "" || owner.querySelector(SELECTED)) {
@@ -157,10 +162,11 @@ globalThis.MiBusquedaWorkday = (k) => {
   // told apart by their question, never by an id the page renumbers.
   const answered = (t) => (isDropdown(t) ? !EMPTY_MENU.test(clean(t.textContent)) : Boolean(promptOf(t).querySelector(SELECTED)) || t.value !== "");
   const shown = (t) => (isDropdown(t) ? clean(t.textContent) : [...promptOf(t).querySelectorAll(SELECTED)].map((n) => clean(n.textContent)).join(", "));
-  const choose = (t, value, label, stop, asked) => (isDropdown(t) ? chooseDropdown(t, value, label, stop, asked) : choosePrompt(t, value, label, stop, asked));
+  // Once the person took a box over, nothing else of this pass moves the focus or opens a list: their next key goes where they put it.
+  const choose = (t, value, label, stop, asked, pass = {}) => (pass.taken ? false : isDropdown(t) ? chooseDropdown(t, value, label, stop, asked) : choosePrompt(t, value, label, stop, asked, pass));
   const present = () => inWorkday() && (buttons().length > 0
     || [...document.querySelectorAll("[data-automation-id=searchBox]")].some((n) => promptOf(n) && visible(n) && labelOf(n, true) && !left(n)));
   const signature = (el) => (el instanceof HTMLButtonElement ? dropdownLabel(el) : promptOf(el) ? labelOf(el) : null);
-  return { isDropdown, on, isPrompt: (n) => Boolean(promptOf(n)), left, type: (n) => (isDropdown(n) ? "listbox" : promptOf(n) ? "prompt" : ""), isMenu: (n) => isDropdown(n) || Boolean(promptOf(n)), dropdowns, label: (t) => dropdownLabel(t, true),
+  return { isDropdown, isPrompt: (n) => Boolean(promptOf(n)), left, type: (n) => (isDropdown(n) ? "listbox" : promptOf(n) ? "prompt" : ""), isMenu: (n) => isDropdown(n) || Boolean(promptOf(n)), dropdowns, label: (t) => dropdownLabel(t, true),
     answered, shown, choose, present, signature };
 };

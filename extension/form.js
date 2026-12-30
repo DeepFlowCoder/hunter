@@ -181,7 +181,9 @@
 
   // windowOnly: the form window's reading, which also records what the standing answers are judged on and watches the
   // person's edits; the extension's reading is the one it always was.
+  let reading = 0; // which describe() the numbers belong to: each one renumbers the controls
   function describe({ windowOnly = false } = {}) {
+    reading += 1;
     [controls, labels, readings, appForm] = [new Map(), new Map(), new Map(), null];
     if (windowOnly) { wholeOptions = true; watchEdits(); }
     const [out, groups] = [[], new Map()];
@@ -534,10 +536,10 @@
     return Boolean(target && target.querySelector("button[aria-pressed=true], button[aria-checked=true]"));
   }
 
-  async function fill(target, value, label, stop = () => false, strict = false, rule = false, asked = label) {
+  async function fill(target, value, label, stop = () => false, strict = false, rule = false, asked = label, pass = {}) {
     if (Array.isArray(target)) return chooseRadio(target, value, label);
     if (!target || !target.isConnected) return false;
-    if (wd.isMenu(target)) return wd.choose(target, value, label, stop, asked);
+    if (wd.isMenu(target)) return wd.choose(target, value, label, stop, asked, pass);
     if (target instanceof HTMLInputElement && target.getAttribute("role") === "combobox" && kindOf(target, "text") === "menu") {
       return chooseMenu(target, value, label, stop, strict);
     }
@@ -636,13 +638,14 @@
   // candidate for the application form (a cover letter never is). vacancy: the application addresses the app knows for the
   // chosen vacancy. page: the address the plan was asked for; navigating while pending ends the reading. onlyEmpty (a
   // step that appeared later): controls already answered are skipped.
-  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, stop = () => false, strict = false, handOff } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, stop = () => false, strict = false, handOff, reading: at } = {}) {
+    const replaced = () => at !== undefined && at !== reading;  // a plan belongs to the reading that asked for it
     const results = [];
-    const attached = new Map();
+    const [attached, pass] = [new Map(), {}];  // pass.taken: the person took a Workday box over during this pass
     guard(true);
     try {
       for (const d of decisions) {
-        if (stop(d)) break; // the person took the page back, or the control is no longer the one asked about: not one more write
+        if (stop(d) || replaced()) break; // the person took the page back, or the control is no longer the one asked about: not one more write
         const target = controls.get(d.id);
         const key = (readings.get(d.id) || {}).key;
         const rule = d.origin === "regla";
@@ -664,8 +667,7 @@
           }
           if (answered(target)) continue;
         }
-        // On a Workday page a decision is for the question it was made about: another reading may have renumbered the controls
-        if (wd.type(target) !== (["listbox", "prompt"].find((t) => t === (entries.get(d.id) || {}).type) || "") || (wd.on() && d.label && clean(d.label) !== clean(labels.get(d.id)))) { results.push({ ...d, key, done: false }); continue; }  // the page reused the control for another kind
+        if (wd.type(target) !== (["listbox", "prompt"].find((t) => t === (entries.get(d.id) || {}).type) || "")) { results.push({ ...d, key, done: false }); continue; }  // the page reused the control for another kind
         if (wd.isMenu(target) && answered(target)) continue;
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
@@ -676,7 +678,7 @@
         writingNow = target ? realControls(target) : [];  // this script's own events for this question are not the person's edits
         let done;
         try {
-          done = stale ? false : d.action === "fill" ? await fill(target, d.value, labels.get(d.id), () => stop(d), strict, rule, d.label || labels.get(d.id))
+          done = stale ? false : d.action === "fill" ? await fill(target, d.value, labels.get(d.id), () => stop(d) || replaced(), strict, rule, d.label || labels.get(d.id), pass)
             : d.action === "tick" ? windowOnly && tick(d.id, target)
             : d.action === "off" ? windowOnly && boxIsUsable(d.id, target) && !target.checked  // «keep it off»: a box the page already ticked is the person's to settle
             : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
@@ -990,5 +992,5 @@
     get applicationForm() { return applicationForm; }, get applicationPage() { return applicationPage; }, get vacancy() { return vacancy; },
     get decided() { return decided; }, typedIn, digests, labelOf, EDITABLE, IGNORE, PAGE_ERRORS, SKIP, YES_NO, agentSafe, alone, answered, clean, common, nearby, norm, optionLabel, ownLabelText, quietText, seen, usable, visible }) : { expose: {} };
 
-  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, describe, apply, mark, panel, panelOpen, hasForm, press, watchSteps, update, targetOf: (id) => controls.get(id) });
+  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, update, targetOf: (id) => controls.get(id) });
 })();

@@ -903,7 +903,7 @@ def test_two_answers_that_differ_only_by_a_symbol_are_both_kept_and_other_menus_
     assert prefill.plan(other, {**ANA, "answers": answers}, "k", "lever")[0]["value"] == "Remote"
 
 
-@pytest.mark.parametrize("first, second", [("Experience with C#", "Experience with C++"), ("Version 1.2?", "Version 1-2?"), ("Can you work required overtime?", "Can you work optional overtime?")])
+@pytest.mark.parametrize("first, second", [("Experience with C#", "Experience with C++"), ("Version 1.2?", "Version 1-2?"), ("Can you work required overtime?", "Can you work optional overtime?"), ("Is travel required?", "Is travel optional?")])
 def test_pending_questions_that_differ_only_by_a_symbol_stay_two_and_each_is_filled_from_its_own_answer(tmp_path, first, second):
     # Intent: the normal route (questions left to the person, answered in Mis datos) keeps two questions Workday tells apart (C++ and C#,
     # 1.2 and 1-2) apart from first sight to the fill, on the plan's own decisions.

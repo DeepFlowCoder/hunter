@@ -9,13 +9,14 @@
 
   async function fill(onlyEmpty = false) {
     const fields = form.describe();
+    const at = form.reading();
     const answer = await chrome.runtime.sendMessage({ type: "fill", fields });
     if (!answer || !answer.ok) {
       const error = answer ? answer.error : "La extensión no respondió.";
       form.panel({ error });
       return { ok: false, error };
     }
-    const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file }, { onlyEmpty });
+    const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file }, { onlyEmpty, reading: at });
     const filled = results.filter((r) => r.action !== "leave" && r.done);
     const left = results.filter((r) => r.action === "leave" || !r.done)
       .map((r) => (r.action === "leave" ? r : { ...r, note: "No pude llenarlo: hazlo tú." }));

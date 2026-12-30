@@ -468,7 +468,7 @@ def test_an_option_is_chosen_exactly_when_the_standing_answers_judge_it_equal(wo
         page.close()
 
 
-@pytest.mark.parametrize("options, value", [("ᾳ|αι", "αι"), ("Straße|Straẞe", "Strasse")])
+@pytest.mark.parametrize("options, value", [("ᾳ|αι", "αι"), ("Straße|Straẞe", "Strasse"), ("Kapı-tipi|Kapı tipi", "Kapı tipi")])
 def test_options_the_standing_answers_read_as_one_are_twins_and_none_is_chosen(workday, options, value):
     # Intent: «a single option»: two options that respuestas_datos.N reads as one leave the question to the person.
     page, context, found = workday_menus(workday)
@@ -511,11 +511,14 @@ def test_a_decision_from_an_earlier_reading_is_not_written_into_the_control_that
     page, context, found = workday_menus(workday)
     try:
         hear = next(f for f in found if f["label"].startswith("How Did"))
+        at = page.eval("MiBusquedaForm.reading()", context)
         page.eval("""const chip = document.createElement('span'); chip.setAttribute('data-automation-id', 'selectedItem'); chip.textContent = 'Referral';
           document.querySelector('#hear [data-automation-id=selected]').append(chip);""")
-        page.eval("document.getElementById('phone-code').removeAttribute('data-automation-id')")  # a plain text field, which is no prompt
+        page.eval("""document.getElementById('phone-code').removeAttribute('data-automation-id');  // a plain text field, which is no prompt
+          document.querySelector('label[for=phone-code]').textContent = 'How Did You Hear About Us?'""")  # asking the very same words
         page.eval("MiBusquedaForm.describe()", context)  # the answered prompt leaves, and its number now belongs to that text field
-        assert fill_one(page, context, hear, "LinkedIn", "How Did You Hear About Us?")[0]["done"] is False
+        decision = {"id": hear["id"], "action": "fill", "value": "LinkedIn", "label": "How Did You Hear About Us?"}
+        assert page.eval(f"MiBusquedaForm.apply([{json.dumps(decision)}], null, {{reading: {at}}})", context, wait=True) == []  # the plan is over
         assert page.eval("document.getElementById('phone-code').value") == ""
     finally:
         page.close()
@@ -564,5 +567,58 @@ def test_a_menu_the_person_answered_never_becomes_a_pending_question_in_mis_dato
         prefill.remember(fields, decisions, {"key": "k", "company": "Example"}, "2026-01-01", pend)
         asked = [x["question"] for x in prefill.pending(pend)]
         assert "State" not in asked and "Phone Device Type" in asked
+    finally:
+        page.close()
+
+
+def test_once_the_person_takes_a_search_box_over_hunter_leaves_the_next_one_and_the_focus_alone(workday):
+    # Intent: the control left to the person stays theirs for the rest of the pass: the second search is neither focused nor typed into.
+    page, context, found = workday_menus(workday)
+    try:
+        hear, code = (next(f for f in found if f["label"].startswith(start)) for start in ("How Did", "Country Phone"))
+        page.eval("window.slow = true")
+        decisions = [{"id": hear["id"], "action": "fill", "value": "LinkedIn", "label": hear["label"]}, {"id": code["id"], "action": "fill", "value": "Mexico (+52)", "label": code["label"]}]
+        page.eval(f"window.job = MiBusquedaForm.apply({json.dumps(decisions)}, null)", context)
+        page.wait("document.getElementById('hear-search').value === 'LinkedIn'")
+        page.eval("document.getElementById('hear-search').select()")
+        page.chrome.send("Input.insertText", {"text": "LinkedIn"}, page.session)
+        results = page.eval("window.job", context, wait=True)
+        assert [r["done"] for r in results] == [False, False]
+        assert page.eval("document.activeElement.id") == "hear-search" and page.eval("window.codeLog") == []
+    finally:
+        page.close()
+
+
+def test_a_plan_is_over_when_another_reading_replaces_its_numbers_during_a_wait(workday):
+    # Intent: «that same question»: a plan belongs to the reading that asked for it, also while Hunter waits for a list.
+    page, context, found = workday_menus(workday)
+    try:
+        hear = next(f for f in found if f["label"].startswith("How Did"))
+        at = page.eval("MiBusquedaForm.reading()", context)
+        page.eval("window.slow = true")
+        decision = {"id": hear["id"], "action": "fill", "value": "LinkedIn", "label": hear["label"]}
+        page.eval(f"window.job = MiBusquedaForm.apply([{json.dumps(decision)}], null, {{reading: {at}}})", context)
+        page.wait("document.getElementById('hear-search').value === 'LinkedIn'")
+        page.eval("MiBusquedaForm.describe()", context)
+        assert page.eval("window.job", context, wait=True)[0]["done"] is False
+        assert page.eval("document.querySelector('[data-automation-id=selectedItem]') === null") is True
+    finally:
+        page.close()
+
+
+def test_a_list_that_names_two_menus_by_aria_labelledby_is_nobodys(workday):
+    # Intent: «that question's own list» in both directions: a list labelled by two menus is tied to neither, so nothing is pressed in it.
+    page, context, found = workday_menus(workday)
+    try:
+        page.eval("""document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div id="pair">
+            <label for="alpha">Alpha question</label><button type="button" id="alpha" aria-haspopup="listbox">Select One</button>
+            <label for="beta">Beta question</label><button type="button" id="beta" aria-haspopup="listbox">Select One</button></div>`);
+          document.getElementById('alpha').addEventListener('click', () => {
+            const list = document.createElement('ul'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-labelledby', 'alpha beta');
+            const o = document.createElement('li'); o.setAttribute('role', 'option'); o.textContent = 'Yes'; list.append(o);
+            document.getElementById('pair').append(list); });""", context)
+        alpha = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["label"] == "Alpha question")
+        assert fill_one(page, context, alpha, "Yes", "Alpha question")[0]["done"] is False
+        assert "Yes" not in page.eval("window.clickLog")
     finally:
         page.close()
