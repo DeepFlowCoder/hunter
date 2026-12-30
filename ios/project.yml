@@ -67,8 +67,10 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          echo "http exception script: $CONFIGURATION $plist"
           if [ "$CONFIGURATION" = Release ] && /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" >/dev/null 2>&1; then
             /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$plist"
+            echo "http exception script: dropped from $plist"
           fi
     entitlements:
       path: Generated/Hunter.entitlements

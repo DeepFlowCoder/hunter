@@ -340,7 +340,9 @@ jobs:
         run: |
           xcodebuild build -project ios/Hunter.xcodeproj -scheme Hunter -configuration Release \
             -destination "generic/platform=iOS Simulator" -derivedDataPath "$RUNNER_TEMP/dd-release" CODE_SIGNING_ALLOWED=NO \
-            MARKETING_VERSION=9.8.7 CURRENT_PROJECT_VERSION=9.8.7.1 | tail -n 20
+            MARKETING_VERSION=9.8.7 CURRENT_PROJECT_VERSION=9.8.7.1 > "$RUNNER_TEMP/release-build.log" 2>&1 \
+            || { tail -n 40 "$RUNNER_TEMP/release-build.log"; exit 1; }
+          grep -E "http exception|BUILD (SUCCEEDED|FAILED)" "$RUNNER_TEMP/release-build.log" || true
           app="$RUNNER_TEMP/dd-release/Build/Products/Release-iphonesimulator/Hunter.app"
           for plist in "$app/Info.plist" "$app/PlugIns/HunterShare.appex/Info.plist" "$app/PlugIns/NotificationService.appex/Info.plist"; do
             if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" >/dev/null 2>&1; then
