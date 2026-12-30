@@ -87,6 +87,26 @@ jobs:
         # ios/xcodegen/generate.sh: XcodeGen at the version and sha256 kept in ios/xcodegen/SHA256SUMS.
         run: bash ios/xcodegen/generate.sh "$RUNNER_TEMP"
 
+      - name: Start Hunter on the runner
+        # Port 80 and a root server: Hunter answers a paired phone only on its exact tailnet Host, which for
+        # http://hunter-ci.test carries no port. Before the simulator boots: on the xcode-27 image a booted iOS 27
+        # simulator kept the runner busy enough that building the synthetic search took up to five minutes instead of
+        # fifteen seconds, and its own first page timed out.
+        run: |
+          echo "127.0.0.1 $TEST_HOST" | sudo tee -a /etc/hosts
+          sudo -E nohup "$(which python3)" tests/ios_server.py --home "$RUNNER_TEMP/hunter-home" \
+            --out "$RUNNER_TEMP/pair.json" --host "$TEST_HOST" --port 80 > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 120); do [ -s "$RUNNER_TEMP/pair.json" ] && break; sleep 1; done
+          test -s "$RUNNER_TEMP/pair.json" || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+          curl -s -o /dev/null -w "home without a session: %{http_code}\n" "http://$TEST_HOST/"
+          # The server runs as root and keeps its private folders to itself, so the database is read as root too.
+          sudo "$(which python3)" - "$RUNNER_TEMP/pair.json" > "$RUNNER_TEMP/decisions-before" <<'PY'
+          import json, sqlite3, sys
+          db = json.load(open(sys.argv[1]))["db"]
+          print(sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute("SELECT COUNT(*) FROM app_decisions").fetchone()[0])
+          PY
+          cat "$RUNNER_TEMP/decisions-before"
+
       - name: Pick and boot an iPhone simulator
         # The newest numbered iPhone (a Pro when there is one) on the newest iOS runtime, never whichever the list holds
         # last: on the xcode-27 image that was the iPhone Duo, where pressing Home sent the app no resign or background
@@ -126,24 +146,6 @@ jobs:
       - name: Name the compiler errors of the build
         if: failure()
         run: grep -E "error:" -A4 "$RUNNER_TEMP/build.log" | head -n 120 || true
-
-      - name: Start Hunter on the runner
-        # Port 80 and a root server: Hunter answers a paired phone only on its exact tailnet Host, which for
-        # http://hunter-ci.test carries no port.
-        run: |
-          echo "127.0.0.1 $TEST_HOST" | sudo tee -a /etc/hosts
-          sudo -E nohup "$(which python3)" tests/ios_server.py --home "$RUNNER_TEMP/hunter-home" \
-            --out "$RUNNER_TEMP/pair.json" --host "$TEST_HOST" --port 80 > "$RUNNER_TEMP/server.log" 2>&1 &
-          for _ in $(seq 120); do [ -s "$RUNNER_TEMP/pair.json" ] && break; sleep 1; done
-          test -s "$RUNNER_TEMP/pair.json" || { cat "$RUNNER_TEMP/server.log"; exit 1; }
-          curl -s -o /dev/null -w "home without a session: %{http_code}\n" "http://$TEST_HOST/"
-          # The server runs as root and keeps its private folders to itself, so the database is read as root too.
-          sudo "$(which python3)" - "$RUNNER_TEMP/pair.json" > "$RUNNER_TEMP/decisions-before" <<'PY'
-          import json, sqlite3, sys
-          db = json.load(open(sys.argv[1]))["db"]
-          print(sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute("SELECT COUNT(*) FROM app_decisions").fetchone()[0])
-          PY
-          cat "$RUNNER_TEMP/decisions-before"
 
       - name: Start the impostor - something else answering on the Mac's address, with no pairing key
         run: |
