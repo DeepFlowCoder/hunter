@@ -5,7 +5,7 @@ tabla de precios de IA"). Dates and prices come from the real providers.py comme
 """
 import datetime as dt
 
-from tooling import notas_version, providers
+from tooling import notas_version, providers, version
 
 ANTHROPIC, DEEPSEEK = dt.date(2026, 12, 21), dt.date(2026, 12, 27)  # the dates written in providers.py's comment today
 
@@ -63,6 +63,14 @@ def test_every_whats_new_file_in_the_repository_is_publishable():
     assert files
     for f in files:
         assert notas_version.whats_new(f.stem)[1] == [], f.name
+
+
+def test_the_version_hunter_shows_has_its_notes_and_no_notes_are_newer():
+    # One release pull request carries the bump and its notes: without them the tag's release job stops after the
+    # tag is public, and notes for a later version would describe a release nobody has prepared.
+    assert notas_version.whats_new(version.VERSION)[1] == []
+    newest = max(notas_version.NOVEDADES.glob("*.md"), key=lambda f: version.order_key(f.stem) or ((), 0, 0))
+    assert newest.stem == version.VERSION
 
 
 def test_cli_refuses_without_notes_or_on_stale_prices_and_writes_nothing(tmp_path, capsys):
