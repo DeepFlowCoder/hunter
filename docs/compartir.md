@@ -118,9 +118,12 @@ things for the iPhone, after the Mac release is published.
 1. Job `testflight` of `.github/workflows/version.yml` waits for `publicar`, then runs `tooling/testflight_upload.sh`:
    it generates the project with the pinned XcodeGen (as `ios.yml` does), archives with automatic cloud signing
    (`xcodebuild -allowProvisioningUpdates` with the API key), exports with `destination` set to `upload`, waits for
-   Apple to process the build and adds it to the internal TestFlight group (`tooling/testflight.py`). The bundle ids,
-   the App Group and the push capability are registered by the same signing run, from the entitlements of
-   `ios/project.yml`. A test version (`-prueba.N`) has no iPhone build: its number is not numeric.
+   Apple to process the build and adds it to the internal TestFlight group (`tooling/testflight.py`). The extensions'
+   bundle ids and the capabilities of all four are registered by the same signing run, from the entitlements of
+   `ios/project.yml`; the App Group itself is not (see «Setting it up» below). App Store Connect refuses an upload whose
+app has no icon (errors 90713 and 90022): the asset catalog `ios/Hunter/Assets.xcassets`, drawn by `tooling/icono.py`,
+gives it one, and `ios.yml` checks that the Release build carries it. A test version (`-prueba.N`) has no iPhone build:
+its number is not numeric.
 2. **The iPhone shows the Mac's version.** `MARKETING_VERSION` is `tooling/version.py`'s `VERSION`; the build number
    is `version.sparkle_version`. A rebuild of the same version raises the last of three numbers (1.12, then 1.12.1,
    1.12.2), because iOS takes one to three integers and a build number must keep rising.
@@ -132,9 +135,25 @@ things for the iPhone, after the Mac release is published.
 deployment policy allows only tags matching `v*`, so no pull request, branch or workflow on main can read them. They
 are set without anyone reading them, like `HUNTER_LLAVE_ACTUALIZACIONES`. The key needs the
 **Admin** role: forum reports agree that App Manager cannot use cloud-managed distribution certificates, and
-`testflight_upload.sh` says so when xcodebuild answers "Cloud signing permission error". The App Store Connect app
-record for `io.github.deepflowcoder.hunter` is created once by hand (the API cannot create it); `testflight.py` names
-that if it is missing. Name the internal group «Interno», or keep it the only internal group.
+`testflight_upload.sh` says so when xcodebuild answers "Cloud signing permission error".
+
+**Setting it up, once, in this order.** First the App ID `io.github.deepflowcoder.hunter` (Certificates, Identifiers
+& Profiles), because App Store Connect's New App offers only registered bundle ids. Then the app record for it, by hand,
+since the API cannot create one (`testflight.py` says so when it is missing). «Hunter» was taken on the App Store, so
+the record is named «Hunter: búsqueda de empleo», a name only TestFlight and the store show. Then an internal group
+named «Interno», or a single internal group of any name; when the group has automatic distribution, `testflight.py`
+leaves adding the build to Apple. Last the key: the Account Holder requests access once in Users and Access →
+Integrations → App Store Connect API, then generates a team key with Admin access, whose `.p8` downloads only once.
+The team also needs at least one registered device (Certificates, Identifiers & Profiles → Devices, by the iPhone's
+UDID): the archive signs for development before the export signs for the App Store, and without a device Apple makes no
+development profile, so `xcodebuild archive` stops with "Your team has no devices from which to generate a
+provisioning profile". The App Group `group.io.github.deepflowcoder.hunter` is registered by hand too (Identifiers →
+App Groups): signing with the API key turns the capability on but never creates the group. It is then assigned to the
+app and its three extensions (`.widget`, `.notificationservice`, `.share`) in each App ID's App Groups → Configure. On a
+new team the extensions' App IDs do not exist yet. Either register them by hand first (Identifiers → App IDs), or let
+the first upload's signing run register them: that run then stops with "doesn't match the entitlements file's value for
+the com.apple.security.application-groups entitlement", and once the group is assigned to all four App IDs, the upload
+is run again.
 
 **Builds expire after 90 days.** `testflight-renew.yml` runs daily on main without any secret and starts
 `testflight-rebuild.yml` on the newest stable tag (the environment refuses main, so the rebuild runs on the tag).

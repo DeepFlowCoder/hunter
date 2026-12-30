@@ -158,7 +158,8 @@ committing it.
 A new screen maps its path to a moment in `ui_base.SECTION`; it never adds a moment.
 
 The mark in the sidebar is the icon's own drawing (`icono.svg`) in the page's colours, so it follows the theme.
-The icon files (`tooling/icono.py`) are the light theme's paper with the mark in forest green.
+The icon files (`tooling/icono.py`) take the same two colours: the light theme's forest green for the body, lit
+brighter at the top, and its paper for the cards.
 
 ## Shared pieces
 

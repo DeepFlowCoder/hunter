@@ -23,14 +23,7 @@ def decode(data):
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     n, = struct.unpack(">I", data[16:20])
     assert data[24:29] == bytes((8, 6, 0, 0, 0))
-    idat = b""
-    pos = 8
-    while pos < len(data):
-        size, kind = struct.unpack(">I4s", data[pos:pos + 8])
-        if kind == b"IDAT":
-            idat += data[pos + 8:pos + 8 + size]
-        pos += 12 + size
-    raw = zlib.decompress(idat)
+    raw = zlib.decompress(b"".join(data[p + 8:p + 8 + s] for p, s, k in _chunks(data) if k == b"IDAT"))
     stride = 1 + 4 * n
     rows = []
     for j in range(n):
@@ -84,27 +77,68 @@ def test_installed_phone_app_and_browser_bar_follow_the_apps_palette_in_both_the
 
 
 def test_icon_reads_at_16px():
-    # Distinguishable at 16 px: transparent corners, a body color, and a clearly darker mark inside it.
+    # Distinguishable at 16 px: transparent corners, a dark green body, and on the paper card an H whose two posts,
+    # crossbar and the gaps above and below the crossbar each keep a pixel of their own (row, column).
     n, rows = decode(icono.png(16, "pestana"))
-    flat = [p for r in rows for p in r]
+
+    def green(row, col):
+        red, grn, blue, alpha = rows[row][col]
+        return alpha == 255 and grn > max(red, blue) and red + grn + blue < 400
+
+    def paper(row, col):
+        return sum(rows[row][col][:3]) > 600
+
     assert rows[0][0][3] == 0
-    assert rows[8][1][:3] == icono.BG
-    dark = [p for p in flat if p[3] == 255 and sum(p[:3]) < 400]
-    assert 20 <= len(dark) <= 120, len(dark)  # a mark, not a blank body or a filled square
-    assert icono.INK in {p[:3] for p in dark}  # the thickest strokes keep the full ink at this size
+    assert green(8, 1)  # the body
+    assert paper(4, 8)  # the card above the H
+    assert all(green(row, 7) and green(row, 9) for row in (6, 7, 8, 9))  # the two posts
+    assert green(7, 8)  # the crossbar joining them
+    assert paper(6, 8) and paper(9, 8)  # the card showing above and below the crossbar
 
 
-def test_icon_is_the_pages_paper_with_its_forest_green_mark():
-    # Intent (the approved design base): the icon is the app's light paper with the mark in its forest green,
-    # the same two colours the sidebar's mark takes from the page.
+def test_icon_is_the_pages_forest_green_with_its_paper_card():
+    # Intent: the icon takes the page's own two colours, as the sidebar's mark does: its forest green for the body,
+    # lit brighter at the top, and its light paper for the card.
     light = _tokens(re.search(r":root\{([^}]*)\}", ui_base.CSS).group(1))
     assert ("#%02x%02x%02x" % icono.BG, "#%02x%02x%02x" % icono.INK) == (light["bg"], light["bar"])
     n, rows = decode(icono.png(180, "telefono"))
-    seen = {p[:3] for r in rows for p in r}
-    assert rows[0][0][:3] == icono.BG and icono.INK in seen  # the phone's square is paper edge to edge
+    assert rows[0][0][:3] == icono.INK_TOP and rows[n - 1][0][:3] == icono.INK  # green edge to edge, lit at the top
+    assert sum(icono.INK_TOP) > sum(icono.INK)
+    assert rows[round(0.26 * n)][round(0.53 * n)][:3] == icono.BG  # the front card's paper above the H
 
 
 def test_app_icon_follows_apples_grid():
     n, rows = decode(icono.png(1024))
     assert rows[50][512][3] == 0 and rows[99][512][3] < 255   # the 100 px margin is empty
     assert rows[512][512][3] == 255 and rows[924][512][3] == 0  # body spans 100..924
+
+
+def test_iphone_app_icon_is_what_app_store_connect_accepts():
+    # Bug guarded: App Store Connect refused the first TestFlight upload (90713 CFBundleIconName missing, 90022 no
+    # 120 px icon) because the app had no asset catalog; an icon with an alpha channel is refused too (ITMS-90717).
+    import yaml
+    app = yaml.safe_load((ROOT / "ios" / "project.yml").read_text(encoding="utf-8"))["targets"]["Hunter"]
+    name = app["settings"]["base"]["ASSETCATALOG_COMPILER_APPICON_NAME"]
+    iconset = ROOT / "ios" / "Hunter" / "Assets.xcassets" / f"{name}.appiconset"
+    sources = [ROOT / "ios" / (s if isinstance(s, str) else s["path"]) for s in app["sources"]]
+    assert any(iconset.is_relative_to(source) for source in sources)  # the target compiles the catalog
+    images = json.loads((iconset / "Contents.json").read_text())["images"]
+    default = [i for i in images if not i.get("appearances")
+               and (i.get("idiom"), i.get("platform"), i.get("size")) == ("universal", "ios", "1024x1024")]
+    assert len(default) == 1  # the default icon iOS draws every size from; dark or tinted variants may sit beside it
+    data = (iconset / default[0]["filename"]).read_bytes()
+    width, height, depth, color_type = struct.unpack(">IIBB", data[16:26])
+    assert (width, height, depth, color_type) == (1024, 1024, 8, 2)  # RGB: no alpha channel
+    raw = zlib.decompress(b"".join(data[p + 8:p + 8 + s] for p, s, k in _chunks(data) if k == b"IDAT"))
+    stride = 1 + 3 * 1024
+    assert tuple(raw[1:4]) == icono.INK_TOP  # green to the very corner: iOS rounds it
+    card = raw[266 * stride + 1 + 3 * 542:266 * stride + 4 + 3 * 542]
+    assert tuple(card) == icono.BG  # the front card's paper above the H
+
+
+def _chunks(data):
+    pos = 8
+    while pos < len(data):
+        size, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        yield pos, size, kind
+        pos += 12 + size
