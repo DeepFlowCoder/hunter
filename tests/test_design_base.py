@@ -222,10 +222,9 @@ def test_a_state_never_shares_its_class_with_something_styled_on_its_own():
 
 def test_the_sidebars_mark_is_the_icons_own_drawing_in_the_pages_colours(running):
     mark = icono.svg("var(--bar)", "var(--on-apply)")
-    # the H's two posts, its crossbar and the dot are filled; the ring is a stroke; the body and the gap around
-    # the ring take the other colour
-    assert mark.count('fill="var(--on-apply)"') == 4 and mark.count('stroke="var(--on-apply)"') == 1
-    assert mark.count('fill="var(--bar)"') == 2
+    # the two cards take the light colour; the body and the H cut through the front card take the green
+    assert mark.count('fill="var(--on-apply)"') == 2 and "stroke" not in mark
+    assert mark.count('fill="var(--bar)"') == 4
     assert f"<div class=logo>{mark}Hunter</div>" in running.browser.get("/")[2]
 
 

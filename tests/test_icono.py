@@ -77,24 +77,28 @@ def test_installed_phone_app_and_browser_bar_follow_the_apps_palette_in_both_the
 
 
 def test_icon_reads_at_16px():
-    # Distinguishable at 16 px: transparent corners, a body color, and a clearly darker mark inside it.
+    # Distinguishable at 16 px: transparent corners, a dark green body, a paper card on it and the H cut through
+    # the card, so some row runs paper, green, paper.
     n, rows = decode(icono.png(16, "pestana"))
-    flat = [p for r in rows for p in r]
     assert rows[0][0][3] == 0
-    assert rows[8][1][:3] == icono.BG
-    dark = [p for p in flat if p[3] == 255 and sum(p[:3]) < 400]
-    assert 20 <= len(dark) <= 120, len(dark)  # a mark, not a blank body or a filled square
-    assert icono.INK in {p[:3] for p in dark}  # the thickest strokes keep the full ink at this size
+    red, green, blue, _ = rows[8][1]
+    assert green > max(red, blue) and red + green + blue < 400
+    paper = [[sum(p[:3]) > 600 for p in r] for r in rows]
+    assert 15 <= sum(map(sum, paper)) <= 80  # a card, not a speck or the whole square
+    cut = [r for r, row in zip(paper, rows) if any(r[i] and r[k] and sum(row[j][:3]) < 400
+                                                   for i in range(n) for j in range(i + 1, n) for k in range(j + 1, n))]
+    assert len(cut) >= 3, cut  # the H's posts cross several of the card's rows
 
 
-def test_icon_is_the_pages_paper_with_its_forest_green_mark():
-    # Intent (the approved design base): the icon is the app's light paper with the mark in its forest green,
-    # the same two colours the sidebar's mark takes from the page.
+def test_icon_is_the_pages_forest_green_with_its_paper_card():
+    # Intent: the icon takes the page's own two colours, as the sidebar's mark does: its forest green for the body,
+    # lit brighter at the top, and its light paper for the card.
     light = _tokens(re.search(r":root\{([^}]*)\}", ui_base.CSS).group(1))
     assert ("#%02x%02x%02x" % icono.BG, "#%02x%02x%02x" % icono.INK) == (light["bg"], light["bar"])
     n, rows = decode(icono.png(180, "telefono"))
-    seen = {p[:3] for r in rows for p in r}
-    assert rows[0][0][:3] == icono.BG and icono.INK in seen  # the phone's square is paper edge to edge
+    assert rows[0][0][:3] == icono.INK_TOP and rows[n - 1][0][:3] == icono.INK  # green edge to edge, lit at the top
+    assert sum(icono.INK_TOP) > sum(icono.INK)
+    assert rows[round(0.26 * n)][round(0.53 * n)][:3] == icono.BG  # the front card's paper above the H
 
 
 def test_app_icon_follows_apples_grid():
@@ -118,9 +122,9 @@ def test_iphone_app_icon_is_what_app_store_connect_accepts():
     assert (width, height, depth, color_type) == (1024, 1024, 8, 2)  # RGB: no alpha channel
     raw = zlib.decompress(b"".join(data[p + 8:p + 8 + s] for p, s, k in _chunks(data) if k == b"IDAT"))
     stride = 1 + 3 * 1024
-    assert tuple(raw[1:4]) == icono.BG  # paper to the very corner: iOS rounds it
-    middle = raw[512 * stride + 1 + 3 * 512:512 * stride + 4 + 3 * 512]
-    assert tuple(middle) == icono.INK  # the sight's dot
+    assert tuple(raw[1:4]) == icono.INK_TOP  # green to the very corner: iOS rounds it
+    card = raw[266 * stride + 1 + 3 * 542:266 * stride + 4 + 3 * 542]
+    assert tuple(card) == icono.BG  # the front card's paper above the H
 
 
 def _chunks(data):
