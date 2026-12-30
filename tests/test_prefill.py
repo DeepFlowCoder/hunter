@@ -800,6 +800,10 @@ def test_a_saved_workday_sub_page_or_another_systems_sub_page_grants_no_applicat
     assert prefill.vacancy({"url": base, "key": "k"}, base) == {"destinations": [base]}
     contact = "https://exampleco.wd5.myworkdayjobs.com/en-US/Careers/job/Mexico-City/contact"
     assert prefill.vacancy({"url": contact, "key": "k"}, contact) is None
+    for tail in ("/apply", "/apply/autofillWithResume", "/apply/applyManually", "/apply/useMyLastApplication"):
+        assert prefill.vacancy({"url": base + tail, "key": "k"}, base + tail) == {"destinations": [base + tail]}, tail
+    for tail in ("/apply/contact", "/apply/autofillWithResume/more", "/apply/login", "/login"):
+        assert prefill.vacancy({"url": base, "key": "k"}, base + tail) is None, tail
     lever = "https://jobs.lever.co/exampleco/0a1b2c3d-0000-4000-8000-000000000001"
     assert prefill.vacancy({"url": lever, "key": "k"}, lever) == {"destinations": [lever + "/apply"]}
     assert prefill.vacancy({"url": lever, "key": "k"}, lever + "/contact") is None

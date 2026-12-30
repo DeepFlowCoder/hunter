@@ -21,7 +21,7 @@ from tests import support_role_fit
 from tests.support_capture_links import redirecting, B, A
 
 HOSTS = {h: A for h in ("short.example", "go.example", "jobs.example", "a.example", "acme.bamboohr.com",
-                        "careers.teamtailor.com", "acme.wd5.myworkdayjobs.com")} | {"careers.example": B}
+                        "careers.teamtailor.com", "acme.wd5.myworkdayjobs.com", "apply.workable.com")} | {"careers.example": B}
 
 POSTING = ('<script type="application/ld+json">' + json.dumps({
     "@type": "JobPosting", "title": "Program Manager", "hiringOrganization": {"name": "Fictional Co"},
@@ -334,6 +334,48 @@ def test_workday_link_reads_the_detail_path_of_its_site_with_locale_and_apply_su
     role, seen = one(WD_URL + "/apply", {WD_DETAIL: WORKDAY})
     assert seen == [WD_DETAIL] and (role.title, role.external_id) == ("Process Analyst", "JR-9")
     assert role.description == JD
+
+
+CAPITAL_ONE = ("https://capitalone.wd12.myworkdayjobs.com/en-US/Capital_One/job/Mexico-City-Mexico/"
+               "Senior-Manager--Strategy---Operations_R1007760")
+CAPITAL_ONE_DETAIL = ("https://capitalone.wd12.myworkdayjobs.com/wday/cxs/capitalone/Capital_One/job/Mexico-City-Mexico/"
+                      "Senior-Manager--Strategy---Operations_R1007760")
+CAPITAL_ONE_PAYLOAD = {"jobPostingInfo": {**WORKDAY["jobPostingInfo"], "jobReqId": "R1007760"}}
+
+
+@pytest.mark.parametrize("step", ["autofillWithResume", "applyManually", "useMyLastApplication"])
+def test_plus_reads_the_posting_behind_a_workday_application_step_link(step):
+    """Workday answered HTTP 422 to the detail request made with the application step left in the path."""
+    role, seen = one(f"{CAPITAL_ONE}/apply/{step}", {CAPITAL_ONE_DETAIL: CAPITAL_ONE_PAYLOAD})
+    assert seen == [CAPITAL_ONE_DETAIL] and role.external_id == "R1007760" and role.description == JD
+
+
+@pytest.mark.parametrize("tail", ["/apply/contact", "/apply/autofillWithResume/more"])
+def test_a_workday_path_that_continues_after_apply_is_not_read_as_the_posting(tail):
+    with pytest.raises(discover.FetchError):  # the posting's own detail is on offer, yet it is never the one asked for
+        one(CAPITAL_ONE + tail, {CAPITAL_ONE_DETAIL: CAPITAL_ONE_PAYLOAD})
+
+
+def test_plus_reads_the_application_page_links_of_teamtailor_and_eightfold():
+    feed = {"https://careers.teamtailor.com/jobs.rss": TEAMTAILOR}
+    role, _ = one("https://careers.teamtailor.com/en/jobs/5-delivery-lead/applications/new", feed)
+    assert (role.title, role.external_id) == ("Delivery Lead", "5")
+    detail = "https://acme.eightfold.ai/api/pcsx/position_details?position_id=77&domain=acme.com"
+    role, _ = one("https://acme.eightfold.ai/careers/job/77/apply?domain=acme.com", {detail: EIGHTFOLD})
+    assert (role.title, role.external_id) == ("Solutions Manager", "77")
+
+
+def test_lever_and_ashby_application_links_name_the_same_posting_as_their_posting_links():
+    for base in ("https://jobs.lever.co/samplecorp/0a1b2c3d", "https://jobs.ashbyhq.com/demoorg/5c1e"):
+        suffix = "/application" if "ashby" in base else "/apply"
+        assert capture.route(base + suffix) == capture.route(base) and capture.route(base)[0] in ("lever", "ashby")
+
+
+def test_plus_reads_a_workable_application_page_from_the_page_itself(web, monkeypatch, env):
+    url = "https://apply.workable.com/exampleco/j/ABC123DEF4/apply/"
+    monkeypatch.setattr(capture, "_request", redirecting({url: (200, {}, POSTING.encode())}, []))
+    role, route = capture.resolve(url, targets_path=env.targets, http=capture.client())
+    assert (role.title, role.company, route) == ("Program Manager", "Fictional Co", "page")
 
 
 def test_workday_payload_for_another_requisition_than_the_link_is_refused():
