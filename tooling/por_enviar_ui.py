@@ -72,6 +72,8 @@ class Views:
             rutas.Route("GET", "/por-enviar", self.show),
             rutas.Route("GET", "/por-enviar/conocidos", self.conocidos),
             rutas.Route("GET", "/por-enviar/siguiente", self.next_role),
+            rutas.Route("GET", "/por-enviar/recorrido", self.walk),
+            rutas.Route("POST", "/por-enviar/saltar", self.skip),
             rutas.Route("POST", "/por-enviar/revisar", self.review),
             rutas.Route("POST", "/por-enviar/redactar", self.create),
             rutas.Route("POST", "/por-enviar/postular", self.apply_chosen),
@@ -251,6 +253,9 @@ class Views:
         if action:
             out.append('<p class=hint>Para cada una: el CV ajustado, la nota y, si el formulario dejó preguntas abiertas, sus '
                        'respuestas. Primero verás exactamente lo que saldrá, a quién y cuánto cuesta; nada se aprueba solo.</p>')
+        if mac and rows:
+            out.append('<p data-solo-ventana><a class="btn t" href="/por-enviar/recorrido">Llenar las que elegí</a> '
+                       '<span class=hint>Una tras otra, en la ventana de Hunter; el envío es tuyo.</span></p>')
         out.append(self.batch_html(h, mac) if open_batch else
                    '<p><a class="btn t" href="/por-enviar?elegir=1">Preparar varias en tanda</a></p>')
         lote = h.sess.get('lote')
@@ -444,20 +449,96 @@ class Views:
                    ' <span class=hint>Las vacantes siguen en Por enviar; solo deja de agruparlas.</span></form></section>')
         return ''.join(out)
 
-    def next_form_html(self, h, row, mac):
+    def next_form_html(self, h, row, mac, walk=False):
         """Step 5, one role at a time: its form opens in Hunter's window on the Mac (one pass per role) and the screen
-        moves on only when the person says they sent it. On the phone, the copy panel of its Borrador."""
+        moves on only when the person says they sent it (or, in the walk, skips it). On the phone, the copy panel of
+        its Borrador."""
         opens = fill_here_html(row['key'], h.nonce) if mac and prefill.apply_url(row) else ''
         waiting = (f' Su CV para la vacante sigue por revisar: <a href="/cv?k={_key(row)}">Revisar el CV</a>.'
                    if self.cv_state(h, row)[1] == 'review' else '')
         saved = drafting.drafts(row, 'application')
         edited = drafting.BASE_NAMES[saved[-1].get('base', drafting.VARIANT_BASE) if saved else drafting.VARIANT_BASE]
+        back = '/por-enviar/recorrido' if walk else '/por-enviar'
+        skip = (f'<form method=post action=/por-enviar/saltar class=row>{hidden(h, k=row["key"])}'
+                '<button class=t>Saltar esta</button> <span class=hint>La dejas en Por enviar y pasa la siguiente.</span></form>'
+                if walk else '')
         return (f'<div class=box><h3>Siguiente formulario: {e(row.get("company"))} · {e(row.get("title"))}</h3>'
                 f'<p>Nota y cambios a {edited} aprobados.{waiting} Revisa la página de la empresa y presiona Enviar tú; '
                 'Hunter nunca la envía.</p>'
-                f'{opens}<p><a href="/borrador?k={_key(row)}">Abrir su borrador para copiar la nota</a></p>'
-                f'<form method=post action=/etapa class=row>{hidden(h, k=row["key"], etapa="Applied", actual=row["status"], volver="/por-enviar")}'
-                '<b>¿Ya la enviaste?</b> <button class=t>Sí, la envié</button></form></div>')
+                + (f'<p><b>{e(self.walk_line(row))}</b></p>' if walk else '')
+                + f'{opens}<p><a href="/borrador?k={_key(row)}">Abrir su borrador para copiar la nota</a></p>'
+                f'<form method=post action=/etapa class=row>{hidden(h, k=row["key"], etapa="Applied", actual=row["status"], volver=back)}'
+                f'<b>¿Ya la enviaste?</b> <button class=t>Sí, la envié</button></form>{skip}</div>')
+
+    # ---------- the walk: «Llenar las que elegí» ----------
+    @staticmethod
+    def walk_line(row):
+        """Where the role stands after its one pass, from the fill's own receipt: ready for the person's Submit, or the
+        one line saying what stopped it."""
+        try:
+            last = (prefill.receipts(row) or [None])[-1]
+        except (ValueError, OSError):
+            last = None
+        if last is None:
+            return 'Aún no se abre: «Llenar en Hunter» abre su página con un solo pase y la llena al cargar.'
+        left = len(last.get('left') or [])
+        if left:
+            return (f'Se detuvo: {ui_text.n(left, "campo", "campos")} por llenar tú en la ventana. '
+                    'Cuando termines, Submit es tuyo.')
+        return 'Lista para tu Submit.'
+
+    def walk_split(self, h, rows):
+        """(ready, to_approve, no_page): the roles the walk opens, in Por enviar's order; the ones whose note or CV
+        changes still wait for the person, with why; and the approved ones with no verified official page, which
+        Hunter never guesses nor looks up on linkedin.com."""
+        skipped = set((h.sess.get('recorrido') or {}).get('saltadas') or [])
+        ready, to_approve, no_page = [], [], []
+        for row in rows:
+            label, kind = self.drafts_state(h, row)
+            if kind != 'approved':
+                to_approve.append((row, label))
+                continue
+            try:
+                page = prefill.apply_url(row)
+            except (ValueError, OSError):
+                page = None
+            if not page:
+                no_page.append(row)
+            elif row['key'] not in skipped:
+                ready.append(row)
+        return ready, to_approve, no_page
+
+    def walk(self, h):
+        rows = self.roles()
+        mac = h.sess.get('via') != 'phone'
+        ready, to_approve, no_page = self.walk_split(h, rows)
+        skipped = len((h.sess.get('recorrido') or {}).get('saltadas') or [])
+        out = [head_html('Llenar las que elegí', 'Hunter abre la página de cada vacante que elegiste, una tras otra, la llena '
+                         'y se detiene en «Lista para tu Submit». Submit lo presionas tú; la siguiente se abre solo cuando '
+                         'dices «Sí, la envié» o «Saltar esta».')]
+        if ready:
+            out.append(f'<p class=hint>Quedan {len(ready)}{f" · saltadas: {skipped}" if skipped else ""}.</p>'
+                       + self.next_form_html(h, ready[0], mac, walk=True))
+        else:
+            out.append('<div class=box>No queda ninguna lista para abrir.</div>')
+        if to_approve:
+            items = ''.join(f'<li><a href="/borrador?k={_key(r)}">{e(r.get("company"))} · {e(r.get("title"))}</a>: {e(why)}</li>'
+                            for r, why in to_approve)
+            out.append(f'<section class=box><h3>Por aprobar primero</h3><ul>{items}</ul></section>')
+        if no_page:
+            items = ''.join(f'<li>{e(r.get("company"))} · {e(r.get("title"))}</li>' for r in no_page)
+            out.append('<section class=box><h3>Sin página oficial verificada</h3><p>Hunter no adivina direcciones ni abre '
+                       f'linkedin.com: estas las abres tú.</p><ul>{items}</ul></section>')
+        out.append('<p><a href="/por-enviar">Volver a Por enviar</a></p>')
+        h.page('/en-curso', 'Llenar las que elegí', ''.join(out))
+
+    def skip(self, h, form):
+        key = form.get('k', '')
+        if self.find_row(key) is not None:
+            walked = h.sess.setdefault('recorrido', {'saltadas': []})
+            if key not in walked['saltadas']:
+                walked['saltadas'].append(key)
+        h._redirect('/por-enviar/recorrido')
 
     # ---------- review and confirm ----------
     def companies(self):

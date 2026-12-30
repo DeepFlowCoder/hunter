@@ -178,3 +178,63 @@ def test_a_missing_master_cv_is_said_once_without_its_path(running, readings, mo
     assert page.count("Falta tu CV maestro") == 1 and "maestro.md" not in page and "action=/por-enviar/revisar" not in page
     assert b.post("/por-enviar/revisar", dict(csrf=b.csrf()))[1]["Location"] == "/por-enviar"
     assert b.get("/por-enviar")[2].count("Falta tu CV maestro") == 1
+
+
+def test_the_walk_opens_one_approved_role_at_a_time_and_lists_the_rest_apart(
+        running, readings, monkeypatch, tmp_path, stub_credential_store):
+    """Intent (the approved plan for walking the chosen roles): «Llenar las que elegí» walks the chosen roles whose note and CV changes
+    are approved and whose official page is verified, opens the next only after «Sí, la envié» or «Saltar esta», lists
+    the unapproved and the page-less apart, and never marks Applied by itself."""
+    b = running.browser
+    earlier = app_core.find_row(_key(running, "Customer Service Representative"), running.targets)
+    with running.app.lock:
+        app_core.set_disposition(earlier, "aplicar")
+    b.post("/por-enviar/postular", dict(csrf=b.csrf(), **{"k0": readings[SPM]}))
+    setup_material(app_core.find_row(readings[SPM], running.targets))
+    walk = b.get("/por-enviar/recorrido")[2]
+    assert "No queda ninguna lista para abrir." in walk and "Por aprobar primero" in walk
+    assert "Example Co · Senior Program Manager, Operations</a>: Sin borrador" in walk
+
+    review = b.post("/por-enviar/revisar", dict(csrf=b.csrf(), tanda="1"))[2]
+    monkeypatch.setattr(drafting.coach, "call_api", FakeApi(replies={"application": DRAFT}))
+    rec.gmail_alerts.Keychain(service=rec.KEYCHAIN_SERVICE).set(rec.KEYCHAIN_ACCOUNT, "synthetic-test-credential")
+    token = re.search(r'name="revision" value="([^"]+)"', review)[1]
+    b.post("/por-enviar/redactar", dict(csrf=b.csrf(), revision=token, confirmo="si"))
+    wait_batch(running)
+    draft = drafting.drafts(app_core.find_row(readings[SPM], running.targets), "application")[0]["id"]
+    b.post("/borrador/cv", dict(csrf=b.csrf(), k=readings[SPM], id=draft, cambio_0="si"))
+    b.post("/borrador/nota", dict(csrf=b.csrf(), k=readings[SPM], id=draft))
+
+    page = b.get("/por-enviar")[2]
+    assert 'href="/por-enviar/recorrido">Llenar las que elegí</a>' in page
+    walk = b.get("/por-enviar/recorrido")[2]
+    assert walk.count("data-llenar-clave=") == 1 and f'data-llenar-clave="{readings[SPM]}"' in walk
+    assert "Aún no se abre" in walk and "<b>Lista para tu Submit.</b>" not in walk
+    role = app_core.find_row(readings[SPM], running.targets)
+    receipt = documents.role_root(role) / ".prellenado.json"
+    receipt.write_text(json.dumps([{"filled": ["Nombre"], "left": ["Teléfono", "Ciudad"]}]), encoding="utf-8")
+    assert "Se detuvo: 2 campos por llenar tú" in b.get("/por-enviar/recorrido")[2]
+    receipt.write_text(json.dumps([{"filled": ["Nombre"], "left": []}]), encoding="utf-8")
+    assert "<b>Lista para tu Submit.</b>" in b.get("/por-enviar/recorrido")[2]
+    assert "Saltar esta" in walk and 'value="/por-enviar/recorrido"' in walk  # «Sí, la envié» comes back to the walk
+    assert "Por aprobar primero" in walk and "Customer Service Representative" in walk
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (readings[SPM],))[0][0] == "To Apply"
+
+    assert b.post("/por-enviar/saltar", dict(csrf=b.csrf(), k=readings[SPM]))[1]["Location"] == "/por-enviar/recorrido"
+    walk = b.get("/por-enviar/recorrido")[2]
+    assert "No queda ninguna lista para abrir." in walk and "data-llenar-clave=" not in walk
+    assert _db(running, "SELECT status FROM opportunities WHERE key=?", (readings[SPM],))[0][0] == "To Apply"  # skipping decides nothing
+    assert "Sin página oficial verificada" not in walk
+
+
+def test_a_role_without_a_verified_official_page_is_listed_apart_with_why(running, monkeypatch):
+    """Intent (same part): an approved role with no page Hunter can verify is never guessed or opened."""
+    from tooling import por_enviar_ui
+    views = por_enviar_ui.Views(running.app, lambda: [], lambda k: None, None, None, None, None, None)
+    row = {"key": "k1", "company": "SinPagina", "title": "Analista", "status": "To Apply", "url": "https://www.linkedin.com/jobs/view/1"}
+    monkeypatch.setattr(views, "drafts_state", lambda h, r: ("Aprobado", "approved"))
+
+    class Hand:
+        sess = {}
+    ready, to_approve, no_page = views.walk_split(Hand, [row])
+    assert (ready, to_approve) == ([], []) and no_page == [row]

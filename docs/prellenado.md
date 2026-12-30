@@ -283,6 +283,8 @@ after updating.
 
 ## Llenar en Hunter (the form window, Mac only)
 
+Por enviar's **Llenar las que elegí** (`docs/app.md` «Por enviar») chains these same one-pass openings over the approved roles, one at a time: it adds no fill, sign-in or button press, and the send permit stays as built.
+
 From a role you are preparing, the role page (step 2, «Abre y llena») and Por enviar show **Llenar en Hunter**, only
 inside Hunter's own window (the button is hidden until the window's own message handler answers, so a browser or the phone
 never shows it). It opens the role's application page in a second Hunter window (WebKit, its own title bar with Back,
