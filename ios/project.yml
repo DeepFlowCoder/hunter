@@ -60,15 +60,24 @@ targets:
           NSExceptionDomains:
             hunter-ci.test:
               NSExceptionAllowsInsecureHTTPLoads: true
-    # Run after the bundle's Info.plist is processed and before it is signed. It edits that processed file in place,
-    # which a sandboxed build script may not write, so the targets that run it turn the script sandbox off.
+    # Run after the bundle's Info.plist is processed and before it is signed. Xcode writes that file outside every
+    # build phase, so it orders the script after it only because the script names it as its input: without that, the
+    # app's script ran before its Info.plist existed, dropped nothing, and the Release app kept the exception. The
+    # file is not also an output, since Xcode allows one producer per file. The script edits it in place, which a
+    # sandboxed build script may not write, so the targets that run it turn the script sandbox off.
     postBuildScripts: &releaseDropsTestHost
       - name: A Release build keeps no http exception
         basedOnDependencyAnalysis: false
+        inputFiles: ["$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)"]
         script: |
           plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
           echo "http exception script: $CONFIGURATION $plist"
-          if [ "$CONFIGURATION" = Release ] && /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" >/dev/null 2>&1; then
+          [ "$CONFIGURATION" = Release ] || exit 0
+          if [ ! -f "$plist" ]; then
+            echo "error: $plist is not written yet, so its http exception cannot be dropped" >&2
+            exit 1
+          fi
+          if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" >/dev/null 2>&1; then
             /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$plist"
             echo "http exception script: dropped from $plist"
           fi
