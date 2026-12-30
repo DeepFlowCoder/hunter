@@ -527,7 +527,7 @@ class Views:
             body = self._curso_lane(h, moving, [c for c in cards if c["kind"] in ASKS], today)
         else:
             body = self._despues_lane(h, held, today)
-        if lane == "decidir" and left is None:
+        if lane == "decidir":  # also over the line of a role that left Por decidir: it says where the role stands now
             body = strip + body
         if inside:
             body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds, case=body)

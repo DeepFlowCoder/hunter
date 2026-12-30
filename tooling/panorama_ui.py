@@ -371,20 +371,37 @@ const say = d => {
 const redraw = async () => {
   try {
     const res = await fetch(location.href, {credentials: 'same-origin', headers: {Accept: 'text/html'}});
-    const fresh = new DOMParser().parseFromString(await res.text(), 'text/html').querySelector('.pano-funnel');
-    const mine = root.querySelector('.pano-funnel');
+    const page = new DOMParser().parseFromString(await res.text(), 'text/html');
+    const fresh = page.querySelector('.pano-funnel'), mine = root.querySelector('.pano-funnel');
     if (!res.ok || !fresh || !mine) return;
     mine.replaceWith(document.importNode(fresh, true));
+    // The strip over the case says where the role stands: draw it again, or drop its figure and facts when the role
+    // has left the funnel (a discard), keeping the way back and the name.
+    const strip = root.querySelector('.pano-back'), now = page.querySelector('.pano-back');
+    if (strip && now) strip.replaceWith(document.importNode(now, true));
+    else if (strip) for (const x of strip.querySelectorAll('.pn-mini,.pn-row-s')) x.remove();
     points = collect(); place(); wake();
   } catch (e) { /* the notice already says what Hunter saved */ }
 };
+// The notice crosses a page change in the tab's storage; where the browser refuses it, in the tab's window name, which
+// needs no storage, for a minute at most so no later, unrelated Panorama says it.
+const NAME = 'hunter-said:';
 document.addEventListener('hunter:decided', ev => {
   const d = ev.detail || {}, mine = {text: d.text || '', k: d.k || '', d: d.d || '', warn: !!d.warn};
-  try { sessionStorage.setItem('pano-said', JSON.stringify(mine)); } catch (e) { if (!d.leaving) redraw(); return; }
+  try { sessionStorage.setItem('pano-said', JSON.stringify(mine)); } catch (e) {
+    if (!d.leaving) { redraw(); return; }
+    window.name = NAME + JSON.stringify(Object.assign({at: Date.now()}, mine));
+    return;
+  }
   if (!d.leaving) location.reload();  // a page already leaving shows the notice at its destination
 });
 let said = null;
 try { said = JSON.parse(sessionStorage.getItem('pano-said')); sessionStorage.removeItem('pano-said'); } catch (e) { said = null; }
+if (!said && window.name.startsWith(NAME)) {
+  try { said = JSON.parse(window.name.slice(NAME.length)); } catch (e) { said = null; }
+  window.name = '';
+  if (said && Date.now() - said.at > 60000) said = null;
+}
 if (said && said.text) say(said);
 root.addEventListener('pointermove', ev => {
   if (ev.pointerType === 'touch') return;

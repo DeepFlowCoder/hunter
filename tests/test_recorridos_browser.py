@@ -683,6 +683,22 @@ def test_a_postular_saved_but_not_prepared_keeps_one_notice_with_its_link_also_w
     assert person.page.eval("window.alive") is True and person.page.eval("document.querySelectorAll('.pano-side .flash').length") == 0
     link = person.page.eval("(() => { const a = document.querySelector('.deck-recover'); return [a.hidden, a.getAttribute('href')]; })()")
     assert link == [False, f"/vacante?k={quoted(second)}"]  # one notice, the deck's own, with the way to resume it
+    facts = person.page.eval("document.querySelector('.pano-back .pn-row-s').textContent")
+    assert "Preparando" in facts and "Sin decidir" not in facts  # the strip over the case says where the role stands now
+    # leaving instead of staying: the notice reaches the destination once, with its link, and nothing is decided again
+    third = unpreparable_panorama.info["origins"]["k"][2]
+    person.visit(f"/?carril=decidir&k={quoted(third)}&desde=panorama&etapa=0&foco={quoted(third)}")
+    person.page.eval("Storage.prototype.setItem = () => { throw new Error('no storage'); }")
+    person.page.eval("document.getElementById('deck').dataset.wait = '100'; document.querySelector('[data-act=aplicar]').click()")
+    person.page.wait("document.querySelector('.deck-gate:not([hidden])')")
+    person.page.eval("""(() => { const g = document.querySelector('.deck-gate');
+        g.querySelectorAll('input:not([type=checkbox])').forEach(i => { i.value = 'Conozco al equipo'; });
+        g.querySelectorAll('input[type=checkbox]').forEach(i => { i.checked = true; });
+        g.querySelector('.deck-gate-actions button.t').click(); })()""")
+    person.navigated(lambda: person.page.eval("document.querySelector('.pano-back a').click()"))
+    person.page.wait("document.querySelector('.pano-side .flash')", timeout=20)
+    said = person.page.eval("[...document.querySelectorAll('.flash')].map(f => [f.textContent.trim(), (f.querySelector('a') || {}).href])")
+    assert len(said) == 1 and said[0][0].endswith("Retomar la preparación") and said[0][1].endswith(f"/vacante?k={quoted(third)}")
 
 
 def test_escape_from_the_embedded_deck_closes_a_question_then_waits_for_pending_answers_and_goes_back_to_the_row(fresh_panorama, person):
@@ -726,20 +742,21 @@ def test_escape_from_the_embedded_deck_closes_a_question_then_waits_for_pending_
 
 def test_a_refusal_while_leaving_keeps_the_page_and_its_message_and_the_first_decision(fresh_panorama, person):
     """Protects: the way back waits for Hunter and, if it refuses, keeps the person in the case with Hunter's reason. The
-    same role is open in two tabs; one discards it, then the other, still showing it, asks to go back with its own
+    same role is open in two tabs; one pauses it («En 7 días»), then the other, still showing it, asks to go back with its own
     discard pending: Hunter refuses it, the message stays and the first answer is the one that stands."""
     key = _open_undecided(person, fresh_panorama, index=2)
-    before = person.page.eval("+document.querySelector('.bands>li .band-n').textContent")
     other = person.chrome.open(f"http://127.0.0.1:{fresh_panorama.port}/?carril=decidir&k={quoted(key)}&desde=panorama&etapa=0")
     other.wait("document.getElementById('deck') && document.readyState === 'complete'")
-    other.eval("document.getElementById('deck').dataset.wait = '100'; document.querySelector('[data-act=descartar]').click()")
+    other.eval("document.getElementById('deck').dataset.wait = '100'; document.querySelector('[data-act=despues]').click()")  # En 7 días
     other.wait("document.querySelector('.pano-side .flash')", timeout=20)
     person.chrome.send("Page.bringToFront", {}, person.page.session)
     person.page.eval("window.alive = true; document.querySelector('[data-act=descartar]').click()")
-    person.page.wait("document.querySelectorAll('.deck-card[data-leaving]').length === 1")
+    person.page.wait("document.querySelectorAll('.deck-card[data-leaving]').length === 1")  # its discard is pending
     _press(person, "Escape", "Escape", 27)
     person.page.wait("document.querySelector('.deck-say').textContent.includes('Esa vacante ya no aparece')", timeout=20)
     assert person.page.eval("window.alive") is True and "desde=panorama" in person.where()  # still in the case
     person.visit("/?carril=panorama&etapa=0")
-    assert person.page.eval("+document.querySelector('.bands>li .band-n').textContent") == before - 1  # discarded once, by the first
+    # the other tab's «En 7 días» is the decision that stands: the role is still a point, now paused, not discarded
+    row = person.page.eval(f"(() => {{ const r = document.querySelector('.pn-row[data-k=\"{key}\"]'); return r ? r.textContent : null; }})()")
+    assert row is not None and "En pausa" in row
     other.close()
