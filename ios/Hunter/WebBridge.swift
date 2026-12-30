@@ -48,8 +48,8 @@ final class WebBridge {
         }
     }
 
-    func load(_ url: URL) {
-        var request = URLRequest(url: url, timeoutInterval: 15)
+    func load(_ url: URL, timeout: TimeInterval) {
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "GET"
         webView?.load(request)
     }

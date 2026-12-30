@@ -274,7 +274,9 @@ that the impostor received only challenges, with no Authorization header, cookie
 after its app) and expects the extension's sheet, titled «Mandar a Hunter», to say «Lista en Decidir.»; the workflow
 then checks that the Mac holds the role. The server's page client
 answers only that address, so nothing leaves the runner. The
-journey answers Face ID only where it expects the prompt; its screenshots are kept as artifacts. Nothing here installs the app on a phone: a version tag builds, signs and
+journey answers Face ID only where it expects the prompt; its screenshots are kept as artifacts. The test build waits
+60 s instead of 15 s for a page or the deck before its outage screen (`Endpoint.timeout`): the runner's server shares
+the machine with the simulator and has taken over 15 s to answer there. Nothing here installs the app on a phone: a version tag builds, signs and
 uploads it to TestFlight (docs/compartir.md «The iPhone app on TestFlight»).
 
 In the code: `POST /api/emparejar` is `phone_ui.Views.pair_app`, `GET /api/reto` is `phone_ui.Views.challenge` and
