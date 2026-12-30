@@ -305,8 +305,9 @@ jobs:
 
       - name: The Release app carries the icon App Store Connect asks for
         shell: bash
-        # Apple's upload check wants CFBundleIconName in the app's Info.plist (90713) and a 120 x 120 iPhone icon (90022);
-        # both come from the asset catalog that ios/project.yml names, compiled into Assets.car.
+        # Apple's upload check wants CFBundleIconName in the app's Info.plist (90713) and an iPhone icon (90022); both
+        # come from the asset catalog that ios/project.yml names. For an iOS 18 deployment target the compiler keeps only
+        # the 1024 px image in Assets.car, and iOS draws every smaller size from it.
         run: |
           app="$RUNNER_TEMP/dd-release/Build/Products/Release-iphonesimulator/Hunter.app"
           name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName" "$app/Info.plist")
@@ -318,7 +319,7 @@ jobs:
           sizes = sorted({(a.get("PixelWidth"), a.get("PixelHeight")) for a in json.load(open(sys.argv[1]))
                           if a.get("Name") == "AppIcon" and a.get("PixelWidth")})
           print("AppIcon sizes in Assets.car:", sizes)
-          sys.exit(0 if (120, 120) in sizes else 1)
+          sys.exit(0 if (1024, 1024) in sizes else 1)
           PY
 
       - name: Collect the screenshots
