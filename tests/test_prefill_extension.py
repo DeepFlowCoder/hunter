@@ -25,10 +25,10 @@ from tooling import app_core
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
 from tests.support_app import _key
 from tests.support_prefill import ANA, FORM_URL, fields
+from tests.support_form_scripts import EXTENSION_JS, WINDOW_JS
 
 pytestmark = needs_chrome
-FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_workday.js", "form.js"))  # all the extension loads, in its order
-WINDOW_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form_workday.js", "form.js"))  # the window injects both, in this order
+FORM_JS = EXTENSION_JS
 PDF = b"%PDF-1.4 synthetic cv for tests\n"
 FILE = {"name": "CV_Ana_Ficticia.pdf", "data": base64.b64encode(PDF).decode()}
 NOTE_PDF = b"%PDF-1.4 synthetic cover note\n"
@@ -923,5 +923,99 @@ def test_a_list_that_closes_when_the_search_box_loses_focus_is_still_open_when_h
         page.eval("window.closeOnBlur = true")
         results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(hear['id'])}, action: 'fill', value: 'LinkedIn', label: 'How Did You Hear About Us?'}}], null)", context, wait=True)
         assert results[0]["done"] is True
+    finally:
+        page.close()
+
+
+def fill_one(page, context, entry, value, label):
+    return page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(entry['id'])}, action: 'fill', value: {json.dumps(value)}, label: {json.dumps(label)}}}], null)", context, wait=True)
+
+
+def test_a_search_box_the_page_turns_into_a_plain_text_field_is_never_written(workday):
+    # Intent: «answer only the same question»: a decision made for a Workday prompt never reaches the control once the page reuses it as text.
+    page, context, found = workday_menus(workday)
+    try:
+        hear = next(f for f in found if f["label"].startswith("How Did"))
+        page.eval("document.getElementById('hear-search').removeAttribute('data-automation-id')")
+        assert fill_one(page, context, hear, "LinkedIn", "How Did You Hear About Us?")[0]["done"] is False
+        assert page.eval("document.getElementById('hear-search').value") == ""
+    finally:
+        page.close()
+
+
+def test_a_search_box_the_page_reuses_when_it_gets_focus_or_while_waiting_is_neither_written_nor_cleared(workday):
+    # Intent: the question is asked again right before each write, the taking-back included, so a reused box never gets or loses text from Hunter.
+    page, context, found = workday_menus(workday)
+    try:
+        hear = next(f for f in found if f["label"].startswith("How Did"))
+        page.eval("document.getElementById('hear-search').addEventListener('focus', () => { document.querySelector('label[for=hear-search]').textContent = 'Citizenship'; })")
+        assert fill_one(page, context, hear, "LinkedIn", "How Did You Hear About Us?")[0]["done"] is False
+        assert page.eval("document.getElementById('hear-search').value") == ""
+    finally:
+        page.close()
+    page, context, found = workday_menus(workday)
+    try:
+        hear = next(f for f in found if f["label"].startswith("How Did"))
+        page.eval("window.slow = true; document.getElementById('hear-search').addEventListener('input', () => { document.querySelector('label[for=hear-search]').textContent = 'Citizenship'; })")
+        assert fill_one(page, context, hear, "LinkedIn", "How Did You Hear About Us?")[0]["done"] is False
+        assert page.eval("document.getElementById('hear-search').value") == "LinkedIn"  # no longer Hunter's to take back
+    finally:
+        page.close()
+
+
+def test_a_list_already_open_for_the_neighbour_is_not_taken_for_the_one_this_menu_names(workday):
+    # Intent: «that question's own list»: two menus naming one listbox by aria-controls do not make the list this one's when the neighbour opened it.
+    page, context, found = workday_menus(workday)
+    try:
+        page.eval("""document.getElementById('application-form').insertAdjacentHTML('beforeend', `<div id="pair">
+            <label for="alpha">Alpha question</label><button type="button" id="alpha" aria-haspopup="listbox" aria-controls="shared">Select One</button>
+            <label for="beta">Beta question</label><button type="button" id="beta" aria-haspopup="listbox" aria-controls="shared">Select One</button></div>`);
+          document.getElementById('beta').addEventListener('click', () => {
+            if (document.getElementById('shared')) return;
+            const list = document.createElement('ul'); list.id = 'shared'; list.setAttribute('role', 'listbox');
+            const o = document.createElement('li'); o.setAttribute('role', 'option'); o.textContent = 'Yes'; list.append(o);
+            o.addEventListener('click', () => { window.reactState.shared = 'Yes'; }); document.getElementById('pair').append(list); });""", context)
+        page.eval("document.getElementById('beta').click()")  # the neighbour opens the list before Hunter acts
+        alpha = next(f for f in page.eval("MiBusquedaForm.describe()", context) if f["label"] == "Alpha question")
+        assert fill_one(page, context, alpha, "Yes", "Alpha question")[0]["done"] is False
+        assert "shared" not in page.eval("window.reactState") and "Yes" not in page.eval("window.clickLog")
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("options, value, chosen", [("Straẞe|Other", "Strasse", True), ("Diyarbakır|Other", "Diyarbakir", False), ("Straße|Straẞe", "Strasse", False)])
+def test_options_are_equal_exactly_as_the_standing_answers_judge_them(workday, options, value, chosen):
+    # Intent: «exact normalized equality, as respuestas_fijas does»: ẞ is ss, dotless ı is not i, and two options that read as one are twins.
+    page, context, found = workday_menus(workday)
+    try:
+        page.eval(f"document.getElementById('state').dataset.options = {json.dumps(options)}")
+        state = next(f for f in found if f["label"] == "State")
+        assert fill_one(page, context, state, value, "State")[0]["done"] is chosen
+    finally:
+        page.close()
+
+
+def test_a_menu_or_prompt_the_person_already_answered_is_not_described_at_all(workday):
+    # Intent: an answered menu is the person's: it is no question left to them, so it never reaches the plan or «Preguntas que te tocan».
+    page, context, _ = workday_menus(workday)
+    try:
+        page.eval("""document.getElementById('state').textContent = 'Jalisco';
+          const chip = document.createElement('span'); chip.setAttribute('data-automation-id', 'selectedItem'); chip.textContent = 'Referral';
+          document.querySelector('#hear [data-automation-id=selected]').append(chip);""")
+        labels = [f["label"] for f in page.eval("MiBusquedaForm.describe()", context)]
+        assert "State" not in labels and not [x for x in labels if x.startswith("How Did")] and "Phone Device Type" in labels
+    finally:
+        page.close()
+
+
+def test_a_search_box_inside_a_date_section_is_manual_like_the_date_buttons(workday):
+    # Intent: «Dates ... stay the person's»: a prompt in a date section is neither listed nor typed into, even from a decision made earlier.
+    page, context, found = workday_menus(workday)
+    try:
+        hear = next(f for f in found if f["label"].startswith("How Did"))
+        page.eval("document.getElementById('hear').closest('.field').setAttribute('data-automation-id', 'dateSectionMonth')")
+        assert fill_one(page, context, hear, "LinkedIn", "How Did You Hear About Us?")[0]["done"] is False  # a decision made before the page said it was a date
+        assert page.eval("document.getElementById('hear-search').value") == "" and page.eval("window.reactState.hear") is None
+        assert not [f for f in page.eval("MiBusquedaForm.describe()", context) if f["label"].startswith("How Did")]
     finally:
         page.close()

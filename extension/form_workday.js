@@ -25,10 +25,11 @@ globalThis.MiBusquedaWorkday = (k) => {
     return false;
   }
   // Question and option equality, as `N` of tooling/respuestas_datos.py judges it: whole text, NFKC, case-folded, accents dropped only from
-  // Latin letters, a dash between letters read as a space, the right quote as an apostrophe, edge punctuation ignored. Upper-casing before
-  // lower-casing approximates Python's casefold (Straße equals Strasse). No look-behind: WebKit before Safari 16.4 would not load the script.
+  // Latin letters, a dash between letters read as a space, the right quote as an apostrophe, edge punctuation ignored. Lower-casing plus
+  // ß, ẞ and ς folded by hand is Python's casefold for these (Straße and Straẞe equal Strasse; dotless ı stays apart from i).
+  // No look-behind: WebKit before Safari 16.4 would not load the script.
   const same = (a, b) => {
-    const form = (t) => clean(t).normalize("NFKC").toUpperCase().toLowerCase().replace(/\u2019/g, "'").normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC")
+    const form = (t) => clean(t).normalize("NFKC").toLowerCase().replace(/[\u00df\u1e9e]/g, "ss").replace(/\u03c2/g, "\u03c3").replace(/\u2019/g, "'").normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC")
       .replace(/([\p{L}\p{N}_])[\u2010-\u2015-](?=[\p{L}\p{N}_])/gu, "$1 ").replace(/\s+/g, " ").replace(/^[\s.,:;!?\u00bf\u00a1*"']+|[\s.,:;!?\u00bf\u00a1*"']+$/g, "");
     return form(a) === form(b) && form(a) !== "";
   };
@@ -64,11 +65,11 @@ globalThis.MiBusquedaWorkday = (k) => {
 
   // The list this control opened: the one its aria-controls or aria-owns names, else the one list that was not on the page before the
   // control was pressed and that is tied to the question: named by the control's id (aria-labelledby) or drawn inside the question's own
-  // container when that holds this question alone. A list that was already open, two new ones or a new one tied to nothing belong to no one in particular: none is chosen.
+  // container when that holds this question alone. A list that was already open (a neighbour's, even one this control names), two new ones or a new one tied to nothing belong to no one in particular: none is chosen.
   function listFor(control, before, owner) {
     const ids = [...new Set(`${control.getAttribute("aria-controls") || ""} ${control.getAttribute("aria-owns") || ""}`.split(/\s+/).filter(Boolean))];
     if (ids.length) {
-      const named = [...new Set(ids.map((id) => document.getElementById(id)))].filter((n) => n && n.getAttribute("role") === "listbox" && visible(n));
+      const named = [...new Set(ids.map((id) => document.getElementById(id)))].filter((n) => n && n.getAttribute("role") === "listbox" && visible(n) && !before.has(n));
       return named.length === 1 ? named[0] : null;
     }
     const tied = (n) => (alone(owner, [control]) && owner.contains(n)) || (control.id && String(n.getAttribute("aria-labelledby") || "").split(/\s+/).includes(control.id));
@@ -110,20 +111,25 @@ globalThis.MiBusquedaWorkday = (k) => {
   // replaced) ends the attempt without choosing, and the text is taken back out only while it is still the one Hunter typed.
   async function choosePrompt(input, value, label, stop = () => false, asked = label) {
     const owner = promptOf(input);
-    if (!owner || !usable(input) || input.readOnly || input.value !== "" || owner.querySelector(SELECTED) || !same(labelOf(input, true), asked)) return false;
+    // The control still being this prompt's box and still asking this question, as of right now: asked again after focus(), which a page may answer by reusing the box.
+    const ours = () => input.isConnected && promptOf(input) === owner && usable(input) && !input.readOnly && !isDate(input, asked) && same(labelOf(input, true), asked);
+    if (!owner || !ours() || input.value !== "" || owner.querySelector(SELECTED)) return false;
     const before = listboxes();
     let theirs = false;
     const watch = (e) => { if (e.isTrusted) theirs = true; };  // Hunter's own events are untrusted, a person's are not
     input.addEventListener("input", watch, true);
     input.focus();
+    if (!ours() || input.value !== "" || owner.querySelector(SELECTED)) {
+      input.removeEventListener("input", watch, true);
+      return false;
+    }
     native.input.call(input, value);
     notify(input, false);  // a list that closes when the box loses focus must stay open while it is searched
     try {
       const { box, wanted } = await awaitOption(() => (input.isConnected ? listFor(input, before, owner) : null), value, stop);
-      const mine = () => !theirs && input.isConnected && input.value === value && usable(input) && !input.readOnly && !owner.querySelector(SELECTED)
-        && same(labelOf(input, true), asked);
+      const mine = () => !theirs && ours() && input.value === value && !owner.querySelector(SELECTED);
       if (!wanted || !mine() || !press(wanted, { kind: "option", owner, listbox: box, label })) {
-        if (!theirs && input.isConnected && input.value === value) {
+        if (!theirs && ours() && input.value === value) {
           native.input.call(input, "");
           notify(input);
           input.blur();
@@ -137,18 +143,20 @@ globalThis.MiBusquedaWorkday = (k) => {
     return [...owner.querySelectorAll(SELECTED)].some((n) => same(n.textContent, value));
   }
 
+  // A prompt the person already answered, or one inside a date, is not Hunter's to read or write.
+  const left = (n) => Boolean(promptOf(n)) && (promptOf(n).querySelector(SELECTED) !== null || n.value !== "" || isDate(n, labelOf(n, true) || ""));
   const buttons = () => [...document.querySelectorAll("button[aria-haspopup]")].filter((b) => isDropdown(b) && !b.disabled && visible(b) && !b.closest("select"));
   // The entries describe() lists for the buttons: a question is a menu of no options, since its list exists only while it is open.
   const dropdowns = (strict) => buttons().map((button) => ({ button, kind: "menu", type: "listbox", label: dropdownLabel(button, strict), options: [],
-    name: button.getAttribute("data-automation-id") || button.id || "" })).filter(({ button, label }) => label && !isDate(button, label));
+    name: button.getAttribute("data-automation-id") || button.id || "" })).filter(({ button, label }) => label && !isDate(button, label) && EMPTY_MENU.test(clean(button.textContent)));
   // A menu or prompt the person already answered is theirs: apply() neither writes it nor lists it as left undone. A step's menus are
   // told apart by their question, never by an id the page renumbers.
   const answered = (t) => (isDropdown(t) ? !EMPTY_MENU.test(clean(t.textContent)) : Boolean(promptOf(t).querySelector(SELECTED)) || t.value !== "");
   const shown = (t) => (isDropdown(t) ? clean(t.textContent) : [...promptOf(t).querySelectorAll(SELECTED)].map((n) => clean(n.textContent)).join(", "));
   const choose = (t, value, label, stop, asked) => (isDropdown(t) ? chooseDropdown(t, value, label, stop, asked) : choosePrompt(t, value, label, stop, asked));
   const present = () => inWorkday() && (buttons().length > 0
-    || [...document.querySelectorAll("[data-automation-id=searchBox]")].some((n) => promptOf(n) && visible(n) && labelOf(n, true)));
+    || [...document.querySelectorAll("[data-automation-id=searchBox]")].some((n) => promptOf(n) && visible(n) && labelOf(n, true) && !left(n)));
   const signature = (el) => (el instanceof HTMLButtonElement ? dropdownLabel(el) : promptOf(el) ? labelOf(el) : null);
-  return { isDropdown, isPrompt: (n) => Boolean(promptOf(n)), isMenu: (n) => isDropdown(n) || Boolean(promptOf(n)), dropdowns, label: (t) => dropdownLabel(t, true),
+  return { isDropdown, isPrompt: (n) => Boolean(promptOf(n)), left, type: (n) => (isDropdown(n) ? "listbox" : promptOf(n) ? "prompt" : ""), isMenu: (n) => isDropdown(n) || Boolean(promptOf(n)), dropdowns, label: (t) => dropdownLabel(t, true),
     answered, shown, choose, present, signature };
 };

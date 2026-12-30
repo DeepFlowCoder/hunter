@@ -903,15 +903,17 @@ def test_two_answers_that_differ_only_by_a_symbol_are_both_kept_and_other_menus_
     assert prefill.plan(other, {**ANA, "answers": answers}, "k", "lever")[0]["value"] == "Remote"
 
 
-def test_pending_questions_that_differ_only_by_a_symbol_stay_two_and_each_is_filled_from_its_own_answer(tmp_path):
-    # Intent: the normal route (questions left to the person, answered in Mis datos) keeps C++ and C# apart from first sight to the fill.
+@pytest.mark.parametrize("first, second", [("Experience with C#", "Experience with C++"), ("Version 1.2?", "Version 1-2?")])
+def test_pending_questions_that_differ_only_by_a_symbol_stay_two_and_each_is_filled_from_its_own_answer(tmp_path, first, second):
+    # Intent: the normal route (questions left to the person, answered in Mis datos) keeps two questions Workday tells apart (C++ and C#,
+    # 1.2 and 1-2) apart from first sight to the fill, on the plan's own decisions.
     pend, store = tmp_path / "preguntas.json", tmp_path / "postular.yaml"
     menu = lambda n, label: {"id": n, "kind": "menu", "type": "listbox", "name": "", "label": label, "options": []}
-    fields = [menu("f1", "Experience with C#"), menu("f2", "Experience with C++")]
+    fields = [menu("f1", first), menu("f2", second)]
     decisions = prefill.plan(fields, {**ANA, "answers": []}, "k", "workday")
-    prefill.remember(fields, [{**d, "reason": "desconocida"} for d in decisions], {"key": "k", "company": "Example"}, "2026-01-01", pend)
-    assert sorted(x["question"] for x in prefill.pending(pend)) == ["Experience with C#", "Experience with C++"]
-    prefill.save_answer("Experience with C#", "Yes", "all", "choice", store)
-    prefill.save_answer("Experience with C++", "No", "all", "choice", store)
+    prefill.remember(fields, decisions, {"key": "k", "company": "Example"}, "2026-01-01", pend)
+    assert sorted(x["question"] for x in prefill.pending(pend)) == sorted([first, second])
+    prefill.save_answer(first, "Yes", "all", "choice", store)
+    prefill.save_answer(second, "No", "all", "choice", store)
     answers = prefill.load_data(store)["answers"]
     assert [d["value"] for d in prefill.plan(fields, {**ANA, "answers": answers}, "k", "workday")] == ["Yes", "No"]

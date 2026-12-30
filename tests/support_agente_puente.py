@@ -12,9 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome
+from tests.chrome_pipe import FIXTURES, Chrome
+from tests.support_form_scripts import WINDOW_JS
 
-FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form_workday.js", "form.js"))  # the window injects both, in this order
+FORM_JS = WINDOW_JS
 HOSTILE = "../formulario/hostil.html"
 
 

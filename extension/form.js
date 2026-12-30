@@ -189,7 +189,7 @@
       const type = (el.type || "").toLowerCase();
       const name = el.getAttribute("name") || el.getAttribute("data-automation-id") || el.id || "";
       if (SKIP.has(type) || el.disabled || IGNORE.test(name) || IGNORE.test(el.className || "")) continue;
-      if (type !== "file" && (el.readOnly || !visible(el))) continue;
+      if (type !== "file" && (el.readOnly || !visible(el) || wd.left(el))) continue;
       const grouped = type === "radio" || (type === "checkbox" && name && document.getElementsByName(name).length > 1);
       if (grouped) {
         const key = `${type}:${name}`;
@@ -664,6 +664,7 @@
           }
           if (answered(target)) continue;
         }
+        if (wd.type(target) !== (["listbox", "prompt"].find((t) => t === (entries.get(d.id) || {}).type) || "")) { results.push({ ...d, key, done: false }); continue; }  // the page reused the control for another kind
         if (wd.isMenu(target) && answered(target)) continue;
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
@@ -954,14 +955,6 @@
       || [...b.querySelectorAll("*")].some((c) => getComputedStyle(c).pointerEvents !== "none" && getComputedStyle(c).visibility !== "hidden"
         && [...c.getClientRects()].some((r) => r.width > 0 && r.height > 0)));
   const usable = (b) => visible(b) && !b.matches(":disabled") && !b.closest("[inert], [aria-disabled=true]") && !faded(b) && reachable(b);
-
-
-
-
-
-
-
-
 
   function hasForm() {
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2 || wd.present();
