@@ -700,7 +700,7 @@ def test_a_postular_saved_but_not_prepared_says_its_answer_once_where_the_person
     assert "carril=panorama" in person.where()
     said = notice()
     assert len(said) == 1 and said[0][0].endswith("Retomar la preparación") and said[0][1].endswith(f"/vacante?k={quoted(second)}")
-    person.page.eval("location.reload()"); settle_page(person.page)
+    person.navigated(lambda: person.page.eval("location.reload()"))
     assert notice() == []  # a receipt is said once
     # leaving for Ajustes while a decision waits: the link sends it, and the answer is not carried anywhere else
     person.visit(f"/?carril=decidir&k={quoted(third)}&desde=panorama&etapa=0&foco={quoted(third)}")

@@ -361,15 +361,33 @@ def test_the_pause_mark_is_drawn_in_the_legend_and_the_list_figure_not_only_the_
     assert "glyph" not in panorama_ui._legend([_point(2, state="sin")], pref, {})
 
 
-def test_a_receipt_is_said_once_and_its_mark_leaves_with_it():
-    """Review: Panorama's «said» mark must expire with Decidir's own receipt (the last 200) and leave a retry's answer as it was."""
+def test_a_receipt_is_said_once_and_its_mark_leaves_with_it_when_decidir_drops_it():
+    """Review: Panorama's «said» mark lives in Decidir's receipt (the last 200 sends): other sessions cannot read it, a
+    retry of the same send still gets the first answer without deciding again, and once the real limit drops the
+    receipt a new send under the same id is a new receipt that can be said once more."""
     from types import SimpleNamespace
     from tooling import decidir_ui
     views = decidir_ui.Views(SimpleNamespace())
-    short = {"ok": True, "mensaje": "Postular: Invented Co 1 — Analyst", "aviso": False}
-    views.sent[("s", "a")] = [("k1", "aplicar"), short, False]
-    assert views.receipt_once("s", "a") == (("k1", "aplicar"), short)
-    assert views.receipt_once("s", "a") is None and views.receipt_once("other", "a") is None
-    assert views.sent[("s", "a")][1] is short  # a retry of the same send still gets the first answer
-    del views.sent[("s", "a")]  # the receipt left (past 200): nothing remains of its mark
-    assert views.receipt_once("s", "a") is None
+    decided = []
+
+    def decide(h, form):
+        decided.append(form["envio"])
+        return True, f"Postular: Invented Co {len(decided)} — Analyst", None, False
+
+    views._decide = decide
+    mine, theirs = SimpleNamespace(sess={"csrf": "s"}), SimpleNamespace(sess={"csrf": "t"})
+    form = {"envio": "a", "k": "k1", "d": "aplicar"}
+    first = views._once(mine, form)
+    assert views.receipt_once("t", "a") is None  # another session reads nothing, and takes nothing
+    assert views.receipt_once("s", "a") == (("k1", "aplicar", "", "", "", "", ""), first)
+    assert views.receipt_once("s", "a") is None  # said once
+    assert views._once(mine, form) == first and decided == ["a"]  # a retry gets the first answer and decides nothing
+    assert views.receipt_once("s", "a") is None  # and does not bring the notice back
+    views._once(theirs, {"envio": "a", "k": "k2", "d": "aplicar"})
+    assert views.receipt_once("t", "a")[0][0] == "k2"  # the same id in another session is its own receipt
+    for n in range(200):  # the real limit drops the oldest receipts
+        views._once(mine, {"envio": f"n{n}", "k": f"k{n}", "d": "aplicar"})
+    assert ("s", "a") not in views.sent
+    again = views._once(mine, form)
+    assert decided[-1] == "a" and again != first  # a dropped receipt is a new send, decided again
+    assert views.receipt_once("s", "a") == (("k1", "aplicar", "", "", "", "", ""), again)  # with a fresh mark
