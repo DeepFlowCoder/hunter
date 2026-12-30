@@ -13,7 +13,7 @@ import pytest
 
 from tooling import app_core, formulario_ui, phone, prefill
 from tests.support_app import _db, _post_while_sending, _raw_request
-from tests.support_prefill import FIXTURES, FORM_URL, ext, pair
+from tests.support_prefill import ANA, FIXTURES, FORM_URL, ext, pair
 from tests.support_formulario_ui import PDF, credential, win
 
 RAW = json.loads((FIXTURES / "greenhouse.fields.json").read_text(encoding="utf-8"))
@@ -378,3 +378,16 @@ def test_workday_menus_fill_only_from_a_saved_answer_and_a_robots_field_is_never
     assert not [label for label in got if "robots" in label]
     receipt, = prefill.receipts(app_core.find_row(role, running.targets))
     assert not [label for label, _ in receipt["left"] if "robots" in label] and not [x for x in receipt["filled"] if "robots" in x]
+
+
+def test_saving_two_workday_questions_from_mis_datos_keeps_both_and_a_selector_of_another_portal_reads_neither(running):
+    """The Guardar button carries a pending question's own mark to its answer (`/prellenado/respuesta`): «< 10» and «> 10» stay two answers."""
+    menu = lambda n, label: {"id": n, "kind": "menu", "type": "listbox", "name": "", "label": label, "options": []}
+    fields = [menu("f1", "Teams of < 10 people?"), menu("f2", "Teams of > 10 people?")]
+    prefill.remember(fields, prefill.plan(fields, {**ANA, "answers": []}, "k", "workday"), {"key": "k", "company": "Example"}, "2026-01-01")
+    for q, answer in zip(sorted(prefill.pending(), key=lambda x: "<" not in x["question"]), ("Yes", "No")):
+        assert running.browser.post("/prellenado/respuesta", {"csrf": running.browser.csrf(), "pid": q["id"], "respuesta": answer, "alcance": "all"})[0] == 303
+    answers = prefill.load_data()["answers"]
+    assert sorted((x["question"], x["answer"]) for x in answers) == [("Teams of < 10 people?", "Yes"), ("Teams of > 10 people?", "No")]
+    select = {"id": "f3", "kind": "select", "type": "select", "name": "", "label": "Teams of < 10 people?", "options": ["Yes", "No"]}
+    assert prefill.plan([select], {**ANA, "answers": answers}, "k", "lever")[0]["action"] == "leave"

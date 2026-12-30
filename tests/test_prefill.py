@@ -948,6 +948,23 @@ def test_files_of_the_earlier_version_are_kept_whole_when_the_same_questions_com
     assert [x["question"] for x in prefill.load_data(store)["answers"]] == ["Straße?"]
 
 
+def test_a_row_a_workday_menu_holds_is_never_taken_by_an_ordinary_selector_and_a_long_question_is_kept_whole(tmp_path):
+    # Intent: a Workday menu's pending entry and an ordinary selector's stay two actions; two Workday questions of 301+ characters keep both answers.
+    pend, store = tmp_path / "preguntas.json", tmp_path / "postular.yaml"
+    legacy = hashlib.sha256(b"experience with c|choice").hexdigest()[:12]
+    pend.write_text(json.dumps([{"id": legacy, "question": "Experience with C++", "kind": "choice", "options": [], "key": "old", "company": "Example", "seen_on": "2025-12-01"}]), encoding="utf-8")
+    field = lambda label, kind, typ: {"id": "f1", "kind": kind, "type": typ, "name": "", "label": label, "options": ["Yes", "No"] if kind == "select" else []}
+    seen = lambda f: prefill.remember([f], prefill.plan([f], {**ANA, "answers": []}, "k", "workday"), {"key": "k", "company": "Example"}, "2026-01-02", pend)
+    [seen(field(*args)) for args in (("Experience with C++", "menu", "listbox"), ("Experience with C", "select", "select"))]
+    listed = {x["question"]: x for x in prefill.pending(pend)}
+    assert listed["Experience with C++"]["id"] == legacy and listed["Experience with C"]["id"] != legacy and "exact" not in listed["Experience with C"]
+    long = ["Describe your experience with %s " % ("very " * 70) + end for end in ("Python", "Rust")]
+    for label, answer in zip(long, ("Yes", "No")):
+        prefill.save_answer(label, answer, "all", "choice", store, exact=True)
+    plan = prefill.plan([field(label, "menu", "listbox") for label in long], {**ANA, **prefill.load_data(store)}, "k", "workday")
+    assert len(long[0]) > 300 and [d["value"] for d in plan] == ["Yes", "No"]
+
+
 def test_other_portals_still_update_one_answer_for_a_question_with_and_without_its_required_mark(tmp_path):
     # Intent: «los demás portales siguen como hoy»: «Preferred shift» and «Preferred shift (required)» are one answer that is replaced, not two rows.
     store = tmp_path / "postular.yaml"

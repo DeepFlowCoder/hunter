@@ -59,8 +59,7 @@ REASONS = {
     "elegibilidad": "Pregunta de elegibilidad nueva: respóndela tú. Puedes guardarla en Mis datos.",
     "nota_pdf": "No hay una nota aprobada para subir como archivo: redáctala y apruébala en la app.",
     "desconocida": "No sé qué va aquí: te toca. Puedes guardar tu respuesta en Mis datos.",
-    "opcion": "Tu respuesta guardada no está entre las opciones de este formulario: elige tú.",
-    "conflicto": "Tus respuestas guardadas para esta pregunta no coinciden entre sí: elige tú; no cambié ninguna.",
+    "opcion": "Tu respuesta guardada no está entre las opciones de este formulario: elige tú.", "conflicto": "Tus respuestas guardadas para esta pregunta no coinciden entre sí: elige tú; no cambié ninguna.",
     "sin_dato": "Falta este dato en Mis datos.", "archivo": "Solo subo tu CV en PDF; este archivo lo decides tú.",
     "sin_pdf": "No hay PDF de tu CV para esta vacante; no subí nada.", "otro_cv": "Ya subí tu CV en otro campo.",
     "control": "Este control no es un campo estándar: llénalo tú.",
@@ -218,7 +217,7 @@ def answer_id(answer):
 
 def save_answer(question, answer, scope, kind, path=None, origin=None, exact=False):
     """`origin` «regla» marks an answer saved from Mis respuestas fijas: only the form window's post-pass reads it."""
-    question, answer = str(question or "").strip()[:300], str(answer or "").strip()
+    question, answer = str(question or "").strip()[:MAX_LABEL_READ if exact else 300], str(answer or "").strip()
     if not question or not answer or len(answer) > 2500:
         raise ValueError("Escribe una respuesta de hasta 2500 caracteres.")
     if scope == "all" and kind == "text" and MOTIVATION.search(_clean(question)):
@@ -821,8 +820,9 @@ def _value(key, data):
 
 def _saved(field, answers):
     group = "choice" if field["kind"] in CHOICE_KINDS else "text"
-    norm = respuestas_datos.N if field["kind"] == "menu" and field.get("type") in {"listbox", "prompt"} else _clean  # Workday's menus keep symbols: C++ is not C#
-    return respuestas_datos.one_answer([x for x in answers if norm(x["question"]) == norm(field["label"]) and x.get("kind", group) == group], norm is respuestas_datos.N)
+    by_menu = field["kind"] == "menu" and field.get("type") in {"listbox", "prompt"}  # Workday's menus keep symbols (C++ is not C#); a record saved from one answers only them
+    norm = respuestas_datos.N if by_menu else _clean
+    return respuestas_datos.one_answer([x for x in answers if norm(x["question"]) == norm(field["label"]) and x.get("kind", group) == group and (by_menu or not x.get("exact"))], by_menu)
 
 
 def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", pdf=False, pdf_reason="", note_pdf=False):

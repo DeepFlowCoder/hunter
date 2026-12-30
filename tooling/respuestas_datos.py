@@ -84,11 +84,16 @@ def one_answer(hits, by_menu):
 
 
 def pending_match(items, question, group, exact, clean):
-    """(entry, id) of a question about to be listed. A Workday menu (`exact`) is its own text: the entry already listed for it, whatever id an
-    earlier version gave it, or a new id built from that text, so no other question can hold it. Any other question keeps the identity it
-    always had, the cleaned words."""
+    """(entry, id) of a question about to be listed. A Workday menu (`exact`) is its own text: the entry already marked for it, or the one an
+    earlier version listed under the id it gave that question, else a new id built from that text. Any other question keeps the identity it
+    always had, the cleaned words, unless that entry belongs to a Workday menu: then it gets an id of its own, so the two never share a row."""
+    legacy = hashlib.sha256(f"{clean(question)}|{group}".encode()).hexdigest()[:12]
     if exact:
-        found = next((x for x in items if x.get("kind") == group and own(x.get("question")) == own(question)), None)
+        found = next((x for x in items if x.get("kind") == group and own(x.get("question")) == own(question)
+                      and (x.get("exact") or x["id"] == legacy)), None)
         return (found, found["id"]) if found else (None, hashlib.sha256(f"exact|{own(question)}|{group}".encode()).hexdigest()[:12])
-    pid = hashlib.sha256(f"{clean(question)}|{group}".encode()).hexdigest()[:12]
-    return next((x for x in items if x["id"] == pid), None), pid
+    item = next((x for x in items if x["id"] == legacy), None)
+    if item and item.get("exact"):
+        legacy = hashlib.sha256(f"plain|{clean(question)}|{group}".encode()).hexdigest()[:12]
+        item = next((x for x in items if x["id"] == legacy), None)
+    return item, legacy
