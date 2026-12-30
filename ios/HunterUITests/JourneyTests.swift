@@ -275,7 +275,9 @@ final class JourneyTests: XCTestCase {
             app.launch()
             XCTAssertTrue(matchFace(until: app.staticTexts["outage-title"], timeout: 120))
             let retry = app.buttons["retry-button"]
-            if !retry.isHittable { app.swipeUp() }
+            // At the largest text the outage's list runs past one screen, so scroll until Reintentar shows, as the deck's
+            // card is scrolled above.
+            for _ in 0..<6 where !retry.isHittable { app.swipeUp() }
             XCTAssertTrue(retry.isHittable, "Reintentar can be reached by scrolling")
             keep(app, "9c-outage-large-text")
         }
