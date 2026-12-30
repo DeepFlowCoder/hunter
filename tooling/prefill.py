@@ -822,7 +822,7 @@ def _saved(field, answers):
     group = "choice" if field["kind"] in CHOICE_KINDS else "text"
     by_menu = field["kind"] == "menu" and field.get("type") in {"listbox", "prompt"}  # Workday's menus keep symbols (C++ is not C#); a record saved from one answers only them
     norm = respuestas_datos.N if by_menu else _clean
-    return respuestas_datos.one_answer([x for x in answers if norm(x["question"]) == norm(field["label"]) and x.get("kind", group) == group and (by_menu or not x.get("exact"))], by_menu)
+    return None if by_menu and field.get("cut") else respuestas_datos.one_answer([x for x in answers if norm(x["question"]) == norm(field["label"]) and x.get("kind", group) == group and (by_menu or not x.get("exact"))], by_menu)
 
 
 def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", pdf=False, pdf_reason="", note_pdf=False):
@@ -939,13 +939,13 @@ def remember(fields, decisions, row, today, path=None):
         field = by_id[d["id"]]
         if d["action"] != "leave" or d["reason"] not in {"elegibilidad", "desconocida", "opcion"}:
             continue
-        if field["kind"] not in {"text", "textarea"} | CHOICE_KINDS or not _clean(field["label"]):
+        exact = field.get("type") in {"listbox", "prompt"}
+        if field["kind"] not in {"text", "textarea"} | CHOICE_KINDS or not _clean(field["label"]) or (exact and field.get("cut")):  # a cut label is no question to save
             continue
         group = "choice" if field["kind"] in CHOICE_KINDS else "text"
-        exact = field.get("type") in {"listbox", "prompt"}
         item, pid = respuestas_datos.pending_match(items, field["label"], group, exact, _clean)
         entry = {"id": pid, "question": field["label"], "kind": group, "options": field["options"],
-                 "key": row["key"], "company": row.get("company") or "", "seen_on": today, **({"exact": True} if exact else {})}
+                 "key": row["key"], "company": row.get("company") or "", "seen_on": today, **({"exact": True} if exact else {"plain": True})}
         if item:
             item.update(entry)
         else:

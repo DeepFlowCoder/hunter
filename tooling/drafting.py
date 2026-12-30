@@ -156,7 +156,7 @@ def blocked(question):
 
 def open_questions(row):
     """The role's recorded open questions still unanswered and allowed to leave the Mac, as [{pid, question}]."""
-    answered = {prefill._clean(x["question"]) for x in prefill.load_data()["answers"] if x.get("scope") in {"all", row["key"]} and not x.get("origin")}
+    answered = {prefill._clean(x["question"]) for x in prefill.load_data()["answers"] if x.get("scope") in {"all", row["key"]} and not x.get("origin") and not x.get("exact")}
     out = []
     for item in reversed(prefill.pending()):  # remember() inserts newest first; the form's order reads oldest first
         question = re.sub(r"\s+", " ", str(item.get("question") or "")).strip()[:300]

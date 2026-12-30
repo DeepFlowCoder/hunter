@@ -6,6 +6,7 @@ person gave by pressing «Llenar en Hunter», once per role and page load, with 
 extension nor the phone can ask. Nothing here submits a form.
 """
 import base64
+import hashlib
 import json
 import socket
 
@@ -391,3 +392,41 @@ def test_saving_two_workday_questions_from_mis_datos_keeps_both_and_a_selector_o
     assert sorted((x["question"], x["answer"]) for x in answers) == [("Teams of < 10 people?", "Yes"), ("Teams of > 10 people?", "No")]
     select = {"id": "f3", "kind": "select", "type": "select", "name": "", "label": "Teams of < 10 people?", "options": ["Yes", "No"]}
     assert prefill.plan([select], {**ANA, "answers": answers}, "k", "lever")[0]["action"] == "leave"
+
+
+def test_an_answer_saved_from_a_workday_menu_is_offered_to_no_other_reader_and_a_cut_question_is_never_listed():
+    """The form agent and Preparar respuestas read no record marked for a Workday menu; a menu whose label was cut is left to the person unlisted."""
+    from tooling import agente_formulario, drafting
+    prefill.save_answer("Experience with C#?", "No", "all", "choice", exact=True)
+    assert not [s for s in agente_formulario.sources(prefill.load_data(), "k") if s.label.startswith("Experience with C#")]
+    prefill.remember([{"id": "f1", "kind": "text", "type": "text", "name": "", "label": "Experience with C++?", "options": []}], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
+    assert [q["question"] for q in drafting.open_questions({"key": "k"})] == ["Experience with C++?"]
+    menu = {"id": "f2", "kind": "menu", "type": "listbox", "name": "", "label": "x" * 501, "options": [], "cut": True}
+    assert prefill.plan([menu], {**ANA, "answers": [{"question": "x" * 501, "answer": "Yes", "scope": "all", "kind": "choice", "exact": True}]}, "k", "workday")[0]["action"] == "leave"
+    prefill.remember([menu], [{"id": "f2", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
+    assert [x["question"] for x in prefill.pending()] == ["Experience with C++?"]
+
+
+def test_a_new_ordinary_pending_row_is_never_taken_by_a_workday_menu_and_is_found_again_when_the_workday_row_goes():
+    """An ordinary selector's pending row and a Workday menu's row for «Experience with C++», in either order of visit, stay two rows."""
+    menu = {"id": "f1", "kind": "menu", "type": "listbox", "name": "", "label": "Experience with C++", "options": []}
+    select = {**menu, "kind": "select", "type": "select", "options": ["Yes", "No"]}
+    seen = lambda f: prefill.remember([f], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
+    legacy = hashlib.sha256(b"experience with c|choice").hexdigest()[:12]  # the id an earlier version gave «Experience with C++»
+    prefill._write_pending([{"id": legacy, "question": "Experience with C++", "kind": "choice", "options": [], "key": "old", "company": "Example", "seen_on": "2025-12-01"}])
+    seen(menu)
+    seen(select)
+    assert sorted(bool(x.get("exact")) for x in prefill.pending()) == [False, True] and len({x["id"] for x in prefill.pending()}) == 2
+    prefill.drop_pending(next(x["id"] for x in prefill.pending() if x.get("exact")))
+    seen(select)
+    assert [x.get("exact") for x in prefill.pending()] == [None]
+    seen(menu)
+    prefill.drop_pending(next(x["id"] for x in prefill.pending() if not x.get("exact")))
+    seen(select)
+    seen(select)
+    assert sorted(bool(x.get("exact")) for x in prefill.pending()) == [False, True]
+    assert len({x["id"] for x in prefill.pending()}) == 2
+    prefill._write_pending([])
+    seen(select)
+    seen(menu)
+    assert sorted(bool(x.get("exact")) for x in prefill.pending()) == [False, True]
