@@ -246,7 +246,7 @@ class Views:
         k = h.q.get("k")
         roles = [r for r in deck if r["key"] == k] if k else deck
         return deck_ui.deck_html(roles, h.sess["csrf"], "/?carril=decidir", profiles, h.nonce,
-                                 after=self._deck_after(moving, held), embedded=h.q.get("desde") == "panorama" and bool(k))
+                                 after=self._deck_after(moving, held), embedded=panorama_ui.back_url(h.q) if h.q.get("desde") == "panorama" and k else "")
 
     @staticmethod
     def _row(i, lane, mark):
@@ -531,7 +531,7 @@ class Views:
         if inside:
             body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds, case=body)
         view = "panorama" if inside or lane == "panorama" else lane  # the frame follows what is shown: a case in the funnel is Panorama
-        above = self._above(h, cards, rows, candidates, filled=not (view == "decidir" and deck))
+        above = self._above(h, cards, rows, candidates, filled=not ((view == "decidir" and deck) or (inside and left is None)))  # the case in the funnel keeps its own filled button
         # On a first start the «Empecemos» card already offers the profile; the example warning waits for real roles.
         warning = "" if fresh and "data-card=bring" in above else h._example_warning()
         st = self.app.search.status

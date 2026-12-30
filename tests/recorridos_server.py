@@ -142,12 +142,25 @@ def panorama(home):
             for before, after in zip(STATUS_CHAIN, STATUS_CHAIN[1:STATUS_CHAIN.index(status) + 1]):
                 workflow.transition(key, after, before, day)
             n += 1
+    # Roles of other origins among the undecided: the first six the person brought, the next six with a confirmed referral.
+    from tooling import outreach
+    brought, referred = rest[:6], rest[6:12]
+    con = pipeline_db.connect()
+    try:
+        con.executemany("INSERT INTO captured_roles VALUES (?, '2026-11-01', 'manual')", [(k,) for k in brought])
+        pipeline_db.commit_back(con)
+    finally:
+        con.close()
+    for key in referred:
+        outreach.confirm(key, "referral", "", "", action="sent", today=bench.TODAY)
+        outreach.confirm(key, "referral", "", "", action="confirmed", today=bench.TODAY)
     app_core._today = lambda: bench.TODAY
     entry = home / "entry"
     entry.mkdir(mode=0o700)
     a = app.App(0, str(entry / "entrada"), targets_path=os.environ["DISCOVER_TARGETS"],
                 schedule=Schedule(str(home / "repo"), str(home / "LA"), FakeLaunchd()))
     a.lumbre = lumbre
+    a.origins = {"r": brought, "k": referred}
     return a, lumbre
 
 
@@ -169,7 +182,7 @@ def main(argv):
     app, keys = {"synthetic": synthetic, "correo": correo, "panorama": panorama}.get(mode, empty)(home)
     if mode not in ("synthetic", "correo"):
         serve(app)
-    print(json.dumps({"port": app.port, "keys": keys if mode == "panorama" else keys[60:63], "marked": getattr(app, "marked", ""), "home": str(home)}), flush=True)
+    print(json.dumps({"port": app.port, "keys": keys if mode == "panorama" else keys[60:63], "marked": getattr(app, "marked", ""), "origins": getattr(app, "origins", {}), "home": str(home)}), flush=True)
     # A one-time entry link is spent by the first browser that follows it: each line on stdin mints another.
     for _ in sys.stdin:
         print(json.dumps({"entry": app.mint_entry()}), flush=True)

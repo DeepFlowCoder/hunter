@@ -400,8 +400,10 @@ def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_take
         # a stage name in focus is not the deck: its arrow keys decide nothing for the open role
         person.page.eval("document.querySelector('.band').focus()")
         _press(person, "ArrowLeft", "ArrowLeft", 37)
-        time.sleep(0.4)
+        time.sleep(0.4)  # longer than a card's flight (250 ms): a decided card would be gone by now
+        assert person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').textContent") == cases[-1][1]
         assert person.page.eval("document.querySelectorAll('.deck-card[data-leaving]').length") == 0
+        assert person.page.eval("document.querySelector('.deck-say').textContent.trim()") == ""  # nothing was decided
         person.navigated(lambda: _tap(person, ".pano-back a"))
         assert "q=Lumbre" in person.where() and "etapa=0" in person.where() and person.page.eval("Boolean(document.querySelector('.pn-row.on'))")
         # coming back leaves the keyboard on the row that was opened, in view
@@ -576,6 +578,10 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     order = "[...document.querySelectorAll('.bands>li')[1].querySelectorAll('.pn-pt')].map(e => e.dataset.k)"
     ordered = person.page.eval(order)
     drawn = person.page.eval(shapes)
+    by_origin = {o: {drawn[k] for k in keys} for o, keys in panorama.info["origins"].items()}
+    ordinary = {drawn[k] for k in drawn if k not in sum(panorama.info["origins"].values(), [])}
+    assert all(len(v) == 1 for v in by_origin.values()) and len(ordinary) == 1  # one figure per origin
+    assert len({*ordinary, *by_origin["r"], *by_origin["k"]}) == 3  # and the three origins are three figures
     before = person.page.eval("[...document.querySelectorAll('.band-tag')].map(e => e.dataset.rest)")
     person.page.eval("document.querySelector('.pano-ver').open = true; for (const [n, v] of [['color', 'encaje'], ['forma', 'tipo'], ['agrupar', 'tipo'], ['etiqueta', 'puntaje']])"
                      " document.querySelector(`.pano-ver input[name=${n}][value=${v}]`).checked = true")
@@ -594,13 +600,32 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     assert runs <= len({follows[k] for k in grouped}) - 1  # and each type sits together
 
 
+def _open_undecided(person, server, index=None, key=None):
+    """A phone taps the `index`th row of Por decidir's stage, or follows the link of the role `key` as it stands there,
+    and gets that role's deck card inside the funnel; returns the role's key."""
+    _on_a_phone(person)
+    if key is not None:
+        person.go(server, f"/?carril=decidir&k={quoted(key)}&desde=panorama&etapa=0&foco={quoted(key)}")
+        return key
+    person.go(server, "/?carril=panorama&etapa=0")
+    person.navigated(lambda: _tap(person, ".pn-row", index))
+    return urllib.parse.unquote(person.where().split("k=")[1].split("&")[0])
+
+
+def _postular_with_reason(person):
+    """Presses Postular on a role whose gate asks for a reason: writes one and confirms the question."""
+    person.page.eval("document.getElementById('deck').dataset.wait = '100'; document.querySelector('[data-act=aplicar]').click()")
+    person.page.wait("document.querySelector('.deck-gate:not([hidden])')")
+    person.page.eval("""(() => { const g = document.querySelector('.deck-gate');
+        g.querySelectorAll('input:not([type=checkbox])').forEach(i => { i.value = 'Conozco al equipo'; });
+        g.querySelectorAll('input[type=checkbox]').forEach(i => { i.checked = true; });
+        g.querySelector('.deck-gate-actions button.t').click(); })()""")
+
+
 def test_a_discard_hunter_confirms_inside_the_funnel_takes_the_role_out_of_it_and_says_what_was_answered(fresh_panorama, person):
     """Protects: the review's finding that a confirmed Descartar left its point, count and strip in the funnel."""
-    _on_a_phone(person)
-    person.go(fresh_panorama, "/?carril=panorama&etapa=0")
-    person.navigated(lambda: _tap(person, ".pn-row", 5))
+    gone = _open_undecided(person, fresh_panorama, 5)
     before = person.page.eval("+document.querySelector('.bands>li .band-n').textContent")
-    gone = urllib.parse.unquote(person.where().split("k=")[1].split("&")[0])
     assert person.page.eval(f"document.querySelectorAll('.pn-pt[data-k=\"{gone}\"]').length") > 0
     person.page.eval("document.getElementById('deck').dataset.wait = '100'")
     person.page.eval("document.querySelector('[data-act=descartar]').click()")
@@ -608,3 +633,43 @@ def test_a_discard_hunter_confirms_inside_the_funnel_takes_the_role_out_of_it_an
     assert person.page.eval("+document.querySelector('.bands>li .band-n').textContent") == before - 1
     assert person.page.eval(f"document.querySelectorAll('.pn-pt[data-k=\"{gone}\"]').length") == 0
     assert "ya salió de esta lista" in person.sees()
+    flash = person.page.eval("document.querySelector('.pano-side .flash').textContent")
+    assert flash.startswith("Descartar: ") and " — " in flash  # Hunter's own sentence, naming the role it saved
+
+
+def test_a_postular_hunter_confirms_inside_the_funnel_keeps_its_sentence_and_its_link_to_the_role(fresh_panorama, person):
+    """Protects: the review's finding that the funnel's refresh kept only the sentence of a Postular. In this isolated
+    Hunter the folder cannot be prepared, so the real answer is «saved, not prepared» and keeps «Retomar la preparación»
+    to the role; a normal Postular, whose answer this server cannot give, is the deck's event sent by hand and keeps
+    «Abrir ahora» (what the page reads is the event; it proves nothing of the deck's own sentence)."""
+    key = _open_undecided(person, fresh_panorama, key=fresh_panorama.info["origins"]["k"][0])
+    link = f"/vacante?k={urllib.parse.quote(key, safe='')}"
+    _postular_with_reason(person)
+    person.page.wait("document.querySelector('.pano-side .flash')", timeout=20)
+    flash = person.page.eval("document.querySelector('.pano-side .flash').textContent")
+    assert flash.startswith("Postulación guardada: ") and "No pude preparar la carpeta" in flash
+    assert flash.endswith("Retomar la preparación") and "Abrir ahora" not in flash
+    assert person.page.eval("document.querySelector('.pano-side .flash a').getAttribute('href')") == link
+    person.page.eval(f"""document.dispatchEvent(new CustomEvent('hunter:decided', {{detail:
+        {{k: {json.dumps(key)}, d: 'aplicar', text: 'Postular: Invented Co — Role.', warn: false}}}}))""")
+    person.page.wait("document.querySelector('.pano-side .flash').textContent.startsWith('Postular: ')", timeout=20)
+    assert person.page.eval("document.querySelector('.pano-side .flash').textContent").endswith("Abrir ahora")
+    assert person.page.eval("document.querySelector('.pano-side .flash a').getAttribute('href')") == link
+
+
+def test_escape_from_the_embedded_deck_goes_back_to_the_stage_but_first_closes_an_open_question(fresh_panorama, person):
+    """Protects: the plan's «Intro para abrir y Escape para volver» for a role to decide: Escape in the deck leads back to
+    the stage and its row, and with a gate open it only closes that question."""
+    key = _open_undecided(person, fresh_panorama, index=0)
+    assert person.page.eval("document.activeElement.id") == "deck"  # arriving by the row's link leaves the keys with the deck
+    asking = fresh_panorama.info["origins"]["k"][0]
+    person.visit(f"/?carril=decidir&k={quoted(asking)}&desde=panorama&etapa=0&foco={quoted(asking)}")
+    person.page.eval("document.querySelector('[data-act=aplicar]').click()")
+    person.page.wait("document.querySelector('.deck-gate:not([hidden])')")
+    person.page.eval("document.querySelector('.deck-gate input').focus()")
+    _press(person, "Escape", "Escape", 27)
+    person.page.wait("document.querySelector('.deck-gate').hidden")
+    assert "desde=panorama" in person.where() and person.page.eval("document.activeElement.id") == "deck"  # only the question closed
+    person.navigated(lambda: _press(person, "Escape", "Escape", 27))
+    assert "carril=panorama" in person.where() and "etapa=0" in person.where()
+    assert person.page.eval("document.querySelector('.pn-row.on').dataset.k") == asking and key != asking
