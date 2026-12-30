@@ -13,7 +13,7 @@ import yaml
 from tooling import app as appmod
 import datetime
 from tooling import applications, capture_mail, linkedin_connections, outreach, phone, prep_ui, referrals, retro_watch, search_log, second_reader, ui_text, workflow
-from tooling import app_core, role_fit, targets_edit, ui_base
+from tooling import app_core, role_fit, targets_edit, ui_base, vistas
 from tooling import discover
 from tooling import gmail_alerts as gm
 from tooling import linkedin_alerts as li
@@ -472,8 +472,10 @@ def test_decidir_lists_rows_and_decides_in_the_case_beside_them(running, monkeyp
 
 
 def test_the_home_deals_every_undecided_role_as_cards_and_todas_ends_calmly(running, monkeypatch):
-    """Intent (approved plan of the card home): Por decidir leads while it has cards and deals every undecided role."""
+    """Intent (approved plan of the card home): Por decidir leads while it has cards and deals every undecided role,
+    for a person who chose to open on the deck (Panorama, the approved first lane, is tested in tests/test_panorama.py)."""
     b = running.browser
+    vistas.save_panorama_abre("mazo")
     page = b.get("/")[2]
     n = int(re.search(r"Todas <span class=n>(\d+)</span></a>", b.get("/decidir?vista=todas")[2]).group(1))
     assert n > 0 and '<a href="/?carril=decidir" aria-current=page>Por decidir</a>' in page
@@ -567,9 +569,9 @@ def test_navigation_is_three_moments_a_sheet_and_ajustes(running):
     page = b.get("/")[2]
     side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
     top = page.split("<header class=topbar>")[1].split("</header>")[0]
-    # 9 links on the sidebar: the three moments, the four lanes under Oportunidades, ＋ and Ajustes; no utility bar,
+    # 10 links on the sidebar: the three moments, the five lanes under Oportunidades, ＋ and Ajustes; no utility bar,
     # no Apagar in sight
-    assert side.count("<a ") == 9 and top.count("<a ") == 2
+    assert side.count("<a ") == 10 and top.count("<a ") == 2
     assert "class=utility" not in page and "/apagar" not in page
     assert 'href=/capturar data-sheet=mandar' in side and "href=/ajustes" in side
     assert "<dialog id=mandar class=sheet" in page and "name=texto required" in page.split("<dialog")[1]

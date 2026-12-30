@@ -11,7 +11,7 @@ no folder has moved to fit the groups.
 Each module is `tooling/<name>.py`. The groups are a reading guide, not folders: a
 module belongs to the group that matches what it does.
 
-### Screens and text (57)
+### Screens and text (60)
 
 Views, HTML builders and shared rendering: every screen the person sees, plus the
 labels, CSS, navigation tables and presentation-only wording behind them.
@@ -22,7 +22,7 @@ labels, CSS, navigation tables and presentation-only wording behind them.
 `ensayo_ui`, `envio_ui`, `fill_window`, `fit_review_ui`, `fit_ui`, `flow_html`, `formulario_ui`,
 `gmail_guide_ui`, `hidden_css`, `historial_ui`, `home_ui`, `inicio_ui`,
 `intake_assets`, `intake_ui`, `library_css`, `memoria_css`, `memoria_ui`,
-`oferta_ui`, `panels_html`, `perfil_publico_ui`, `phone_guide_ui`, `phone_ui`,
+`oferta_ui`, `panels_html`, `panorama`, `panorama_css`, `panorama_ui`, `perfil_publico_ui`, `phone_guide_ui`, `phone_ui`,
 `por_enviar_ui`, `prefill_ui`, `prep_ui`, `proceso_ui`, `profile_summary_ui`,
 `profile_ui`, `recordings_ui`, `referrals_ui`, `respuestas_fijas_ui`, `settings_ui`, `sources_css`,
 `sources_rows_ui`, `sources_ui`, `survey_ui`, `ui_base`, `ui_text`, `vacante_ui`,

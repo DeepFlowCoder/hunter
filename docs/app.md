@@ -740,6 +740,40 @@ A role's case in Decidir and its own page say where the score came from (`fit_ui
 
 «Leer con el modelo» (`POST /vacante/leer`, only with the evaluation on, a reading pending and a model that can read) and sending a link or pasting a description first save the rules score and then read in the background through `llm_jobs.Jobs.read_role`, with the provider's normal timeout; the role says «Leyendo la descripción… ≈N s» (the median of `uso.jsonl`) and refreshes itself. When no model can read (`second_reader.unavailable`: the key a call found missing or unreadable, or the paused Claude plan), the role says «Ninguna IA lee esta vacante» with that reason and offers no button. Captures by mail and the daily search already run outside a screen and read inline (`capture_one(read=True)`).
 
+## Panorama
+
+Panorama (`/?carril=panorama`, the first lane of Oportunidades) draws every opportunity as one point on a vertical funnel
+of seven stages: Por decidir, Preparando, Postulada, Primera llamada, Técnica, Final, Oferta. `panorama.py` holds the data
+and geometry (no HTML, no scoring), `panorama_ui.py` the server-drawn SVG, and `inicio_ui._panorama_points` reads the
+points from what the home already has: the deck's roles (`core.queues`) and `proceso_ui.items`, each with the triage
+result `core.score_row` gives it. Nothing is scored, sent or asked of a model; paused roles wait in Por decidir as «En pausa».
+
+- **State** is `proceso_ui.classify`'s group and step, never lateness read alone: a ring for «Te toca» (a late preparation or
+  interview stays «Te toca»), hollow only for the step `empujon` («Sin respuesta»), «En marcha» for the rest of the waiting
+  roles, «Sin decidir» for the deck, «En pausa» with a pause mark. **Fit** is the triage recommendation as it stands
+  (Postular, Considerar, No pasa, or «Sin lectura» when there is none), with no cut-off of Panorama's own.
+- **Shape and size**: origin (circle board or site, diamond confirmed referral, square brought by the person, triangle
+  recruiter), job type or none; the size is the score. A trail (`estela`, `meteoro` or `chispa`, saved as `panorama_cometa`)
+  marks a change in the last six days and fades by day. **Ver** saves color, shape, grouping and label (`vistas.PANORAMA_VER`,
+  `panorama_ver` in the private settings file Historial's choice lives in, so Tus datos carries it); Ajustes → «Al abrir
+  Hunter» saves `panorama_abre`: Panorama (the default, when there is something to show) or the deck.
+- **Órbitas**: each stage is an ellipse, 100, 87, 79, 69, 56, 43 and 30 % wide. Up to 11 points one track, to 48 two tracks
+  turning opposite ways (outer turn 45 s, inner 25.7 s), from 49 two spiral arms. Points are spread by equal arc length.
+  The page script (`panorama_ui.SCRIPT`) is the one clock: it moves points inside their own stage by elapsed time, slows to
+  10 % when the pointer nears one (0.11 s to slow, 0.23 s to speed up), stops while a point, a stage link, a row or the search
+  field has the focus, when a stage is open or searched, off screen, and on the manual «Pausar giro»; reduced motion draws one
+  still picture and hides the button. The light of a «Te toca» ring beats every 3.2 s on the same clock.
+- **Choosing by name**: a stage's band is one link (the whole strip, 56 px) to `?etapa=N`: its list of company and position, ten
+  rows and a fold «Ver N más» (`panorama.LISTED`, like `quadrant.LISTED`), searched over the whole stage without accents
+  (`?q=`). A row is a link to the role's case by key (`/?carril=decidir|curso|despues&k=…&desde=panorama`), so no role is chosen
+  by how near a finger lands. The case then starts with «‹ Panorama» and the role's figure; the link goes back to the same
+  stage, search and focused point (`foco`). On a phone the open stage's zoomed disc sits above its list; wider than 56 rem
+  the list is beside the funnel. The legend's entries are links that highlight (`resalta`). Everything but the motion works
+  without a script. Existing gates, the closure warning and the single filled button are those of the cases it opens.
+- Tests: `tests/test_panorama.py` (geometry, states, list, routes, contrast) and the journey in
+  `tests/test_recorridos_browser.py` (140 invented roles, tapping by coordinates, both Lumbre jobs). Speed is measured with
+  `tests/bench_screens.py` («Panorama»).
+
 ## Por decidir como mazo
 
 Por decidir shows every role that waits for a decision, the new ones first, as a stack of cards

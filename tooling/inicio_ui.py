@@ -15,7 +15,7 @@ import urllib.parse
 
 from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui,
                      documents, failures, funnel_metrics, grouping, interviews, mail_recruiters, mail_replies,
-                     ofertas, outreach, proceso_ui, state_file, survey, ui_text, workflow)
+                     ofertas, outreach, panorama, panorama_ui, proceso_ui, state_file, survey, ui_text, vistas, workflow)
 from tooling.app_core import db_rows
 from tooling.bank_ui import pdf_actions
 from tooling.cards_html import verdict_html, verdict_summary_html
@@ -26,7 +26,7 @@ from tooling.ui_base import _e, _hidden, empty_html, is_new
 
 from tooling import rutas
 
-LANES = (("decidir", "Por decidir"), ("curso", "En curso"), ("despues", "Después"))
+LANES = (("panorama", "Panorama"), ("decidir", "Por decidir"), ("curso", "En curso"), ("despues", "Después"))
 MAIL_ASKS = ("process", "assign", "opportunity")  # the cards about mail outside the lanes, drawn above them
 MAIL_ASKS_SHOWN = 3
 ASKS = ("reply", "offer", "sent", "gone", "interview", "stuck")  # the cards of decision_cards.build a role in motion opens with
@@ -78,6 +78,7 @@ class Views:
             rutas.Route("GET", "/telefono/decidir.json", self.deck_json),
             rutas.Route("GET", "/busqueda/estado", self.busqueda),
             rutas.Route("GET", "/proceso", lambda h: h._redirect("/?carril=curso")),
+            rutas.Route("POST", "/panorama/ver", self.panorama_ver),
             rutas.Route("GET", "/en-curso", lambda h: h._redirect("/?carril=curso")),
             rutas.Route("GET", "/entrevistas", lambda h: h._redirect("/?carril=curso")),
             rutas.Route("POST", "/conversacion/correo", self.correo),
@@ -451,7 +452,12 @@ class Views:
                                   proceso_ui.offer_days(mail_replies.load_events()))
         moving = [i for i in listed if i["group"] != "pausa"]
         held = [i for i in listed if i["group"] == "pausa"]
-        lane = h.q.get("carril") if h.q.get("carril") in dict(LANES) else ("decidir" if deck else "curso")
+        if h.q.get("carril") in dict(LANES):
+            lane = h.q["carril"]
+        elif vistas.panorama_abre() == "panorama" and (deck or listed):
+            lane = "panorama"
+        else:
+            lane = "decidir" if deck else "curso"
         profiled = bool(private_profiles())
         sit = self.copilot.situation(h, candidates, rows, hist)
         if not profiled:  # a search before the person's own profile would score with the example one
@@ -461,12 +467,18 @@ class Views:
                                      recruiters=mail_recruiters.load(),
                                      gone={k: c["checked_on"] for k, c in core.posting_checks().items() if c["state"] == "closed"})
         fresh = not rows and not profiled
-        if lane == "decidir":
+        points = (self._panorama_points(deck, moving + held, profiles, today)
+                  if lane == "panorama" or h.q.get("desde") == "panorama" else [])
+        if lane == "panorama":
+            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa())
+        elif lane == "decidir":
             body = self._decide_lane(h, deck, moving, held, profiles)
         elif lane == "curso":
             body = self._curso_lane(h, moving, [c for c in cards if c["kind"] in ASKS], today)
         else:
             body = self._despues_lane(h, held, today)
+        if lane != "panorama":
+            body = panorama_ui.back_strip(h.q, points) + body
         above = self._above(h, cards, rows, candidates, filled=not (lane == "decidir" and deck))
         # On a first start the «Empecemos» card already offers the profile; the example warning waits for real roles.
         warning = "" if fresh and "data-card=bring" in above else h._example_warning()
@@ -475,7 +487,36 @@ class Views:
                h._gmail_reconnect() + warning + self._head(rows, hist, today, fresh) + above
                + self._mail_asks(h.sess["csrf"], cards, today) + body
                + self._offer(h, fresh),
-               script=SEARCH_SCRIPT if st["running"] else "")
+               script=(SEARCH_SCRIPT if st["running"] else "") + (panorama_ui.SCRIPT if lane == "panorama" else ""))
+
+    def _panorama_points(self, deck, listed, profiles, today):
+        """One point per role for Panorama: the deck's roles to decide, then every role in motion or paused, each with
+        the group and step `proceso_ui.classify` gave it and the triage result `core.score_row` reads for it."""
+        recruiters, receipts = mail_recruiters.followed_keys(), outreach.records()
+        out = [panorama.point(r, 0, "sin", r["result"], origin_=panorama.origin(r, recruiters), days=None,
+                              href=lane_href("decidir", r["key"]), step="Decidir") for r in deck]
+        rows = {r["key"]: r for r in core.enriched([i["row"] for i in listed], self.app.targets_path)}
+        for i in listed:
+            row = rows.get(i["row"]["key"]) or i["row"]
+            try:
+                result = core.score_row(row, profiles, memo=self.app.scores)[1] if row.get("jd_path") else None
+            except OSError:
+                result = None
+            row = {**row, "ref_state": outreach.referral_state(receipts, row["key"])}
+            lane = "despues" if i["group"] == "pausa" else "curso"
+            out.append(panorama.point(row, panorama.stage_index(i), panorama.state_of(i), result,
+                                      origin_=panorama.origin(row, recruiters), days=panorama.days_since(i["clock"].get("since"), today),
+                                      href=lane_href(lane, row["key"]), step=i["label"], why=i["why"]))
+        return out
+
+    def panorama_ver(self, h, form):
+        """«Guardar» of Panorama's «Ver»: the four choices, kept beside Historial's."""
+        try:
+            vistas.save_panorama_ver({name: form.get(name, "") for name in vistas.PANORAMA_VER})
+            h._flash("ok", "Guardado: Panorama se ve como elegiste.")
+        except (ValueError, OSError) as error:
+            h._flash("err", str(error))
+        h._redirect(lane_href("panorama"))
 
     def deck_json(self, h):
         """GET /telefono/decidir.json: Por decidir as the iPhone app's native deck reads it, from the same roles, in

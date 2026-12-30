@@ -75,6 +75,13 @@ def mail_search(tmp_path_factory):
     server.stop()
 
 
+@pytest.fixture(scope="module")
+def panorama(tmp_path_factory):
+    server = Hunter("panorama", tmp_path_factory.mktemp("panorama"))
+    yield server
+    server.stop()
+
+
 @pytest.fixture
 def person(tmp_path):
     """A signed-out Chrome at 1280x800: person.go(server) signs in with a one-time link."""
@@ -329,3 +336,63 @@ def test_mail_that_shows_a_process_asks_and_yes_puts_it_in_en_curso_with_its_int
     assert "está en «Primera llamada»" in person.sees() and "¿Es tu proceso?" not in person.sees()
     person.visit(f"/?carril=curso&k={quoted(key)}")
     assert "Primera llamada" in person.sees() and "del correo: entrevista el lun 4 ene, 14:00 America/Monterrey" in person.sees()
+
+
+def _tap(person, selector, index=0):
+    """Presses the middle of an element with a real mouse press at its screen coordinates, as a finger would."""
+    spot = person.page.eval(
+        f"(() => {{ const e = document.querySelectorAll({json.dumps(selector)})[{index}]; e.scrollIntoView({{block: 'center'}});"
+        " const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()")
+    for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
+        person.chrome.send("Input.dispatchMouseEvent", {"type": kind, "x": spot["x"], "y": spot["y"], "button": "left",
+                                                         "buttons": 0 if kind == "mouseReleased" else 1, "clickCount": 1}, person.page.session)
+
+
+def _positions(person):
+    return person.page.eval("Object.fromEntries([...document.querySelectorAll('.pn-pt[data-m]')]"
+                            ".map(e => [e.dataset.k, [e.getAttribute('transform'), [...document.querySelectorAll('.bands>li')].findIndex(li => li.contains(e))]]))")
+
+
+def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_takes_the_right_step(panorama, person):
+    """Protects: the plan of Panorama (public issue «Panorama: show every opportunity as a point on a seven-stage
+    funnel»): 140 invented roles turn inside their own stage and rest on pause; a person taps the stage by its screen
+    position, searches the whole stage for Lumbre, opens each of the two jobs from its row to its own case, comes back to
+    the same search and takes the step on the right one."""
+    person.chrome.send("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 900, "deviceScaleFactor": 1, "mobile": False},
+                       person.page.session)
+    person.go(panorama, "/")
+    assert "Panorama" in person.sees() and person.page.eval("document.querySelectorAll('.pn-pt').length") == 140
+    before = _positions(person)
+    time.sleep(1.5)
+    after = _positions(person)
+    assert before.keys() == after.keys() and sum(before[k][0] != after[k][0] for k in before) >= 100
+    assert all(before[k][1] == after[k][1] for k in before)  # turning never moves a role to another stage
+    _tap(person, "[data-pause]")
+    time.sleep(0.3)
+    held = _positions(person)
+    time.sleep(1.0)
+    assert _positions(person) == held
+    _tap(person, ".band")
+    person.page.wait("location.search.includes('etapa=0')")
+    settle_page(person.page)
+    person.page.eval("document.querySelector('.pano-search input[name=q]').focus()")
+    person.chrome.send("Input.insertText", {"text": "Lumbre"}, person.page.session)
+    person.navigated(lambda: [person.chrome.send("Input.dispatchKeyEvent", {"type": kind, "key": "Enter", "code": "Enter", "text": "\r", "windowsVirtualKeyCode": 13}, person.page.session) for kind in ("keyDown", "keyUp")])
+    rows = person.page.eval("[...document.querySelectorAll('.pn-row')].map(a => a.textContent)")
+    assert len(rows) == 2 and all("Lumbre" in r for r in rows) and "Group Program Manager" in rows[0] + rows[1]
+    assert person.page.eval("document.querySelectorAll('.pn-pt.is-hit').length") == 4  # two points, drawn in the funnel and in the zoom
+    cases = []
+    for number in range(2):
+        person.navigated(lambda: _tap(person, ".pn-row", number))
+        cases.append((person.where(), person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').textContent")))
+        assert "‹ Panorama" in person.sees()
+        person.navigated(lambda: _tap(person, ".pano-back a"))
+        assert "q=Lumbre" in person.where() and "etapa=0" in person.where() and person.page.eval("Boolean(document.querySelector('.pn-row.on'))")
+    assert cases[0][0] != cases[1][0] and "Group Program Manager" in cases[0][1] and "Strategy Program Manager" in cases[1][1]
+    second = cases[1][0]
+    person.visit(second)
+    person.navigated(lambda: person.page.eval("document.querySelector('button[name=d][value=despues]').click()"))
+    person.visit("/?carril=despues")
+    assert "Strategy Program Manager" in person.sees() and "Group Program Manager" not in person.sees()
+    person.visit("/?carril=panorama&etapa=0&q=Lumbre")
+    assert person.page.eval("document.querySelectorAll('.pn-row').length") == 2  # the paused one still waits in Por decidir's stage, as En pausa

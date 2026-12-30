@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Serve Hunter's real app on loopback for the journeys of tests/test_recorridos_browser.py.
 
-    python3 tests/recorridos_server.py synthetic|correo|empty HOME
+    python3 tests/recorridos_server.py synthetic|correo|panorama|empty HOME
 
 `synthetic` is the search of tests/measure_ux.py; `correo` is that search plus the mail of a process the person began
-outside Hunter; `empty` is a Mac that has never run Hunter (the folder a person imports Tus datos into). Both are isolated like tests/bench_screens.py: no real data, Keychain, model or network.
+outside Hunter; `panorama` is 140 invented roles over the seven stages, two of them at Lumbre; `empty` is a Mac that has never run Hunter (the folder a person imports Tus datos into). Both are isolated like tests/bench_screens.py: no real data, Keychain, model or network.
 It prints one JSON line {"port", "keys", "marked", "home"} when it serves (`marked` is the second role being prepared,
 whose recorded note comes back marked), then one {"entry"} per line read on stdin, and
 runs until its stdin closes.
@@ -99,6 +99,58 @@ def correo(home):
     return app, keys
 
 
+# Panorama's search: 140 invented roles. 96 wait to be decided, 44 are in motion, and two of the 96 are Lumbre's.
+LUMBRE = (("Lumbre", "Group Program Manager"), ("Lumbre", "Strategy Program Manager"))
+IN_MOTION = (("To Apply", 12), ("Applied", 14), ("Phone Screen", 8), ("Technical", 5), ("Onsite", 3), ("Offer", 2))
+STATUS_CHAIN = ("To Apply", "Applied", "Phone Screen", "Technical", "Onsite", "Offer")
+
+
+def panorama(home):
+    import random
+    from tests import bench_screens as bench
+    bench.isolate(str(home))
+    from tooling import app, app_core, discover, pipeline_db, triage, workflow
+    from tooling.daily_schedule import Schedule
+    from tests.support_daily_schedule import FakeLaunchd
+    rng = random.Random(11)
+
+    def role(i, company, title):
+        words = " ".join(rng.choice(bench.WORDS) for _ in range(450))
+        return discover.Role("greenhouse", company, f"tok{i % 9:02d}", f"id{i:04d}", title, location="Remote - Mexico",
+                             url=f"https://example.invalid/{i}", posted_at=bench.TODAY, description=words)
+    roles = [role(n, *pair) for n, pair in enumerate(LUMBRE)]
+    roles += [role(n, f"Invented Co {n % 40:02d}", rng.choice(bench.TITLES)) for n in range(10, 300)]
+    pathlib.Path(os.environ["DISCOVER_TARGETS"]).write_text("", encoding="utf-8")
+    discover.ingest(roles, today=bench.TODAY)
+    triage.run_daily(triage.load_profiles(), targets_path=os.environ["DISCOVER_TARGETS"])
+    con = pipeline_db.connect()
+    try:
+        rows = con.execute("SELECT key, company, rec FROM opportunities WHERE rec IN ('APPLY','CONSIDER') ORDER BY rowid").fetchall()
+    finally:
+        con.close()
+    lumbre = [r[0] for r in rows if r[1] == "Lumbre"]
+    others = [r[0] for r in rows if r[1] != "Lumbre"]
+    moving, rest = others[:44], others[44:]
+    for key in rest[94:]:  # past the 96 that stay undecided, discarded so the deck holds exactly 96
+        workflow.decide(key, "Skipped", bench.TODAY)
+    n = 0
+    for status, count in IN_MOTION:
+        for key in moving[n:n + count]:
+            ago = (n % 5) + 1
+            day = f"2026-11-{30 - ago:02d}"
+            workflow.decide(key, "To Apply", day)
+            for before, after in zip(STATUS_CHAIN, STATUS_CHAIN[1:STATUS_CHAIN.index(status) + 1]):
+                workflow.transition(key, after, before, day)
+            n += 1
+    app_core._today = lambda: bench.TODAY
+    entry = home / "entry"
+    entry.mkdir(mode=0o700)
+    a = app.App(0, str(entry / "entrada"), targets_path=os.environ["DISCOVER_TARGETS"],
+                schedule=Schedule(str(home / "repo"), str(home / "LA"), FakeLaunchd()))
+    a.lumbre = lumbre
+    return a, lumbre
+
+
 def empty(home):
     from tests import bench_screens as bench
     bench.isolate(str(home))
@@ -114,10 +166,10 @@ def empty(home):
 def main(argv):
     mode, home = argv[1], pathlib.Path(argv[2])
     home.mkdir(parents=True, exist_ok=True)
-    app, keys = {"synthetic": synthetic, "correo": correo}.get(mode, empty)(home)
+    app, keys = {"synthetic": synthetic, "correo": correo, "panorama": panorama}.get(mode, empty)(home)
     if mode not in ("synthetic", "correo"):
         serve(app)
-    print(json.dumps({"port": app.port, "keys": keys[60:63], "marked": getattr(app, "marked", ""), "home": str(home)}), flush=True)
+    print(json.dumps({"port": app.port, "keys": keys if mode == "panorama" else keys[60:63], "marked": getattr(app, "marked", ""), "home": str(home)}), flush=True)
     # A one-time entry link is spent by the first browser that follows it: each line on stdin mints another.
     for _ in sys.stdin:
         print(json.dumps({"entry": app.mint_entry()}), flush=True)
