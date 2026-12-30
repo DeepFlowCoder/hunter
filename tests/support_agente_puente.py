@@ -30,7 +30,7 @@ window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
   if (message.type === "fill") {
     const action = new URL("/jobs/1234567/applications", document.baseURI).href;
     return Promise.resolve({ok: true, company: "Hostile Co", title: "Role", agente: true, warnings: [],
-      vacancy: {destinations: [action]}, fields: [{id: "f0", label: "", action: "file", which: "resume"}, ...(window.leaveCity ? [{id: MiBusquedaForm.describe().find((f) => f.name === "q_city").id, label: "Where are you currently based?", action: "leave", note: "tuya"}] : [])],
+      vacancy: {destinations: [action]}, fields: [{id: "f0", label: "", action: "file", which: "resume"}, ...(window.leaveCity ? [{id: message.fields.find((f) => f.name === "q_city").id, label: "Where are you currently based?", action: "leave", note: "tuya"}] : [])],
       file: {name: "CV.pdf", data: "%s"}});
   }
   if (message.type === "enviar") return Promise.resolve({ok: false, quiet: true});  // no permit for this role: sending is never in play

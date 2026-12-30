@@ -485,7 +485,7 @@ def test_a_file_the_person_chooses_while_hunter_waits_on_the_next_field_leaves_t
             }
             if (m.type !== "fill") return send(m);
             return send(m).then((a) => ({...a, note_file: {...a.file, name: "Carta.pdf"},
-              fields: [...a.fields, {id: MiBusquedaForm.describe().find((f) => f.name === "cover_letter").id, label: "", action: "file", which: "note"}]}));
+              fields: [...a.fields, {id: m.fields.find((f) => f.name === "cover_letter").id, label: "", action: "file", which: "note"}]}));
           };""")
         page.eval(FORM_JS)
         page.eval(BRIDGE_JS)
@@ -510,7 +510,7 @@ def test_a_file_the_person_chooses_while_hunter_waits_on_the_next_field_leaves_t
 
 WORKDAY_LATE = """
 window.sent = []; window.fills = 0; window.linkedin = "https://www.linkedin.com/in/ana-ficticia";
-const labelled = (label) => MiBusquedaForm.describe().filter((f) => f.label === label).map((f) => f.id);
+const labelled = (label, fields) => fields.filter((f) => f.label === label).map((f) => f.id);
 const action = new URL("/jobs/1234567/applications", document.baseURI).href;
 document.querySelectorAll("form").forEach((f) => { f.setAttribute("action", action); f.setAttribute("method", "post"); });
 window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
@@ -519,7 +519,7 @@ window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
     window.fills += 1;
     const first = window.fills === 2;
     return Promise.resolve({ok: true, company: "Example Co", title: "Role", agente: true, warnings: [], vacancy: {destinations: [action]},
-      ...(first ? {file: {name: "CV.pdf", data: "%s"}, fields: labelled("Resume/CV").map((id) => ({id, label: "", action: "file", which: "resume"}))} : {fields: []})});
+      ...(first ? {file: {name: "CV.pdf", data: "%s"}, fields: labelled("Resume/CV", message.fields).map((id) => ({id, label: "", action: "file", which: "resume"}))} : {fields: []})});
   }
   if (message.type === "attach") return new Promise((resolve) => { window.releaseAttach = () => resolve({handed: false, choosing: true}); });
   if (message.stop) return Promise.resolve({stopped: true});

@@ -529,13 +529,13 @@ def test_the_rules_keep_reading_a_menu_the_way_they_always_did(bridge_chrome, tm
 # ---------- two Workday steps in a page served from a Workday-looking host ----------
 WORKDAY_STUB = """
 window.sent = []; window.fills = 0; window.linkedin = "https://www.linkedin.com/in/ana-ficticia";
-const labelled = (label) => MiBusquedaForm.describe().filter((f) => f.label === label).map((f) => f.id);
+const labelled = (label, fields = window.read) => fields.filter((f) => f.label === label).map((f) => f.id);  // the ids the window itself sent: describing again here would replace its reading
 const action = new URL("/jobs/1234567/applications", document.baseURI).href;
 document.querySelectorAll("form").forEach((f) => { f.setAttribute("action", action); f.setAttribute("method", "post"); });
 window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
   window.sent.push(message);
   if (message.type === "fill") {
-    window.fills += 1;
+    window.fills += 1; window.read = message.fields;
     const file = window.fills === 2 ? {file: {name: "CV.pdf", data: "%s"}, fields: labelled("Resume/CV").map((id) => ({id, label: "", action: "file", which: "resume"}))} : {fields: []};
     return Promise.resolve({ok: true, company: "Example Co", title: "Role", agente: true, warnings: [], vacancy: {destinations: [action]}, ...file});
   }
