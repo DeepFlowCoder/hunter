@@ -71,10 +71,10 @@ def _workflow(name):
 
 def test_the_iphone_upload_rides_the_release_after_it_is_published_and_skips_test_versions():
     """Intent source: the task «GitHub firma la app y sube cada versión a TestFlight»: a job of version.yml on
-    macos-26, nothing uploads without the version approval (the tag), the key in a tag-only environment.
+    xcode-27, nothing uploads without the version approval (the tag), the key in a tag-only environment.
     Bug guarded: the job starting before the release exists, or on a test version whose number is not numeric."""
     job = _jobs("version.yml")["testflight"]
-    assert job["runs-on"] == "macos-26"
+    assert job["runs-on"] == "xcode-27"
     assert job["needs"] == "publicar"
     assert job["environment"] == "testflight"
     assert "-prueba." in job["if"]
