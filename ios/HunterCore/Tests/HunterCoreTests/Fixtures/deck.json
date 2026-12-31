@@ -83,7 +83,11 @@
    ],
    "chips": [
     "Bolsa oficial",
+    "Puede estar cerrada: publicada hace 40 días",
     "Conoces a 2 · Person58 Synth58 (Account Executive)"
+   ],
+   "warn_chips": [
+    "Puede estar cerrada: publicada hace 40 días"
    ],
    "same_warning": "",
    "can_apply": true,
@@ -170,6 +174,7 @@
     "LinkedIn",
     "Conoces a 1 · Person44 Synth44 (Data Scientist)"
    ],
+   "warn_chips": [],
    "same_warning": "",
    "can_apply": true,
    "gate": ""
@@ -255,6 +260,7 @@
     "LinkedIn",
     "Conoces a 1 · Person23 Synth23 (Program Manager)"
    ],
+   "warn_chips": [],
    "same_warning": "",
    "can_apply": false,
    "gate": "Necesitas una referencia confirmada para postular porque este puntaje está por debajo del umbral de postular de tu perfil. Una referencia nunca anula los descalificadores duros."

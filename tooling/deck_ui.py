@@ -47,6 +47,14 @@ def chip_texts(r):
     return [c for c in chips if c]
 
 
+def warn_chips(r):
+    """The chips of a card the web draws as warnings (`posting_chip` when its posting may be closed or is gone, and
+    `same_badge`), by their text, so the iPhone app draws the same ones in the same warning colours."""
+    posting = r.get("posting") or {}
+    return ([posting["text"]] if posting.get("warn") and posting.get("text") else []) + (
+        [grouping.badge(r["same"])] if r.get("same") else [])
+
+
 def _chips(r):
     posting = (r.get("posting") or {}).get("text")
     return "".join(posting_chip(r) if c == posting else f"<span class=chip>{_e(c)}</span>" for c in chip_texts(r)) + same_badge(r)
@@ -80,6 +88,7 @@ def card_data(r, profiles=()):
                                "weak": points < most / 2} for label, points, most, got, top in rows]},
         "adjustments": adjustment_names(res),
         "chips": chip_texts(r) + ([grouping.badge(r["same"])] if r.get("same") else []),
+        "warn_chips": warn_chips(r),
         "same_warning": grouping.warning(r["same"]) if r.get("same") else "",
         "can_apply": swipe_applies(r), "gate": gate_sentence(r),
     }

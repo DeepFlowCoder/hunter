@@ -37,6 +37,26 @@ final class DeckTests: XCTestCase {
         XCTAssertFalse(below.gate.isEmpty)
     }
 
+    // Intent: the iPhone deck draws a posting that may be closed in the web's warning colours, as the web deck does.
+    func testTheChipsTheMacMarksAsWarningsAreTheOnesTheCardDrawsAsWarnings() throws {
+        let p = try page()
+        let first = p.roles[0]
+        XCTAssertEqual(first.chips, ["Bolsa oficial", "Puede estar cerrada: publicada hace 40 días",
+                                     "Conoces a 2 · Person58 Synth58 (Account Executive)"])
+        XCTAssertEqual(first.chips.map(first.warns), [false, true, false])
+        XCTAssertFalse(p.roles[1].chips.contains(where: p.roles[1].warns))
+    }
+
+    func testAMacOlderThanTheWarningChipsStillOpensItsDeckWithEveryChipPlain() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "deck", withExtension: "json", subdirectory: "Fixtures"))
+        var answer = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let roles = try XCTUnwrap(answer["roles"] as? [[String: Any]])
+        answer["roles"] = roles.map { role in role.filter { $0.key != "warn_chips" } }
+        let older = try DeckPage.decode(JSONSerialization.data(withJSONObject: answer))
+        XCTAssertEqual(older.roles.map(\.ref), try page().roles.map(\.ref))
+        XCTAssertFalse(older.roles[0].chips.contains(where: older.roles[0].warns))
+    }
+
     func testASwipeTakesTheTopCardAndWaitsEightSecondsBeforeItIsDue() throws {
         var q = try queue()
         let first = q.top
