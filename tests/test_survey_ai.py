@@ -2,12 +2,13 @@
 may go to a model after an on-screen review, and salary, currency, modality, places and the master CV never do).
 Every test runs on fake transports and the stub Keychain: no network, no real credential store."""
 import json
+import secrets
 
 import pytest
 import yaml
 
 from tooling import providers, role_fit, second_reader as sr, state_file, survey, survey_ai
-from tests.support_survey import FORM, _post
+from tests.support_survey import FORM, _Form, _post
 from tests.support_providers import KEY, Store as _Store, _response
 from tests.support_role_fit import profile
 
@@ -185,6 +186,10 @@ def test_a_proposal_with_nothing_traced_is_refused():
 
 
 def test_http_flow_review_then_job_fills_the_draft_and_saves_nothing(running, monkeypatch):
+    # Pull request #265's first run failed when the review page's random revision token held «480»: every token made
+    # from here on holds it, so the salary check must read the page's words, never its attributes.
+    real = secrets.token_urlsafe
+    monkeypatch.setattr(secrets, "token_urlsafe", lambda n: real(n)[:-3] + "480")
     b = running.browser
     prof = running.profiles / "test.yaml"
     prof.write_text(yaml.safe_dump(profile()), encoding="utf-8")
@@ -198,9 +203,11 @@ def test_http_flow_review_then_job_fills_the_draft_and_saves_nothing(running, mo
 
     review = _post(b, "/perfil/borrador/ia", {})[2]
     assert "Revisar antes de enviar" in review and "claude-haiku-5-5" in review and "Anthropic" in review
-    assert "análisis de datos para decisiones" in review and "480" not in review and "CDMX" not in review
+    text = _Form.read(review, "/perfil/borrador/ia-armar").text
+    assert "análisis de datos para decisiones" in text and "480" not in text and "CDMX" not in text
     assert "US$0.00" in review and "name=confirmo" in review and calls == []
     token = review.split('name=revision value="')[1].split('"')[0]
+    assert "480" in token  # the check above did meet a token holding the figure
 
     status, hdrs, _ = _post(b, "/perfil/borrador/ia-armar", {"revision": token})  # no checkbox: nothing runs
     assert (status, hdrs["Location"]) == (303, "/perfil/borrador") and calls == []
