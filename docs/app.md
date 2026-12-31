@@ -24,7 +24,8 @@ says when the last search ended («Última búsqueda: hoy, 06:31», the daily on
 «Buscando…» while one runs. On the phone the moments are at the
 bottom with their icons over the labels, ＋ and ⚙︎ sit in the top bar beside the mark (or, on a page with a parent,
 a back link such as «‹ Todas» or «‹ En curso» and the page title when it fits), and the moment's views are one
-segmented control at the top of the screen; a page with a parent hides that strip. ＋ opens a sheet with the Mandar
+segmented control at the top of the screen, on one row that scrolls sideways with the current view brought into
+sight (`app.VIEWS_SCRIPT`); a page with a parent hides that strip. ＋ opens a sheet with the Mandar
 vacante form (without JavaScript it opens its screen). Every screen lives inside a moment (`ui_base.SECTION`): the
 lanes Panorama, Por decidir, En curso and Después, Todas (Decidir, with by company, the map and Sin descripción) and Por enviar
 in Oportunidades (views Panorama · Por decidir · En curso · Después · Todas), Historial and Tu semana in Historial (views

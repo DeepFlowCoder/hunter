@@ -149,7 +149,8 @@ committing it.
 - **On the phone** (760 px and under) there is no sidebar: a top bar with the mark (or, on a page with a parent,
   a back link such as «‹ Todas» and the centred page title when it fits), ＋ and ⚙︎; the three moments at the bottom with their
   icons over the labels (56 px plus the safe area, the current one in `--bar` without a filled pill); and the
-  views of the moment as one `segmented views` control with the same counts. A page with a parent hides that
+  views of the moment as one `segmented views` control with the same counts, on one row (`views-row`) that scrolls
+  sideways rather than wrapping, the current view brought into sight. A page with a parent hides that
   views strip; on the Mac the same parent is a quiet link above the `h1`. On the phone Decidir hides its
   repeated head, folds the grouping into a `groupby-phone` control and drops the best role's title from a
   company header because that role is the next row. The browser bar and installed app read
