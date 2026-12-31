@@ -4,7 +4,6 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -25,7 +24,9 @@ from tests.chrome_pipe import NO_CHROME_REASON  # noqa: E402
 
 # Shared fixtures live in these modules, registered here once: a test file never imports a fixture from another
 # test file. They import tooling, so they load only after the private paths above point at the scratch folder.
+# The CI gate comes first, so the run's time counts from before them.
 pytest_plugins = [
+    "tests.ci_gate",
     "tests.support_agente_formulario",
     "tests.support_agente_puente",
     "tests.support_agente_tarjeta",
@@ -52,15 +53,6 @@ pytest_plugins = [
 ]
 
 
-# The pull-request gate's budget for the pytest step, in seconds; AGENTS.md states the same number.
-PR_BUDGET_SECONDS = 300
-# Tests skipped on the Linux CI runner. Shrink-only: a run that skips more fails; lower it when fewer are skipped.
-# 116 before the five native send cases of tests/test_formulario_ventana.py, which need macOS and swiftc and run in `pruebas-mac`.
-LINUX_SKIP_BASELINE = 121
-MACOS_SKIP_BASELINE = 1
-_STARTED = time.monotonic()
-
-
 def pytest_configure(config):
     config.addinivalue_line("markers", "browser: drives real Chrome; a pull-request run deselects these (-m 'not browser')")
 
@@ -73,27 +65,8 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.browser)
 
 
-def pytest_sessionfinish(session, exitstatus):
-    """Fails the CI run that passes the pull-request budget or skips more tests than its runner's baseline."""
-    try:
-        if os.environ.get("GITHUB_ACTIONS") != "true":
-            return
-        reporter = session.config.pluginmanager.getplugin("terminalreporter")
-        problems = []
-        elapsed = time.monotonic() - _STARTED
-        if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and elapsed > PR_BUDGET_SECONDS:
-            problems.append(f"the pull-request run took {elapsed:.0f} s, over its {PR_BUDGET_SECONDS} s budget")
-        skipped = len(reporter.stats.get("skipped", []))
-        if sys.platform.startswith("linux") and skipped > LINUX_SKIP_BASELINE:
-            problems.append(f"{skipped} tests skipped on Linux, over the baseline of {LINUX_SKIP_BASELINE}")
-        if sys.platform == "darwin" and skipped > MACOS_SKIP_BASELINE:
-            problems.append(f"{skipped} tests skipped on macOS, over the baseline of {MACOS_SKIP_BASELINE}")
-        if problems and session.exitstatus == 0:
-            session.exitstatus = pytest.ExitCode.TESTS_FAILED
-            for problem in problems:
-                reporter.write_line(f"CI gate: {problem}", red=True)
-    finally:
-        shutil.rmtree(SESSION_TMP, ignore_errors=True)
+def pytest_sessionfinish():
+    shutil.rmtree(SESSION_TMP, ignore_errors=True)
 
 
 @pytest.fixture
