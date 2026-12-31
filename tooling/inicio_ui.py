@@ -153,33 +153,44 @@ class Views:
         return st
 
     def _failed_sources(self):
-        """After a search that is over: the sources that failed, by name, and the way to Fuentes."""
+        """After a search that is over: (its sentence, the notice) naming the sources that failed, with the way to
+        Fuentes; ("", "") when none failed."""
         st = self._last_search()
         if not st:
-            return ""
+            return "", ""
         failed = failed_clause(st["lines"], st.get("waiting", []))
         if not failed:
-            return ""
-        return (f"<p class=warn role=status>La búsqueda "
-                f"{_e(decision_cards_html.search_when(st['finished_on'], st['finished'], core._today()))} "
-                f"{_e(failed)}. <a href=/fuentes>Ver fuentes</a></p>")
+            return "", ""
+        sentence = f"La búsqueda {decision_cards_html.search_when(st['finished_on'], st['finished'], core._today())} {failed}"
+        return sentence, f"<p class=warn role=status>{_e(sentence)}. <a href=/fuentes>Ver fuentes</a></p>"
 
     def _above(self, h, cards, rows, candidates, filled):
         """At most one card above the lane: the first search, «Empecemos» before a profile, the sources that failed,
-        or the reminder to search when no search ran for days."""
+        or the reminder to search when no search ran for days. Returns (its title, its HTML), ("", "") for none: the
+        title is the line Panorama folds it into."""
         if self._showing_first_search():
-            return (f"<article class=\"box dcard\" id=primera-busqueda aria-live=polite{'' if filled else ' data-tint'}>"
+            return ("Tu primera búsqueda", f"<article class=\"box dcard\" id=primera-busqueda aria-live=polite{'' if filled else ' data-tint'}>"
                     f"{self._first_search(len(rows), self._passing(candidates), filled)}</article>")
         today, csrf = core._today(), h.sess["csrf"]
         bring = next((c for c in cards if c["kind"] == "bring"), None)
         if bring:
             h.sess["desde"] = "conversacion"  # a cancelled or refused import comes back here (datos_ui)
-            return decision_cards_html.card_html(bring, csrf, today, 1, main="p" if filled else "t")
+            return (decision_cards_html.title_of(bring, today),
+                    decision_cards_html.card_html(bring, csrf, today, 1, main="p" if filled else "t"))
         failed = self._failed_sources()
-        if failed:
+        if failed[1]:
             return failed
         search = next((c for c in cards if c["kind"] == "search"), None)
-        return decision_cards_html.card_html(search, csrf, today, 1) if search else ""
+        return (decision_cards_html.title_of(search, today), decision_cards_html.card_html(search, csrf, today, 1)) if search else ("", "")
+
+    @staticmethod
+    def _notices(gmail, warning, above, asks, cards):
+        """Panorama's folded line: (title, HTML) of each warning and card the other lanes draw above themselves, in
+        the same order."""
+        n = sum(c["kind"] in MAIL_ASKS for c in cards)
+        found = [("Reconecta Gmail", gmail), ("Calificando con el perfil de ejemplo", warning), above,
+                 (f"{n} {'pregunta' if n == 1 else 'preguntas'} del correo", asks)]
+        return [(title, html) for title, html in found if html]
 
     @staticmethod
     def _mail_asks(csrf, cards, today):
@@ -518,10 +529,18 @@ class Views:
         h.pano_strip = strip if lane in ("curso", "despues") else ""
         notice = self._said(h) if lane == "panorama" or inside else ""
         left = self._left_the_list(h, lane, deck, moving, held)
+        view = "panorama" if inside or lane == "panorama" else lane  # the frame follows what is shown: a case in the funnel is Panorama
+        pano = view == "panorama"
+        title_above, above = self._above(h, cards, rows, candidates, filled=not ((view == "decidir" and deck) or (inside and left is None)))  # the case in the funnel keeps its own filled button
+        # On a first start the «Empecemos» card already offers the profile; the example warning waits for real roles.
+        warning = "" if fresh and "data-card=bring" in above else h._example_warning()
+        gmail, asks = h._gmail_reconnect(), self._mail_asks(h.sess["csrf"], cards, today)
+        top = self._head(rows, hist, today, fresh, foot=pano)
+        drawn = {"notice": notice, "head": top, "notices": self._notices(gmail, warning, (title_above, above), asks, cards)} if pano else {}
         if left is not None:
             body = left
         elif lane == "panorama":
-            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds, notice=notice)
+            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds, **drawn)
         elif lane == "decidir":
             body = self._decide_lane(h, deck, moving, held, profiles)
         elif lane == "curso":
@@ -531,19 +550,11 @@ class Views:
         if lane == "decidir":  # also over the line of a role that left Por decidir: it says where the role stands now
             body = strip + body
         if inside:
-            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds, case=body, notice=notice)
-        view = "panorama" if inside or lane == "panorama" else lane  # the frame follows what is shown: a case in the funnel is Panorama
-        above = self._above(h, cards, rows, candidates, filled=not ((view == "decidir" and deck) or (inside and left is None)))  # the case in the funnel keeps its own filled button
-        # On a first start the «Empecemos» card already offers the profile; the example warning waits for real roles.
-        warning = "" if fresh and "data-card=bring" in above else h._example_warning()
+            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds, case=body, **drawn)
         st = self.app.search.status
-        pano = view == "panorama"
-        week = self._head(rows, hist, today, fresh, foot="week") if pano else ""
-        top = self._head(rows, hist, today, fresh, foot=pano)
-        h.page(lane_href(view), "Oportunidades",
-               h._gmail_reconnect() + warning + top + above
-               + self._mail_asks(h.sess["csrf"], cards, today) + body + week
-               + self._offer(h, fresh),
+        # Panorama draws the top, the notices (folded into one line) and the week (at the foot) itself.
+        page = body + self._head(rows, hist, today, fresh, foot="week") if pano else gmail + warning + top + above + asks + body
+        h.page(lane_href(view), "Oportunidades", page + self._offer(h, fresh),
                script=(SEARCH_SCRIPT if st["running"] else "") + (panorama_ui.SCRIPT if pano else ""))
 
     def _said(self, h):

@@ -82,6 +82,10 @@ FRAME = """(() => {
                                     return a ? a.childNodes[0].textContent.trim() : ''; }),
     viewsGap: Math.max(0, ...views.flatMap(n => [...n.querySelectorAll('a')]
       .map(a => parseFloat(getComputedStyle(a).columnGap) || 0))),
+    viewsLines: views.map(n => new Set([...n.querySelectorAll('a')].map(a => Math.round(a.getBoundingClientRect().top))).size),
+    viewsCurrentInSight: views.map(n => { const a = n.querySelector('[aria-current]'); if (!a) return true;
+      const r = a.getBoundingClientRect(), box = n.closest('.views-row').getBoundingClientRect();
+      return r.left >= box.left - 1 && r.right <= box.right + 1; }),
     decideHead: shown(document.querySelector('.head.decide-head')),
     groupbyPhone: shown(document.querySelector('.groupby-phone')),
     groupbyLabel: summary ? summary.textContent.trim() : '',
@@ -149,12 +153,13 @@ def phone(tmp_path_factory):
                 url = (pages / f"{name}.html").as_uri()
                 chrome.send("Page.navigate", {"url": url}, page.session)
                 page.wait(f"location.href === {json.dumps(url)} && document.readyState === 'complete'")
+                # FRAME reads the page as it arrives: BUTTONS and INLINE_LINKS scroll each target into view.
                 seen[name] = {"width": page.eval("Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)"),
                               "tabs": page.eval("document.querySelectorAll('.tabs a').length"),
+                              "frame": json.loads(page.eval(FRAME)),
                               "cut": json.loads(page.eval(CUT_TABS)),
                               "buttons": json.loads(page.eval(BUTTONS)),
                               "links": json.loads(page.eval(INLINE_LINKS)),
-                              "frame": json.loads(page.eval(FRAME)),
                               "coarse": page.eval("matchMedia('(pointer: coarse)').matches")}
         finally:
             chrome.close()
@@ -189,6 +194,8 @@ def test_the_phone_frame_has_the_mark_icons_and_one_strip_of_views(phone):
     assert shells["decidir-todas"]["viewsSegments"] == ["Todas"]
     assert shells["decidir-todas"]["viewsGap"] >= 4  # a count sits off its label
     assert shells["inicio"]["viewsSegments"] == ["Panorama"]  # the home opens on Panorama
+    for name, frame in shells.items():  # one row that scrolls sideways, never a second line, the current view (Todas, the last) in sight
+        assert all(n == 1 for n in frame["viewsLines"]) and all(frame["viewsCurrentInSight"]), (name, frame["viewsLines"])
     assert shells["en-curso"]["viewsSegments"] == ["En curso"]
     assert shells["historial"]["viewsSegments"] == ["Historial"]
     assert shells["banco"]["viewsSegments"] == ["Historias"]

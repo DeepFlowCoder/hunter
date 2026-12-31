@@ -9,9 +9,12 @@ returns it, never a cut-off of this module.
 The geometry is deterministic so the server can draw every point and the page script only moves it: `place` gives each
 point of a stage its track and its place on it, `ring_point` the spot of a fraction of a flattened ellipse's length
 (equal arclength, so the tips of a flat ellipse do not bunch up) and `spiral_point` the spot on one of the two arms a
-stage of more than `GALAXY_FROM` points forms. The script (panorama_ui.SCRIPT) repeats this arithmetic.
+stage of more than `GALAXY_FROM` points forms. Por decidir is drawn by `place_groups` instead: one cluster of rings per
+recommendation, side by side. An orbit's width is the share of roles at its stage or past it (`widths`), and `reached`
+gives the counts the stage-to-stage conversion is read from. The script (panorama_ui.SCRIPT) repeats this arithmetic.
 """
 import bisect
+import functools
 import math
 import unicodedata
 
@@ -19,7 +22,11 @@ from tooling import workflow
 
 STAGES = ("Por decidir", "Preparando", "Postulada", "Primera llamada", "Técnica", "Final", "Oferta")
 STAGE_OF_STATUS = {status: STAGES.index(label) for status, label in workflow.STAGES.items()}
-WIDTHS = (1.0, 0.87, 0.79, 0.69, 0.56, 0.43, 0.30)  # each stage's ellipse over the first one's
+WIDTH_FLOOR = 0.12  # the narrowest orbit, over the widest: a stage of one role in hundreds stays a visible ellipse
+SPACING = 11  # view box units between neighbouring points: the largest point (radius 5) never touches the next
+CLEAR = 17  # between neighbours of an orbit's track: two «Te toca» rings (radius 8.2) never overlap
+ROUND = 0.8  # a narrow orbit's height over its width at most: it rounds out into its band rather than crowd its points
+GROUP_RATIO = 0.45  # a Por decidir cluster's height over its width, flattened like the orbits
 ONE_TRACK = 11  # up to this many points a stage has one track; up to GALAXY_FROM - 1, two
 GALAXY_FROM = 49  # from this many points a stage draws two spiral arms
 OUTER_SECONDS, INNER_SECONDS = 45.0, 25.7  # one turn of the outer track, of the inner one the other way round
@@ -116,6 +123,47 @@ def search(points, query):
     return [p for p in points if all(w in fold(p["company"] + " " + p["title"]) for w in words)]
 
 
+def reached(counts):
+    """How many roles stand at each stage or past it: a role in Oferta went through every stage before it. The
+    conversion a band shows is reached[i] of reached[i - 1]."""
+    out, total = [], 0
+    for n in reversed(counts):
+        total += n
+        out.append(total)
+    return out[::-1]
+
+
+@functools.lru_cache(maxsize=None)
+def fit(n):
+    """The narrowest width (over the widest orbit) whose tracks seat `n` points CLEAR apart, and every two points
+    SPACING apart, measured on the very tracks `place` draws; the whole width when even that cannot. An arm stage takes
+    the whole width: its arms crowd toward the centre whatever their width."""
+    if n >= GALAXY_FROM:
+        return 1.0
+    def apart(scale):
+        placed = place([{} for _ in range(n)], scale)[1]
+        spots = [(p["x"], p["y"]) for p in placed]
+        tracks = [[(p["x"], p["y"]) for p in placed if p["ua"] == ua] for ua in {p["ua"] for p in placed}]
+        return (all(math.dist(p, q) >= CLEAR for t in tracks if len(t) > 1 for p, q in zip(t, t[1:] + t[:1]))
+                and all(math.dist(p, q) >= SPACING for i, p in enumerate(spots) for q in spots[i + 1:]))
+    if apart(WIDTH_FLOOR):
+        return WIDTH_FLOOR
+    if not apart(1.0):
+        return 1.0
+    low, high = WIDTH_FLOOR, 1.0
+    while high - low > 0.002:  # of the widest orbit: under a third of a pixel
+        mid = (low + high) / 2
+        low, high = (low, mid) if apart(mid) else (mid, high)
+    return high
+
+
+def widths(counts):
+    """Each stage's orbit width over the widest one: its share of every role (`reached`), never under WIDTH_FLOOR nor
+    narrower than its own points need."""
+    reach = reached(counts)
+    return [max(WIDTH_FLOOR, (r / reach[0]) if reach[0] else 0.0, fit(n)) for r, n in zip(reach, counts)]
+
+
 # ---- geometry ----
 _TABLES = {}
 
@@ -171,16 +219,17 @@ def shape(n, detail=False):
     return 56 if n <= ONE_TRACK else 84 if n < GALAXY_FROM else 150
 
 
-def place(points, stage, width=300, detail=False):
-    """Lays out one stage's `points` (already arranged). Returns (geometry, placed): the disc's box and its rings, and
-    each point with its `x`, `y`, its motion (`mode` "ring" or "arm" and what the script needs) and `angle`, the
-    direction it travels, in degrees."""
+def place(points, scale=1.0, width=300, detail=False):
+    """Lays out one stage's `points` (already arranged) on an orbit `scale` of the widest one wide (`widths`). Returns
+    (geometry, placed): the disc's box and its rings, and each point with its `x`, `y`, its motion (`mode` "ring" or
+    "arm" and what the script needs) and `angle`, the direction it travels, in degrees."""
     n = len(points)
     height = shape(n, detail)
     cx, cy = width / 2, height / 2
-    a = (width / 2 - 9) * (1.0 if detail else WIDTHS[stage])
-    b = min(height * 0.37, a * 0.38) if not detail else height * 0.37
-    geo = {"w": width, "h": height, "cx": cx, "cy": cy, "a": a, "b": b, "rings": [], "galaxy": n >= GALAXY_FROM}
+    a = (width / 2 - 9) * (1.0 if detail else scale)
+    galaxy = n >= GALAXY_FROM
+    b = height * 0.37 if detail else min(height * 0.37, a * (0.38 if galaxy else ROUND))
+    geo = {"w": width, "h": height, "cx": cx, "cy": cy, "a": a, "b": b, "rings": [], "galaxy": galaxy}
     placed = []
     if n == 0:
         return geo, placed
@@ -214,3 +263,96 @@ def place(points, stage, width=300, detail=False):
 def _heading(a, b, theta, r):
     """The direction a point of an arm travels, in degrees: the arm turns by decreasing angle, as the outer track does."""
     return math.degrees(math.atan2(-b * r * math.cos(theta), a * r * math.sin(theta)))
+
+
+# ---- Por decidir by recommendation ----
+GROUPS = ("APPLY", "CONSIDER", "SKIP", "SIN")  # Por decidir's clusters, left to right
+
+
+def groups(points):
+    """(recommendation, its points) for each recommendation Por decidir holds, in GROUPS order."""
+    return [(rec, [p for p in points if p["rec"] == rec]) for rec in GROUPS if any(p["rec"] == rec for p in points)]
+
+
+def _seats(a, m, spacing):
+    """How many points each of `m` rings of a cluster of half width `a` seats, innermost first."""
+    b = a * GROUP_RATIO
+    return [max(1, int(_length(a * k / m, b * k / m) / spacing)) for k in range(1, m + 1)]
+
+
+def _length(a, b):
+    return 2 * math.pi * math.sqrt((a * a + b * b) / 2)
+
+
+def _cluster(n, room, spacing):
+    """(half width, rings) of the smallest cluster that seats `n` points, rings never closer than 0.8 spacing apart,
+    within `room`; past it the cluster takes the whole room and its rings share what they can."""
+    a = spacing
+    while True:
+        rings = max(1, min(8, int(a * GROUP_RATIO / (0.8 * spacing))))
+        if sum(_seats(a, rings, spacing)) >= n or a >= room:
+            return min(a, room), rings
+        a += 2
+
+
+def _share(n, seats):
+    """`n` points over rings of these seats, as near their seats' proportions as whole points allow."""
+    total = sum(seats)
+    exact = [n * s / total for s in seats]
+    out = [int(x) for x in exact]
+    for i in sorted(range(len(seats)), key=lambda i: out[i] - exact[i])[:n - sum(out)]:
+        out[i] += 1
+    return out
+
+
+def _floored(roots, part):
+    """The roots as weights, those under a `part`-th of the weights' own sum raised to it: raising one raises the sum,
+    so the floor is taken again over what stays above it until none falls under."""
+    low = set()
+    while True:
+        floor = sum(r for i, r in enumerate(roots) if i not in low) / (part - len(low))
+        under = {i for i, r in enumerate(roots) if i not in low and r < floor}
+        if not under:
+            return [floor if i in low else r for i, r in enumerate(roots)]
+        low |= under
+
+
+def place_groups(points, width=300, detail=False):
+    """Lays out Por decidir: one cluster of rings per recommendation (`groups`, each already arranged), side by side.
+    Each cluster's slot is as wide as the square root of its count over the others' (a cluster's area follows its
+    count), never under a fifth of their sum so its count fits under it, and the cluster is as small as its points
+    allow inside it. Returns (geometry, placed) as `place` does, the
+    geometry with `groups`: each recommendation, its count and its slot (`x`, `span`), which the counts under the
+    drawing line up with; each point carries its own cluster's centre (`cx`, `cy`)."""
+    parts = groups(points)
+    spacing = SPACING * (1.5 if detail else 1)
+    weights = _floored([math.sqrt(len(ps)) for _, ps in parts], 5)
+    x, slots = 0.0, []
+    for (rec, ps), w in zip(parts, weights):
+        span = width * w / sum(weights)
+        a, rings = _cluster(len(ps), max(spacing, span / 2 - 6), spacing)
+        slots.append((rec, ps, x, span, a, rings))
+        x += span
+    height = max([56] + [2 * a * GROUP_RATIO + 2 * spacing for *_, a, _ in slots])
+    geo = {"w": width, "h": height, "cx": width / 2, "cy": height / 2, "a": width / 2 - 9, "b": height * 0.37,
+           "rings": [], "galaxy": False, "groups": []}
+    placed = []
+    for rec, ps, x, span, a, m in slots:
+        cx, cy, b = x + span / 2, height / 2, a * GROUP_RATIO
+        geo["groups"].append({"rec": rec, "n": len(ps), "x": x, "span": span, "cx": cx, "a": a})
+        seats = _seats(a, m, spacing)
+        counts = _share(len(ps), seats)
+        order = iter(ps)
+        for k in range(m - 1, -1, -1):  # the outer ring first, as `place` fills the outer track first
+            ua, vb = a * (k + 1) / m, b * (k + 1) / m
+            speed = -1 / OUTER_SECONDS if (m - 1 - k) % 2 == 0 else 1 / INNER_SECONDS
+            if counts[k]:
+                geo["rings"].append((cx, ua, vb))
+            for i in range(counts[k]):
+                p = next(order)
+                f = (i + 0.5 + k * 0.41) / counts[k]
+                px, py = ring_point(cx, cy, ua, vb, f)
+                x2, y2 = ring_point(cx, cy, ua, vb, f + (0.002 if speed > 0 else -0.002))
+                placed.append({**p, "x": px, "y": py, "mode": "ring", "f": f, "ua": ua, "vb": vb, "speed": speed,
+                               "cx": cx, "cy": cy, "angle": math.degrees(math.atan2(y2 - py, x2 - px))})
+    return geo, placed

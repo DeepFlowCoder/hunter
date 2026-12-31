@@ -221,7 +221,7 @@ background:linear-gradient(to top,var(--line) 1px,transparent 1px) 0 0/100% 44px
 .tabs a{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-2);min-height:44px;min-width:44px;
 border-bottom:2px solid transparent;color:var(--muted);font:500 var(--t-sm)/1.2 var(--font-ui);text-decoration:none;white-space:nowrap}
 .tabs a[aria-current]{border-bottom-color:var(--bar);color:var(--fg);font-weight:600}
-.segmented.views{display:none}
+.segmented.views,.views-row{display:none}
 /* The value and view switcher: a sunken track of 32 px segments, the current one on the card with a ring. 44 px
 to a finger through an invisible extension, like buttons. */
 .segmented{display:inline-flex;flex-wrap:wrap;gap:var(--sp-3) 2px;padding:2px;border-radius:var(--r-2);background:var(--sunken);max-width:100%}
@@ -604,7 +604,8 @@ min-width:44px;min-height:44px;color:var(--bar);font:500 var(--t-sm)/1.2 var(--f
 .topbar.has-parent .back{grid-column:1}.topbar.has-parent .top-title{grid-column:2}.topbar.has-parent .top-act{grid-column:3}
 .topbar .icon{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;color:var(--bar);border-radius:var(--r-2)}
 .topbar .icon[aria-current]{background:var(--chip)}
-.tabs{column-gap:var(--sp-4)}.segmented.views{display:inline-flex;margin:0 0 var(--sp-3)}
+.tabs{column-gap:var(--sp-4)}.segmented.views{display:inline-flex;flex-wrap:nowrap;width:max-content;max-width:none;margin:0}
+/* A moment's views on one row that scrolls sideways (app.VIEWS_SCRIPT centres the current one); its padding holds each segment's invisible 44 px extension, which a scrolling box would cut, and its margins give that space back. */.views-row{display:block;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding:calc(var(--sp-1) + 2px) 0;margin:calc(-1*(var(--sp-1) + 2px)) 0 calc(var(--sp-1) + 2px)}.views-row::-webkit-scrollbar{display:none}
 dialog.sheet{margin:auto 0 0;width:100%;max-width:100%;border-radius:var(--r-3) var(--r-3) 0 0}
 .mobile-tabs{display:grid;position:fixed;bottom:0;left:0;right:0;z-index:10;grid-template-columns:repeat(3,minmax(0,1fr));
 padding:0 var(--sp-1) env(safe-area-inset-bottom);background:var(--card);border-top:1px solid var(--line)}
@@ -797,6 +798,7 @@ addEventListener('pageshow', event => {
     let moved = false;
     if (note && kept.slot >= 0 && cards.length) {
       if (cards[kept.slot]) cards[kept.slot].before(note); else cards[cards.length - 1].after(note);
+      for (let d = note.closest('details:not([open])'); d; d = d.closest('details:not([open])')) d.open = true;  // inside Panorama's folded notices it would be out of sight
       moved = true;
     } else if (note && kept.slot < 0 && form && form.getAttribute('action') === kept.action) {
       // A menu of next steps stays closed, or the step just taken would sit under the finger again.

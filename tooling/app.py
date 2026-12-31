@@ -62,6 +62,17 @@ from tooling.profile_edit import private_profiles
 from tooling.ui_base import BRAND_MARK, COPY_SCRIPT, CSS, GUARD_SCRIPT, HEAD_ICONS, ICON_GEAR, ICON_PLUS, ICON_PATH, NAV, NAV_ICONS, PHONE_COLORS, SECTION, SUBVIEWS, SHEET_SCRIPT, UNDO_STAGE_SCRIPT, LANE_OF, _e, _hidden, empty_html, segmented_html
 from tooling.daily_schedule import Schedule
 
+# A phone's row of views (the frame's `views-row`) scrolls sideways: the current view is brought to its middle, so it is
+# never off screen; again once the fonts load, since the segments widen when the page's own font replaces the fallback.
+VIEWS_SCRIPT = """
+{
+  const centre = () => document.querySelectorAll('.views-row').forEach(row => {
+    const on = row.querySelector('[aria-current]');
+    if (on) row.scrollLeft += on.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - on.offsetWidth) / 2;
+  });
+  centre(); document.fonts.ready.then(centre);
+}
+"""
 PORT = 18094     # el 8094 es de finco; tooling/app.sh y extension/manifest.json repiten este número
 MAX_BODY = uploads.MAX_BODY  # bytes per form POST; each raw-body upload's own ceiling is declared by its screen (tooling/rutas.py)
 SOCKET_TIMEOUT = 30      # bounds request reads: a stalled request ends by itself instead of holding a thread
@@ -740,8 +751,8 @@ def make_handler(app):
             # moment's own page when that is the first view (Proceso, Historial); a parent page hides it.
             library = ""
             if views and not parent and (active != section or section == views[1][0][0]):
-                library = segmented_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], lane,
-                                         cls="segmented views")
+                library = ("<div class=views-row>" + segmented_html(views[0], [(to, name, counts.get(to)) for to, name in views[1]], lane,
+                                                                    cls="segmented views") + "</div>")
             # With scripts on, the home follows a running search itself (inicio_ui.SEARCH_SCRIPT).
             home = active.split("?")[0] == "/"
             refresh = "<noscript><meta http-equiv=refresh content=5></noscript>" if st["running"] and home and status == 200 else ""
@@ -766,7 +777,7 @@ def make_handler(app):
                             f"<main id=contenido tabindex=-1>{library}{flash}{claude_link}{body}</main></div>"
                             f"<nav class=mobile-tabs aria-label=Pestañas>"
                             + "".join(f'<a{current(href, section)} href="{href}">{NAV_ICONS[href]}<span>{label}</span></a>' for href, label in NAV)
-                            + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + GUARD_SCRIPT + SHEET_SCRIPT + UNDO_STAGE_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT + script}</script></body></html>")
+                            + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + GUARD_SCRIPT + SHEET_SCRIPT + VIEWS_SCRIPT + UNDO_STAGE_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT + script}</script></body></html>")
 
         def _view_counts(self, section):
             """How many items each view of Biblioteca holds, by route: what the frame draws beside its name. The
