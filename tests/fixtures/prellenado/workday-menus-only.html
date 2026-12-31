@@ -21,7 +21,7 @@
 </div>
 <script src="harness.js"></script>
 <script>
-// Workday draws a list only while its button is open and removes it once an option is chosen or the button is left.
+// Workday draws a list only while its button is open and removes it once an option is chosen or another list is opened.
 function openList(host, texts, onChoose) {
   document.querySelectorAll("ul[role=listbox]").forEach((n) => n.remove());
   const list = document.createElement("ul");

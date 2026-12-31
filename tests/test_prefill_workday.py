@@ -783,3 +783,19 @@ def test_a_menu_the_person_answered_and_the_page_then_disabled_is_not_listed_as_
         assert "Nuevo Leon" not in page.eval("window.clickLog")
     finally:
         page.close()
+
+
+def test_a_menu_the_portal_replaced_with_an_empty_one_of_the_same_question_stays_listed_as_left(workday):
+    # Intent: only the person's current answer hides a question; a detached button that still reads «Jalisco» is not the menu in front of them.
+    page, context, found = workday_menus(workday)
+    try:
+        state = next(f for f in found if f["label"].startswith("State"))
+        page.eval("window.slow = true")
+        page.eval("""new MutationObserver((_, o) => { if (document.querySelector('[role=listbox]')) {
+          const old = document.getElementById('state'); const block = old.parentElement; const fresh = block.cloneNode(true);
+          old.textContent = 'Jalisco'; block.replaceWith(fresh); fresh.querySelector('button').textContent = 'Select One'; o.disconnect(); } })
+          .observe(document.body, {childList: true, subtree: true})""")
+        assert page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(state['id'])}, action: 'fill', value: 'Nuevo Leon', label: 'State'}}], null)", context, wait=True) != []
+        assert "Nuevo Leon" not in page.eval("window.clickLog")
+    finally:
+        page.close()
