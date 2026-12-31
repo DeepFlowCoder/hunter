@@ -724,3 +724,18 @@ def test_a_list_another_control_claims_by_any_explicit_relation_is_not_this_ones
         assert "Yes" not in page.eval("window.clickLog")
     finally:
         page.close()
+
+
+def test_a_menu_the_person_answers_while_hunter_waits_for_its_list_is_not_listed_as_left(workday):
+    # Intent: «Te tocan» lists only what is still open: a menu the person chose meanwhile is theirs, not «No pude llenarlo».
+    page, context, found = workday_menus(workday)
+    try:
+        state = next(f for f in found if f["label"].startswith("State"))
+        page.eval("window.slow = true")
+        page.eval(f"window.job = MiBusquedaForm.apply([{{id: {json.dumps(state['id'])}, action: 'fill', value: 'Nuevo Leon', label: 'State'}}], null)", context)
+        page.wait("document.querySelector('[role=listbox]') !== null")
+        page.eval("document.getElementById('state').textContent = 'Jalisco'")
+        assert page.eval("window.job", context, wait=True) == []
+        assert page.eval("document.getElementById('state').textContent") == "Jalisco"
+    finally:
+        page.close()
