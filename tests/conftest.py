@@ -244,22 +244,6 @@ _CHECKOUT_FOLDERS = private_env.protected_folders()
 _SESSION_FOLDERS = private_env.protected_folders([SESSION_TMP])
 
 
-def _private_replacement(text):
-    """tmp_path target for a module constant that points at protected private data, or None."""
-    if not os.path.isabs(text):
-        return None
-    real = os.path.realpath(text)
-    for root, base in _CHECKOUT_FOLDERS:
-        if real == base or real.startswith(base + os.sep):
-            return Path(os.path.relpath(real, root))
-    for session, base in _SESSION_FOLDERS:
-        if real == base or real.startswith(base + os.sep):
-            relative = Path(os.path.relpath(real, session))
-            parts = relative.parts
-            return Path(*parts[1:]) if parts and parts[0] == "data" else relative
-    return None
-
-
 @pytest.fixture(autouse=True)
 def private_state_in_tmp(tmp_path, monkeypatch):
     """No test may read or write the repo's real data/: every loaded private-path constant goes to tmp.
@@ -269,17 +253,10 @@ def private_state_in_tmp(tmp_path, monkeypatch):
     data/, Opportunities/ or recordings/ folders (or the main checkout's, from a worktree).
     """
     from tooling import applications, documents, filevault, pipeline_db, prefill, triage
-    for mod_name, module in list(sys.modules.items()):
-        if not (mod_name == "tooling" or mod_name.startswith("tooling.")):
-            continue
-        for attr, value in list(vars(module).items()):
-            if attr.startswith("__") or not isinstance(value, (str, os.PathLike)):
-                continue
-            relative = _private_replacement(os.fspath(value))
-            if relative is None:
-                continue
-            target = tmp_path / relative
-            monkeypatch.setattr(module, attr, target if isinstance(value, Path) else str(target))
+    tooling = [module for name, module in list(sys.modules.items()) if name == "tooling" or name.startswith("tooling.")]
+    for module, attr, relative in private_env.private_constants(tooling, _CHECKOUT_FOLDERS, _SESSION_FOLDERS):
+        target = tmp_path / relative
+        monkeypatch.setattr(module, attr, target if isinstance(getattr(module, attr), Path) else str(target))
     # LinkedIn's connections export is written directly by tests; data/ itself stays absent so a test
     # can create it private with mkdir(mode=0o700) as search_log and profile tests do.
     (tmp_path / "linkedin").mkdir(exist_ok=True, mode=0o700)
