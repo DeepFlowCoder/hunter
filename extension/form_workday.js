@@ -105,7 +105,7 @@ globalThis.MiBusquedaWorkday = (k) => {
   // button for another question while the list opens.
   async function chooseDropdown(button, value, label, stop = () => false, asked = label) {
     const owner = button.parentElement || button;
-    const sameQuestion = () => button.isConnected && isDropdown(button) && (button.parentElement || button) === owner && !isDate(button, asked) && same(dropdownLabel(button, true), asked);
+    const sameQuestion = () => button.isConnected && visible(button) && isDropdown(button) && (button.parentElement || button) === owner && !isDate(button, asked) && same(dropdownLabel(button, true), asked);
     const free = () => sameQuestion() && usable(button) && EMPTY_MENU.test(clean(button.textContent));
     if (!free()) return false;
     const before = listboxes();
