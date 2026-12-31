@@ -4,7 +4,7 @@
     python3 tests/recorridos_server.py synthetic|correo|panorama|empty HOME
 
 `synthetic` is the search of tests/measure_ux.py; `correo` is that search plus the mail of a process the person began
-outside Hunter; `panorama` is 140 invented roles over the seven stages, two of them at Lumbre; `empty` is a Mac that has never run Hunter (the folder a person imports Tus datos into). Both are isolated like tests/bench_screens.py: no real data, Keychain, model or network.
+outside Hunter; `panorama` is 140 invented roles over the seven stages, two of them at Lumbre; `empty` is a Mac that has never run Hunter (the folder a person imports Tus datos into). All four are isolated like tests/bench_screens.py (no real data, Keychain, model or network) and live on its day, `bench.TODAY`.
 It prints one JSON line {"port", "keys", "marked", "home"} when it serves (`marked` is the second role being prepared,
 whose recorded note comes back marked), then one {"entry"} per line read on stdin, and
 runs until its stdin closes.
@@ -171,9 +171,13 @@ def panorama(home):
 def empty(home):
     from tests import bench_screens as bench
     bench.isolate(str(home))
-    from tooling import app
+    from tooling import app, app_core
     from tooling.daily_schedule import Schedule
     from tests.support_daily_schedule import FakeLaunchd
+    # The search imported here is the synthetic one, dated bench.TODAY. On the real calendar every visit runs
+    # workflow.auto_close, which archives an application 30 silent days after its stage began, so the roles that arrive
+    # would leave En curso as the days pass: the new Mac lives on the day of the Mac the data left.
+    app_core._today = lambda: bench.TODAY
     entry = home / "entry"
     entry.mkdir(mode=0o700)
     return app.App(0, str(entry / "entrada"), targets_path=os.environ["DISCOVER_TARGETS"],

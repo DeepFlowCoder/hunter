@@ -273,10 +273,18 @@ def test_a_marked_cover_note_is_cleared_from_step_two_and_then_saved(synthetic, 
     assert "Aprobada por ti" in person.sees() and "sin respaldo" not in person.sees()
 
 
+def _day_of(seen):
+    """The day the home names above its sentence («Oportunidades · martes 1 dic»): the day the Hunter that drew it lives on."""
+    return next(line for line in seen.splitlines() if line.casefold().startswith("oportunidades ·"))
+
+
 def test_tus_datos_leave_one_mac_and_arrive_whole_on_a_new_one(synthetic, person, tmp_path_factory):
     """Protects: «Exportar mis datos» gives a .zip and «Importar» on a new Mac shows the same roles
-    (docs/compartir.md: Tus datos)."""
-    person.go(synthetic, "/ajustes")
+    (docs/compartir.md: Tus datos). Both Macs show the same day: every visit closes an application after 30 silent days
+    (workflow.auto_close), so on another day the roles that arrive are not the roles that left."""
+    person.go(synthetic, "/?carril=curso")
+    day = _day_of(person.sees())
+    person.visit("/ajustes")
     zipped = person.page.eval(
         "(async () => { const csrf = document.querySelector('form[action=\"/ajustes/exportar\"] input[name=csrf]').value;"
         " const r = await fetch('/ajustes/exportar', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},"
@@ -297,7 +305,9 @@ def test_tus_datos_leave_one_mac_and_arrive_whole_on_a_new_one(synthetic, person
         person.navigated(lambda: person.press("Importar"))
         assert "iguales al .zip" in person.sees()
         person.visit("/?carril=curso")
-        assert "Chief of Staff 95" in person.sees()  # read by the app that was already running: no restart
+        seen = person.sees()
+        assert _day_of(seen) == day
+        assert "Chief of Staff 95" in seen  # read by the app that was already running: no restart
     finally:
         new_mac.stop()
 
