@@ -688,7 +688,7 @@
           if (windowOnly && target) of(key).last = stateOf(target);  // the answer after this script's own write, so a person's change back to the earlier state still counts
         }
         if (done && target && track) decided.set(target, remember(target, d, labels.get(d.id), written, nameBefore, typeBefore));
-        if (!done && wd.type(target) === "listbox" && answered(target)) continue;  // the person chose in this menu while Hunter waited: nothing was left undone
+        if (done === null) continue;  // the person answered this menu themself while Hunter waited, before any option was pressed: nothing was left undone
         results.push({ ...d, key, done });
         if (candidate && done === true && owner) attached.set(target, owner);
       }

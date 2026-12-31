@@ -105,15 +105,16 @@ globalThis.MiBusquedaWorkday = (k) => {
   // button for another question while the list opens.
   async function chooseDropdown(button, value, label, stop = () => false, asked = label) {
     const owner = button.parentElement || button;
-    const free = () => isDropdown(button) && (button.parentElement || button) === owner && !isDate(button, asked) && usable(button)
-      && EMPTY_MENU.test(clean(button.textContent)) && same(dropdownLabel(button, true), asked);
+    const ours = () => isDropdown(button) && (button.parentElement || button) === owner && !isDate(button, asked) && usable(button) && same(dropdownLabel(button, true), asked);
+    const free = () => ours() && EMPTY_MENU.test(clean(button.textContent));
     if (!free()) return false;
     const before = listboxes();
     if (!press(button, { kind: "open", owner, label })) return false;
     const { box, wanted } = await awaitOption(() => (button.isConnected ? listFor(button, before, owner) : null), value, stop);
     if (!wanted || !free() || !press(wanted, { kind: "option", owner, listbox: box, label })) {
+      const theirs = ours() && !EMPTY_MENU.test(clean(button.textContent));  // null: the person answered this same question before any option was pressed
       button.blur();
-      return false;
+      return theirs ? null : false;
     }
     await pause(50);
     return same(button.textContent, value);
