@@ -4,7 +4,6 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -25,7 +24,9 @@ from tests.chrome_pipe import NO_CHROME_REASON  # noqa: E402
 
 # Shared fixtures live in these modules, registered here once: a test file never imports a fixture from another
 # test file. They import tooling, so they load only after the private paths above point at the scratch folder.
+# The CI gate comes first, so the run's time counts from before them.
 pytest_plugins = [
+    "tests.ci_gate",
     "tests.support_agente_formulario",
     "tests.support_agente_puente",
     "tests.support_agente_tarjeta",
@@ -52,15 +53,6 @@ pytest_plugins = [
 ]
 
 
-# The pull-request gate's budget for the pytest step, in seconds; AGENTS.md states the same number.
-PR_BUDGET_SECONDS = 300
-# Tests skipped on the Linux CI runner. Shrink-only: a run that skips more fails; lower it when fewer are skipped.
-# 116 before the five native send cases of tests/test_formulario_ventana.py, which need macOS and swiftc and run in `pruebas-mac`.
-LINUX_SKIP_BASELINE = 121
-MACOS_SKIP_BASELINE = 1
-_STARTED = time.monotonic()
-
-
 def pytest_configure(config):
     config.addinivalue_line("markers", "browser: drives real Chrome; a pull-request run deselects these (-m 'not browser')")
 
@@ -73,27 +65,8 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.browser)
 
 
-def pytest_sessionfinish(session, exitstatus):
-    """Fails the CI run that passes the pull-request budget or skips more tests than its runner's baseline."""
-    try:
-        if os.environ.get("GITHUB_ACTIONS") != "true":
-            return
-        reporter = session.config.pluginmanager.getplugin("terminalreporter")
-        problems = []
-        elapsed = time.monotonic() - _STARTED
-        if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and elapsed > PR_BUDGET_SECONDS:
-            problems.append(f"the pull-request run took {elapsed:.0f} s, over its {PR_BUDGET_SECONDS} s budget")
-        skipped = len(reporter.stats.get("skipped", []))
-        if sys.platform.startswith("linux") and skipped > LINUX_SKIP_BASELINE:
-            problems.append(f"{skipped} tests skipped on Linux, over the baseline of {LINUX_SKIP_BASELINE}")
-        if sys.platform == "darwin" and skipped > MACOS_SKIP_BASELINE:
-            problems.append(f"{skipped} tests skipped on macOS, over the baseline of {MACOS_SKIP_BASELINE}")
-        if problems and session.exitstatus == 0:
-            session.exitstatus = pytest.ExitCode.TESTS_FAILED
-            for problem in problems:
-                reporter.write_line(f"CI gate: {problem}", red=True)
-    finally:
-        shutil.rmtree(SESSION_TMP, ignore_errors=True)
+def pytest_sessionfinish():
+    shutil.rmtree(SESSION_TMP, ignore_errors=True)
 
 
 @pytest.fixture
@@ -244,22 +217,6 @@ _CHECKOUT_FOLDERS = private_env.protected_folders()
 _SESSION_FOLDERS = private_env.protected_folders([SESSION_TMP])
 
 
-def _private_replacement(text):
-    """tmp_path target for a module constant that points at protected private data, or None."""
-    if not os.path.isabs(text):
-        return None
-    real = os.path.realpath(text)
-    for root, base in _CHECKOUT_FOLDERS:
-        if real == base or real.startswith(base + os.sep):
-            return Path(os.path.relpath(real, root))
-    for session, base in _SESSION_FOLDERS:
-        if real == base or real.startswith(base + os.sep):
-            relative = Path(os.path.relpath(real, session))
-            parts = relative.parts
-            return Path(*parts[1:]) if parts and parts[0] == "data" else relative
-    return None
-
-
 @pytest.fixture(autouse=True)
 def private_state_in_tmp(tmp_path, monkeypatch):
     """No test may read or write the repo's real data/: every loaded private-path constant goes to tmp.
@@ -269,17 +226,10 @@ def private_state_in_tmp(tmp_path, monkeypatch):
     data/, Opportunities/ or recordings/ folders (or the main checkout's, from a worktree).
     """
     from tooling import applications, documents, filevault, pipeline_db, prefill, triage
-    for mod_name, module in list(sys.modules.items()):
-        if not (mod_name == "tooling" or mod_name.startswith("tooling.")):
-            continue
-        for attr, value in list(vars(module).items()):
-            if attr.startswith("__") or not isinstance(value, (str, os.PathLike)):
-                continue
-            relative = _private_replacement(os.fspath(value))
-            if relative is None:
-                continue
-            target = tmp_path / relative
-            monkeypatch.setattr(module, attr, target if isinstance(value, Path) else str(target))
+    tooling = [module for name, module in list(sys.modules.items()) if name == "tooling" or name.startswith("tooling.")]
+    for module, attr, relative in private_env.private_constants(tooling, _CHECKOUT_FOLDERS, _SESSION_FOLDERS):
+        target = tmp_path / relative
+        monkeypatch.setattr(module, attr, target if isinstance(getattr(module, attr), Path) else str(target))
     # LinkedIn's connections export is written directly by tests; data/ itself stays absent so a test
     # can create it private with mkdir(mode=0o700) as search_log and profile tests do.
     (tmp_path / "linkedin").mkdir(exist_ok=True, mode=0o700)

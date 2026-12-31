@@ -1,13 +1,16 @@
 """Seed synthetic private files in the checkout and audit that pytest neither reads nor changes them.
 
 The CI job runs `seed` before pytest, loads this module as a pytest plugin to record any access under
-the checkout's data/, Opportunities/ or recordings/ folders, runs pytest, then runs `verify`.
+the checkout's data/, Opportunities/ or recordings/ folders, runs pytest, then runs `verify`. In a parallel
+run every worker process records its own accesses and the controller writes them all to the one log.
 """
 import hashlib
 import json
 import os
 from pathlib import Path
 import sys
+
+import pytest
 
 FOLDERS = ("data", "Opportunities", "recordings")
 FILES = {
@@ -98,6 +101,7 @@ if os.environ.get("HUNTER_SEEDED_ROOT"):
     _WATCH = [os.path.realpath(os.path.join(_root, name)) for name in FOLDERS]
 _ACCESSES = []
 _SEEN = set()
+_WORKER_KEY = "seeded_private_accesses"
 
 
 def _watched(path, mode=None):
@@ -134,9 +138,27 @@ if _WATCH:
     sys.addaudithook(_audit)
 
 
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node, error):
+    """On the controller of a parallel run (pytest-xdist): each worker's accesses join the one log the controller
+    writes. A worker that hands none over, because it died, counts as an access, so the audit fails rather than
+    passing on a log that lacks that worker's reads."""
+    if not _WATCH:
+        return
+    handed = getattr(node, "workeroutput", {}).get(_WORKER_KEY)
+    if handed is None:
+        _ACCESSES.append({"event": "worker ended without its audit", "path": node.gateway.id})
+    else:
+        _ACCESSES.extend(handed)
+
+
 def pytest_sessionfinish(session, exitstatus):
     log = os.environ.get("HUNTER_SEEDED_LOG")
     if not (_WATCH and log):
+        return
+    workeroutput = getattr(session.config, "workeroutput", None)
+    if workeroutput is not None:  # a worker of a parallel run: the controller writes the log for every worker
+        workeroutput[_WORKER_KEY] = _ACCESSES
         return
     Path(log).write_text(json.dumps(_ACCESSES, indent=2))
     if _ACCESSES:

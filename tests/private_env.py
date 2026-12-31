@@ -5,6 +5,7 @@ The names mirror tooling/daily_schedule.DATA_ENV plus the four settings read
 outside it; tests/test_private_paths.py checks that the list stays complete.
 """
 import os
+from pathlib import Path
 import subprocess
 import tempfile
 
@@ -117,3 +118,51 @@ def protected_folders(roots=None):
         for name in PRIVATE_FOLDERS:
             out.append((root, os.path.realpath(os.path.join(root, name))))
     return out
+
+
+# Kept for the session because every test pays the scan below: resolving the same texts again, and the ABC check
+# behind isinstance(value, os.PathLike) for each module attribute, cost about 5 ms of each test. A text resolves
+# elsewhere later only if a test makes a symlink on its path; the CI job's audit of seeded private files
+# (seeded_private_folders.py) resolves each access anew and catches a read that reaches real data that way.
+_REALPATHS = {}
+_NOT_PATHS = set()
+
+
+def private_constants(modules, checkout_folders, session_folders):
+    """(module, attribute, place below a test's tmp_path) for each str or os.PathLike constant of `modules` that
+    resolves under a protected folder: a checkout's keeps its place below the checkout, a session's below its data/.
+
+    The folders are protected_folders() pairs."""
+    found = []
+    for module in modules:
+        for attr, value in list(vars(module).items()):  # a thread's import may add a package attribute meanwhile
+            if type(value) in _NOT_PATHS or attr.startswith("__"):
+                continue
+            if isinstance(value, str):
+                text = value
+            elif isinstance(value, os.PathLike):
+                text = os.fspath(value)
+            else:
+                _NOT_PATHS.add(type(value))
+                continue
+            if not os.path.isabs(text):
+                continue
+            real = _REALPATHS.get(text)
+            if real is None:
+                real = _REALPATHS[text] = os.path.realpath(text)
+            relative = _below(real, checkout_folders, session_folders)
+            if relative is not None:
+                found.append((module, attr, relative))
+    return found
+
+
+def _below(real, checkout_folders, session_folders):
+    for root, base in checkout_folders:
+        if real == base or real.startswith(base + os.sep):
+            return Path(os.path.relpath(real, root))
+    for session, base in session_folders:
+        if real == base or real.startswith(base + os.sep):
+            relative = Path(os.path.relpath(real, session))
+            parts = relative.parts
+            return Path(*parts[1:]) if parts and parts[0] == "data" else relative
+    return None

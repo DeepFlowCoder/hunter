@@ -104,10 +104,20 @@ def _mix(a, b, t):
     return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
 
 
+def _box(kind, dims):
+    """(x0, y0, x1, y1): the box a shape's ink stays inside, in body units."""
+    if kind == "bar":
+        return dims
+    cx, cy, w, h, _, degrees = dims
+    cos, sin = abs(math.cos(math.radians(degrees))), abs(math.sin(math.radians(degrees)))
+    half_w, half_h = cos * w / 2 + sin * h / 2, sin * w / 2 + cos * h / 2
+    return cx - half_w, cy - half_h, cx + half_w, cy + half_h
+
+
 def pixels(n, variante="app"):
     """RGBA rows for an n x n icon; edges are anti-aliased by distance coverage."""
     sdf_of = {"bar": _bar, "card": _card}
-    layers = [(sdf_of[kind](*dims), role) for kind, dims, role in _dibujo()]
+    layers = [(sdf_of[kind](*dims), role, _box(kind, dims)) for kind, dims, role in _dibujo()]
     margin, radius = VARIANTES[variante]
     body = _rbox(0.5, 0.5, 0.5, 0.5, radius)
     scale = 1 - 2 * margin
@@ -118,6 +128,10 @@ def pixels(n, variante="app"):
         by = ((j + 0.5) / n - margin) / scale
         body_color = _mix(INK_TOP, INK, min(max(by, 0.0), 1.0))
         role_color = {"body": body_color, "mark": BG, "faint": _mix(body_color, BG, FAINT)}
+        # A pixel more than one pixel outside a shape's box is at least that far from the shape, so it takes none of
+        # its colour: skipping it there draws the same bytes in a fraction of the time.
+        near = [(sdf, role_color[role], x0 - px, x1 + px) for sdf, role, (x0, y0, x1, y1) in layers
+                if y0 - px <= by <= y1 + px]
         for i in range(n):
             bx = ((i + 0.5) / n - margin) / scale
             cover = min(max(0.5 - body(bx, by) / px, 0.0), 1.0)
@@ -125,10 +139,13 @@ def pixels(n, variante="app"):
                 row += b"\x00\x00\x00\x00"
                 continue
             color = body_color
-            for sdf, role in layers:
-                a = min(max(0.5 - sdf(bx, by) / px, 0.0), 1.0)
-                if a > 0:
-                    color = _mix(color, role_color[role], a)
+            for sdf, paint, left, right in near:
+                if left <= bx <= right:
+                    a = min(max(0.5 - sdf(bx, by) / px, 0.0), 1.0)
+                    if a == 1:  # _mix at full coverage gives paint itself, as integers
+                        color = paint
+                    elif a > 0:
+                        color = _mix(color, paint, a)
             row += bytes((*color, round(255 * cover)))
         rows.append(bytes(row))
     return rows

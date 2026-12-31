@@ -38,6 +38,43 @@ def test_files_kept_in_the_repository_are_what_the_source_draws():
         assert (ROOT / rel).read_bytes() == icono.png(side, variant), rel + ": run python3 tooling/icono.py --todo"
 
 
+def _every_shape_at_every_pixel(n, variante):
+    """icono.pixels as it drew before it skipped the shapes far from a pixel: every shape's distance at every pixel."""
+    sdf_of = {"bar": icono._bar, "card": icono._card}
+    layers = [(sdf_of[kind](*dims), role) for kind, dims, role in icono._dibujo()]
+    margin, radius = icono.VARIANTES[variante]
+    body = icono._rbox(0.5, 0.5, 0.5, 0.5, radius)
+    scale = 1 - 2 * margin
+    px = 1 / (n * scale)
+    rows = []
+    for j in range(n):
+        row = bytearray()
+        by = ((j + 0.5) / n - margin) / scale
+        body_color = icono._mix(icono.INK_TOP, icono.INK, min(max(by, 0.0), 1.0))
+        role_color = {"body": body_color, "mark": icono.BG, "faint": icono._mix(body_color, icono.BG, icono.FAINT)}
+        for i in range(n):
+            bx = ((i + 0.5) / n - margin) / scale
+            cover = min(max(0.5 - body(bx, by) / px, 0.0), 1.0)
+            if cover <= 0:
+                row += b"\x00\x00\x00\x00"
+                continue
+            color = body_color
+            for sdf, role in layers:
+                a = min(max(0.5 - sdf(bx, by) / px, 0.0), 1.0)
+                if a > 0:
+                    color = icono._mix(color, role_color[role], a)
+            row += bytes((*color, round(255 * cover)))
+        rows.append(bytes(row))
+    return rows
+
+
+def test_skipping_the_shapes_far_from_a_pixel_draws_the_same_bytes_in_every_variant_and_odd_sizes():
+    # The kept files cover some variants and sizes only; the .app's own variant is drawn when it is packaged.
+    for variante in icono.VARIANTES:
+        for n in (16, 17, 33, 64):
+            assert icono.pixels(n, variante) == _every_shape_at_every_pixel(n, variante), (variante, n)
+
+
 def test_extension_and_page_point_at_files_that_exist():
     manifest = json.loads((ROOT / "extension" / "manifest.json").read_text())
     named = set(manifest["icons"].values()) | set(manifest["action"]["default_icon"].values())
@@ -49,10 +86,11 @@ def test_extension_and_page_point_at_files_that_exist():
 
 
 def test_app_serves_tab_phone_icons_and_the_manifest_that_names_them(running):
-    for name, (side, variant) in icono.SERVIDOS.items():
+    for name in icono.SERVIDOS:
         status, headers, body = fetch(running.app.port, TAB_DIR + name)
         assert (status, headers["Content-Type"]) == (200, "image/png")
-        assert body == icono.png(side, variant)  # the committed file is what the source draws
+        # The committed file, which test_files_kept_in_the_repository_are_what_the_source_draws draws again.
+        assert body == (ROOT / "tooling" / "iconos" / name).read_bytes()
     assert fetch(running.app.port, TAB_DIR + "otro.png")[0] == 404
     status, headers, body = fetch(running.app.port, "/manifest.webmanifest")
     assert status == 200 and headers["Content-Type"] == "application/manifest+json"
