@@ -45,9 +45,9 @@ def test_the_run_names_the_processor_it_ran_on(tmp_path):
     cpuinfo.write_text("processor\t: 0\nvendor_id\t: AuthenticAMD\nmodel name\t: AMD EPYC 7763 64-Core Processor\n")
     assert ci_gate.processor(str(cpuinfo)) == "AMD EPYC 7763 64-Core Processor"
     assert ci_gate.processor(str(tmp_path / "missing")) != ""
-    assert ci_gate.measured("pull_request", 212.4, 4, "AMD EPYC 7763 64-Core Processor", 4) == (
-        "CI gate: 212 s of the 300 s pull-request budget, in 4 worker processes on 4 processors"
-        " (AMD EPYC 7763 64-Core Processor)")
+    assert ci_gate.measured("pull_request", 112.4, 4, "AMD EPYC 7763 64-Core Processor", 4) == (
+        f"CI gate: 112 s of the {ci_gate.PR_BUDGET_SECONDS} s pull-request budget, in 4 worker processes on 4"
+        " processors (AMD EPYC 7763 64-Core Processor)")
     assert ci_gate.measured("push", 640, 0, "arm64", 3) == "CI gate: 640 s, in one process on 3 processors (arm64)"
 
 

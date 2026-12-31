@@ -10,8 +10,10 @@ import time
 
 import pytest
 
-# The pull-request gate's budget for the pytest step, in seconds; AGENTS.md states the same number.
-PR_BUDGET_SECONDS = 300
+# The pull-request gate's budget for the pytest step, in seconds; AGENTS.md states the same number. In four worker
+# processes the run took 72 to 119 s on the hosted machines measured, the slowest an AMD EPYC 7763: the budget is
+# half again that slowest run, so a run that grows by half fails rather than passing unnoticed.
+PR_BUDGET_SECONDS = 180
 # Tests skipped on the Linux CI runner. Shrink-only: a run that skips more fails; lower it when fewer are skipped.
 # 116 before the five native send cases of tests/test_formulario_ventana.py, which need macOS and swiftc and run in `pruebas-mac`.
 LINUX_SKIP_BASELINE = 121

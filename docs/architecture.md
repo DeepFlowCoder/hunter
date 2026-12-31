@@ -195,9 +195,9 @@ Notes on the counts:
 `.github/workflows/pruebas.yml` runs on every pull request and every push to main.
 
 - A pull request runs the Linux job without the `browser` tests (`-m "not browser"`).
-  With them, the pytest step measured 286 s and 306 s against the 300 s budget
-  `tests/ci_gate.py` enforces on pull requests, so they run only on the push to main,
-  which runs everything.
+  With them, the pytest step measured 286 s and 306 s in one process against the 300 s
+  budget pull requests then had, so they run only on the push to main, which runs
+  everything.
 - A pull request's tests run in one worker process per processor (`pytest-xdist`,
   `-n auto --dist loadfile`, each test file whole in one worker); the push to main keeps
   one process. Hosted runners of one image come from machine pools of different speeds:
@@ -207,6 +207,10 @@ Notes on the counts:
   (`tests/seeded_private_folders.py`) gathers every worker's accesses, counting a worker
   that died as an access. Each CI run ends with a `CI gate:` line naming its time,
   workers and processor, so a slow run can be told from a slow machine.
+- The pull-request budget in `tests/ci_gate.py` is 180 s. In four workers the run took
+  72 to 119 s on the four processor models measured, on both runner images; the
+  budget is half again the slowest, so a run that grows by half fails instead of
+  hiding under a budget measured in one process.
 - The Linux job keeps every scratch file of the suite in RAM (`TMPDIR: /dev/shm` in its
   Tests step). SQLite and the state files sync each save to disk, and a hosted runner's
   disk sync time varies: on disk one commit's pytest step took 354 s and then 177 s on

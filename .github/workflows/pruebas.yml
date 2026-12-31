@@ -40,7 +40,7 @@ jobs:
       - name: Tests
         env:
           PREFILL_TEST_CHROME: /usr/bin/google-chrome
-          # Pull requests skip the browser tests to stay in the 300 s budget; the push to main runs them all.
+          # Pull requests skip the browser tests to stay in their budget (tests/ci_gate.py); the push to main runs them all.
           MARKER: ${{ github.event_name == 'pull_request' && 'not browser' || '' }}
           # A pull request runs the tests in one process per processor, each test file whole in one of them
           # (pytest-xdist): in one process the same tests took 190 s on some hosted machines and 300 s on others.
