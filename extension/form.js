@@ -22,7 +22,7 @@
     select: Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set,
   };
   let [controls, labels, readings] = [new Map(), new Map(), new Map()];  // readings: id -> the window's reading of the question (see read())
-  let appForm, appAction;  // the one form that holds every described control (null: none or several) and its destination then
+  let appForm, appAction, appPage;  // the one form that holds every described control (null: none or several) and its destination then; appPage: those controls sit in no form at all (a Workday step)
   let writingNow = [], guards = 0, watching = false;  // writingNow: the real controls of the question this script is writing: only their events are its own
   // One state per question, by its identity (text, field name, destination: a replaced node keeps it): the rule answer this script put
   // there as "action\nvalue" (null once it no longer stands), whether a rule's answer ever stood, who changed the answer last (null,
@@ -52,7 +52,7 @@
   addEventListener("input", (event) => { if (event.isTrusted && decided.has(event.target)) typedIn.add(event.target); }, true);
   addEventListener("change", (event) => { if (event.isTrusted && decided.has(event.target)) typedIn.add(event.target); }, true);
   let applicationPage; // the document address when the application was identified: a same-document navigation ends the reading
-  let vacancy; // {destinations}: the application addresses the app recognises for the chosen vacancy, sent with the answer
+  let vacancy, pageVacancy, pagePage; // {destinations}: the application addresses the app recognises for the chosen vacancy, sent with the answer; pageVacancy {page} and its address: the Workday step it named
 
   const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
   const norm = (text) => clean(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -255,7 +255,7 @@
     // A rule needs the page's application form to be certain: every described control sits in one and the same form, so the
     // address the door checked is that form's. Two forms (an alerts form beside it) or controls in none: nothing is written.
     const forms = new Set(out.flatMap((entry) => realControls(controls.get(entry.id)).map((el) => el.form)));
-    appForm = forms.size === 1 && !forms.has(null) ? [...forms][0] : null;
+    [appForm, appPage] = [forms.size === 1 && !forms.has(null) ? [...forms][0] : null, forms.size === 1 && forms.has(null)];
     appAction = appForm && appForm.getAttribute("action");
     return out;
   }
@@ -409,12 +409,12 @@
     const now = read(target, given);
     if (now.label !== d.label || now.key !== was.key || !sameList(now.items, was.items) || !sameList(now.peers, was.peers)) return false;
     if (JSON.stringify(now.usable) !== JSON.stringify(was.usable) || JSON.stringify(now.options) !== JSON.stringify(was.options)) return false;
-    if (!appForm || now.form !== appForm || now.action !== appAction || !now.sends || !items.every((el) => el.form === appForm)) return false;
+    if (appPage ? !win.onPage(items, given, page) : !appForm || now.form !== appForm || now.action !== appAction || !now.sends || !items.every((el) => el.form === appForm)) return false;
     if (d.category === "consent_required" && !now.required) return false;
     // The form hid the question, or the very option the rule would choose, while Hunter waited: nothing is written or marked.
     if (!now.shown || now.shown !== was.shown || (d.action === "fill" && !optionSeen(d, target))) return false;
     // The vacancy as this reading's answer named it, never one remembered from an earlier pass.
-    return Boolean(given) && win.isApplicationRoute(appAction, appForm, given);
+    return Boolean(given) && (appPage || win.isApplicationRoute(appAction, appForm, given));
   }
 
   // Whether the option a rule would choose is on screen: a radio or button, or the label of a radio the page styles away.
@@ -431,7 +431,7 @@
     // Chrome also counts the options of a disabled menu as :disabled; the spec, and so WebKit, may not.
     if (target instanceof HTMLSelectElement && target.matches(":disabled")) return false;
     if (of(readings.get(d.id).key).by || (d.action === "fill" && answered(target))) return false;
-    if (d.action !== "fill") return true;
+    if (d.action !== "fill" || wd.isDropdown(target)) return true;  // a Workday list's option is looked for when it opens
     // A Yes/No pair that shows its choice only by a class has no answer to read back, so what stands cannot be confirmed: it stays with the person.
     if (target instanceof HTMLElement && !(target instanceof HTMLInputElement || target instanceof HTMLSelectElement
         || target instanceof HTMLTextAreaElement) && !stateful(target)) return false;
@@ -618,14 +618,14 @@
   // A menu drawn by script or a button pair without a pressed state has no value to read back: it is judged as before, by being answered.
   const stateful = (target) => target instanceof HTMLElement && !(target instanceof HTMLInputElement || target instanceof HTMLSelectElement
     || target instanceof HTMLTextAreaElement) && Boolean(target.querySelector("button[aria-pressed], button[aria-checked]"));
-  const readable = (target) => target instanceof HTMLSelectElement || Array.isArray(target) || stateful(target)
+  const readable = (target) => target instanceof HTMLSelectElement || Array.isArray(target) || stateful(target) || wd.isDropdown(target)
     || (target instanceof HTMLInputElement && kindOf(target, "text") === "text");
   // The rule's answer still stands: a control the browser would send, the same question by the check made before the write, and
   // the chosen option still offered (an option in a disabled group counts as disabled).
   const stillApplied = (d, target, page, given) => Boolean(target && realControls(target).every((el) => el.isConnected && !el.matches(":disabled")))
     && sameQuestion(d, target, page, given)
     && !(target instanceof HTMLSelectElement && target.selectedOptions[0] && target.selectedOptions[0].matches(":disabled"))
-    && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && readable(target) && shownAnswer(target) === d.value);
+    && (d.action === "tick" ? target.checked : d.action === "off" ? !target.checked : d.action === "fill" && readable(target) && (wd.isDropdown(target) ? wd.chosen(target, d.choices || d.value) : shownAnswer(target) === d.value));
 
   // The window's marks are an attribute drawn by one style rule of this script, never an inline style: taking it off removes the
   // attribute and touches nothing the page drew. A rebuilt copy may carry the attribute, so it shows the mark until the next pass; an inline !important outline of the page wins over it.
@@ -679,7 +679,7 @@
         writingNow = target ? realControls(target) : [];  // this script's own events for this question are not the person's edits
         let done;
         try {
-          done = stale ? false : d.action === "fill" ? await fill(target, d.value, labels.get(d.id), () => stop(d) || replaced(), strict, rule, d.label || labels.get(d.id), pass)
+          done = stale ? false : d.action === "fill" ? await fill(target, rule && d.choices ? d.choices : d.value, labels.get(d.id), () => stop(d) || replaced(), strict, rule, d.label || labels.get(d.id), pass)
             : d.action === "tick" ? windowOnly && tick(d.id, target)
             : d.action === "off" ? windowOnly && boxIsUsable(d.id, target) && !target.checked  // «keep it off»: a box the page already ticked is the person's to settle
             : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
@@ -704,6 +704,7 @@
         vacancy = unsure ? undefined : given;
         applicationPage = unsure ? undefined : page;
       }
+      if (track && windowOnly) [pageVacancy, pagePage] = win.onPage([], given, page) ? [given, page] : [undefined, undefined];
     }
     // Only an answer that still shows the rule's option, after every write of this pass, is listed as done and kept as the rule's.
     for (const r of results) {
@@ -711,20 +712,21 @@
       if (!(windowOnly && r.origin === "regla" && r.done)) continue;
       const key = (readings.get(r.id) || {}).key;
       // A person's edit while Hunter waited on another field stays theirs even if they chose the saved value again.
-      if (!of(key).by && stillApplied(r, target, page, given)) { Object.assign(of(key), { rule: `${r.action}\n${r.value}`, ruled: true }); if (stateful(target)) followPair(key, target, r.value); }
+      if (!of(key).by && stillApplied(r, target, page, given)) { Object.assign(of(key), { rule: `${r.action}\n${r.value}`, ruled: true }); if (stateful(target) || wd.isDropdown(target)) followPair(key, target, r.choices || r.value); }
       else { r.done = false; unmark(target); }
     }
     return results;
   }
 
-  // A button pair's selection changed by the page itself after Hunter's write (the person's own press reaches edited first) leaves the rule's mark and row; this only reads the selection and never answers again.
+  // A button pair's selection changed by the page itself after Hunter's write (the person's own press reaches edited first), or a Workday list's answer changed from its list (drawn outside the button, so edited() never sees it: the person's when they opened the list themself), leaves the rule's mark and row; this only reads the selection and never answers again.
   function followPair(key, target, value) {
+    const [menu, opened] = [wd.isDropdown(target), wd.opened(target)];
     const watcher = new MutationObserver(() => setTimeout(() => {
       if (!of(key).rule) return watcher.disconnect();
-      if (shownAnswer(target) === value) return;
-      watcher.disconnect(); Object.assign(of(key), { by: "page", last: stateOf(target), rule: null }); correct(key, target, true);
+      if (menu ? wd.chosen(target, value) : shownAnswer(target) === value) return;
+      watcher.disconnect(); Object.assign(of(key), { by: opened() ? "person" : "page", last: stateOf(target), rule: null }); correct(key, target, true);
     }, 0));
-    for (const button of realControls(target)) watcher.observe(button, { attributes: true, attributeFilter: ["aria-pressed", "aria-checked", "class"] });
+    for (const button of realControls(target)) watcher.observe(button, menu ? { childList: true, subtree: true, characterData: true } : { attributes: true, attributeFilter: ["aria-pressed", "aria-checked", "class"] });
   }
 
   // Multi-step forms (Workday): when the page swaps in another step, call back
@@ -991,7 +993,7 @@
   // script never needs. The getters give it the live state of this script, never a copy.
   const win = typeof globalThis.MiBusquedaWindow === "function" ? globalThis.MiBusquedaWindow({
     get controls() { return controls; }, get labels() { return labels; }, get application() { return application; }, get entries() { return entries; }, get guards() { return guards; },
-    get applicationForm() { return applicationForm; }, get applicationPage() { return applicationPage; }, get vacancy() { return vacancy; },
+    get applicationForm() { return applicationForm; }, get applicationPage() { return applicationPage; }, get vacancy() { return vacancy; }, get pageVacancy() { return pageVacancy; }, get pagePage() { return pagePage; }, wd,
     get decided() { return decided; }, typedIn, digests, labelOf, EDITABLE, IGNORE, PAGE_ERRORS, SKIP, YES_NO, agentSafe, alone, answered, clean, common, nearby, norm, optionLabel, ownLabelText, quietText, seen, usable, visible }) : { expose: {} };
 
   globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, update, targetOf: (id) => controls.get(id) });

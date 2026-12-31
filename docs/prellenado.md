@@ -318,7 +318,7 @@ values of Mis datos. The extension never sends anything to a model.
   the role's own form.
   The bridge keeps watching for a form until the pass's 30 minutes end.
 - **Comprobar ahora (check on request).** The panel of the fill carries a **Comprobar ahora** button, only in the form
-  window's main document (`puente_ventana.js` passes `form.inspect` to `form.panel` when `window === window.top`; framed
+  window's main document (`puente_ventana.js` passes `form.check` to `form.panel` when `window === window.top`; framed
   documents are still filled but get no button, and the extension's panel has none either). Nothing runs on a timer or by
   itself: Hunter reads the page when you press it, shows one sentence headed «Última comprobación» and ending «Si cambias
   algo, vuelve a comprobar», and **presses nothing, writes nothing and sends nothing**; you press Siguiente and Enviar
@@ -339,6 +339,20 @@ values of Mis datos. The extension never sends anything to a model.
   (reCAPTCHA, Turnstile, a frame titled «captcha») or more than one sending button it asks for your help and never says
   «lista». If the reading itself fails, the old answer is replaced by «No pude comprobar esta página». While the fill
   still blocks submit events (1.5 s after its last write) it says Hunter is still filling. The check itself keeps no receipt; the form window's bridge (not the Chrome extension, which never presses Enviar) measures your own clicks, with or without a permit.
+- **A Workday step that has no form.** Once you are signed in, Workday draws each application step («My Information»,
+  «Voluntary Disclosures», «Review»…) in the page with no form element and sends it by script, so the form identity above
+  never holds there. The window then trusts the page and the frame instead of a form, and only when all of these hold:
+  the app named the step for this pass (`tooling/paso_workday.py`: the tenant's exact host with its own `wdN`, https on the
+  standard port, the saved posting's own path, a leading language segment aside, followed by `/apply/` and one of Workday's three
+  steps, and no other query than tracking tags), the document is the tab's main frame and still at that address (fragment
+  aside, and unchanged since the plan was asked for), its host has the shape of a Workday tenant, no password field exists anywhere in the page (the sign-in step
+  has one) and no visible control sits inside a form. A pass on such a page applies your standing answers (below) and its
+  panel offers **Comprobar ahora**, which reads every control of the page instead of a form's owner list: Workday's own menus
+  are named by their question, and a required one counts as missing while it shows «Select One». A step's buttons send by
+  script, so they are told apart by their text alone: «Save and Continue» makes it an intermediate step, one «Submit» (the
+  Review step) reads «Lista para tu clic», and any other button (Back, the header's language or account buttons) counts as
+  neither. Sending keeps the form identity alone: only the panel's own check (`check` in `form_window.js`) reads a step,
+  while `inspect`, the reading the send permit gets, and `finalButton` still need the form, and Hunter presses nothing there.
 - **The CV in the page's file field.** The window hands each PDF the plan attaches through WebKit's own file chooser: the
   bridge marks the field, the window calls into that frame as a user gesture so WebKit asks for the field's files
   (`showPicker`), and `VentanaFormulario` answers that one request, with no panel, with a copy of the PDF Hunter's server
@@ -423,7 +437,7 @@ Some questions `prefill.plan` always leaves to you: consents, voluntary demograp
 Mis datos → **Mis respuestas fijas** (`/prellenado/respuestas`, `tooling/respuestas_fijas_ui.py`) you decide once, by type,
 what the form window puts there. Nothing is saved for a type you leave on «Sin decidir», and nothing changes for the
 extension: `/llenar/valores` never applies them (`fill_plan(standing=False)` is its default; only `formulario_ui.llenar`
-passes `standing=True` for a known system's main frame; `fill_plan` then applies them only when `prefill.vacancy` says the page is the role's own posting or application page, the same strict check that gives the window its vacancy).
+passes `standing=True` for a known system's main frame; `fill_plan` then applies them only when `prefill.vacancy` says the page is the role's own posting or application page, the same strict check that gives the window its vacancy, or when `paso_workday.page` says it is one of the role's own Workday application steps, «A Workday step that has no form» above).
 
 - **What you can save.** Required consents (terms, privacy, data processing) and the truth certification: Sí or No.
   Marketing, SMS/WhatsApp and talent-pool opt-ins: No unless you say otherwise. An opt-in is recognised only as one whole statement: an optional lead («I agree to»), the act of receiving, subscribing or joining, what is received (marketing messages, SMS updates about your application, the talent community or job alerts) and at most «from us» or from the vacancy's own company; a question about the past, a second statement, another channel, a job offer inside a marketing or SMS permission, or a partner or affiliate as sender stays for you. A required consent needs the act of accepting besides the policy it names. Each demographic question (gender,
@@ -441,7 +455,14 @@ passes `standing=True` for a known system's main frame; `fill_plan` then applies
   demographic or salary question that asks about anything else, stay yours) and the saved answer **equals exactly one of the page's own options** after normalising case, accents and spacing
   («Prefiero no decir» matches the page's own decline option). A salary is chosen only from a menu or radio group's options
   that ask for the expected pay (never «current salary», never typed into free text). A label or option list the page cut
-  (500 characters, 100 options of 200) is never converted. Menus (react-select) list their options only when opened, so they stay yours.
+  (500 characters, 100 options of 200) is never converted. Menus (react-select) list their options only when opened, so they stay yours,
+  except Workday's own lists (`kind: menu`, `type: listbox`, read only on a Workday page): there the conversion carries `choices`,
+  the texts that say the saved answer (the decline wordings for «Prefiero no decir», the agreeing or the declining wordings for a
+  consent, the saved text otherwise), and `press()` opens that question's list and chooses the one option whose whole text is one of them, or
+  nothing (two such options, or none, leave it yours). The rule's mark stays only while the list's button shows one of those
+  texts; once it shows another, the mark and row go, noted as your change when you pressed that list yourself and as the
+  page's otherwise (a list opened with an arrow key alone counts as the page's). A Workday prompt (a search box) and any
+  other menu never convert.
 - **Checkboxes.** A lone checkbox gets `action: tick` for a saved Sí and `action: off` for a saved No (kept off; a box already
   ticked is reported as yours to fix).
 - **What never converts.** «¿Usaste IA?» and any label that mentions AI use; a legal text outside the saved types
@@ -452,8 +473,9 @@ passes `standing=True` for a known system's main frame; `fill_plan` then applies
   `describe()` read: the same page, label and options the plan judged, with every real control of the question (each radio,
   each Yes/No button) inside the page's one form. The form must also be the vacancy's own application form: it posts to the
   application address the door sent for that vacancy, by the same rule «Comprobar» uses, so a lone alerts form on the right
-  page gets nothing. If the described controls sit in no form or in more than one, or the form's destination changed since,
-  nothing is written. One reading of the question (`read()` in `form.js`) serves the decision, the check right before each
+  page gets nothing. On a Workday application step that has no form, the question's controls must instead sit in no form at
+  all, on the step the app named for this pass («A Workday step that has no form» above). If the described controls sit in
+  no form or in more than one, or the form's destination changed since, nothing is written. One reading of the question (`read()` in `form.js`) serves the decision, the check right before each
   write and the question's identity across steps (its text, field name and the form's destination, never its position); a
   button that sends the form elsewhere, or an option that became usable, ends the rule for that question. A group's legend or name counts only when the group holds this question's controls and no others, and a
   radio or checkbox added to its group after the reading (in any form) leaves the question to you. The control and its option
@@ -472,7 +494,7 @@ passes `standing=True` for a known system's main frame; `fill_plan` then applies
 Tests: `tests/test_respuestas_fijas.py` (each category on the Greenhouse and Lever fixtures and `greenhouse-reglas`: an unknown
 consent stays left, AI use never fills, salary for all roles refused), `tests/test_respuestas_fijas_ui.py` (the screen, the
 window's door, the receipt, the extension's door unchanged) and `tests/test_respuestas_fijas_browser.py`, `tests/test_respuestas_fijas_window_browser.py` and `tests/test_respuestas_fijas_marcas_browser.py` (the shipped
-`form.js` and `puente_ventana.js` in Chrome).
+`form.js` and `puente_ventana.js` in Chrome); a Workday step with no form: `tests/test_paso_workday.py` and `tests/test_paso_workday_browser.py`.
 
 ## Fases siguientes (no incluidas)
 
@@ -511,8 +533,9 @@ fuera de la lista (arriba) ya están.
 - A field whose label says it is for robots («This input is for robots only») is never filled and never listed as the
   person's to do, whatever kind of control it is: neither `form.js` nor `prefill.descriptors` lets it through (they share
   the words of `respuestas_datos.ROBOTS`, which a test ties). A real question that only mentions robots is kept.
-- A Workday step has no native form once the person is signed in (the page sends it by script), so the window's identity
-  check and the standing answers of Respuestas fijas do not reach those steps yet; only the saved answers above apply.
+- A Workday step has no native form once the person is signed in (the page sends it by script). The window identifies it by
+  its address and frame alone («A Workday step that has no form»), so the standing answers and «Comprobar ahora» reach it
+  only in the form window and only on a step of the role's own posting; the extension and the send permit still need a form.
 - Workday vuelve a llenar solo al aparecer un paso nuevo (o una pregunta nueva)
   mientras esa pestaña siga abierta desde que pulsaste **Llenar**, y solo
   controles que sigan vacíos: lo que ya escribiste o elegiste no se toca ni se
@@ -535,6 +558,9 @@ Pruebas:
   del service worker y su sonda de la inyección (solo tras pulsar, solo https,
   nunca LinkedIn).
 - `tests/test_prefill_workday.py`: Workday's menus and prompts in headless Chrome against `workday-menus.html`.
+- `tests/test_paso_workday.py`: which Workday addresses are a role's own application step, the standing answers'
+  `choices` for Workday's lists and the window's door; `tests/test_paso_workday_browser.py`: the shipped scripts in
+  Chrome on `workday-paso.html`, a formless step under a tenant's address (rule, marks, «Comprobar ahora», refusals).
 - `tests/test_prefill_extension.py`: Chrome sin interfaz contra páginas
   sintéticas de los ocho sistemas (más una de Greenhouse con listas
   react-select y botones Sí/No, y un Workday de dos pasos) en

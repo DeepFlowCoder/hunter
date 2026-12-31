@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Voluntary Disclosures · Example Co · Workday</title></head>
+<body>
+<!-- Synthetic page modeled on a Workday application step after sign-in: there is no form element, the questions sit in the page and
+     Save and Continue would send them by script. Menus are buttons (aria-haspopup=listbox) whose options are drawn in a role=listbox
+     only while open; a chosen option becomes the button's text and joins its name. Test data only. -->
+<header><button type="button" id="language" aria-label="English" aria-haspopup="listbox" aria-expanded="false" data-options="English|Español">English</button></header>
+<main id="step">
+<h2>Voluntary Disclosures</h2>
+<div class="field"><label class="label">Gender</label>
+  <button type="button" id="gender" aria-label="Gender Select One" aria-haspopup="listbox" aria-expanded="false" data-options="Male|Female|I don't wish to answer">Select One</button></div>
+<div class="field"><label class="label">Country</label>
+  <button type="button" id="country" aria-label="Country Select One Required" aria-haspopup="listbox" aria-expanded="false" data-options="Mexico|Canada">Select One</button></div>
+<div id="navigation"><button type="button" id="back">Back</button>
+  <button type="button" id="save-continue" data-automation-id="bottom-navigation-next-button">Save and Continue</button></div>
+</main>
+<script src="harness.js"></script>
+<script>
+// Workday draws a list only while its button is open and removes it once an option is chosen or another list is opened.
+function openList(host, texts, onChoose) {
+  document.querySelectorAll("ul[role=listbox]").forEach((n) => n.remove());
+  const list = document.createElement("ul");
+  list.setAttribute("role", "listbox");
+  for (const text of texts) {
+    const item = document.createElement("li");
+    item.setAttribute("role", "option");
+    item.textContent = text;
+    item.addEventListener("click", () => { onChoose(text); list.remove(); });
+    list.append(item);
+  }
+  host.after(list);  // drawn beside the control that opened it, inside the question's own container
+  return list;
+}
+for (const button of document.querySelectorAll("button[aria-haspopup=listbox]")) {
+  const name = button.getAttribute("aria-label");
+  [button.dataset.question, button.dataset.required] = [name.replace(/ Select One( Required)?$/, ""), String(/ Required$/.test(name))];
+}
+document.addEventListener("click", (event) => {
+  const button = event.target.closest && event.target.closest("button[aria-haspopup=listbox]");
+  if (!button) return;
+  button.setAttribute("aria-expanded", "true");
+  openList(button, button.dataset.options.split("|"), (text) => {
+    button.textContent = text;
+    button.setAttribute("aria-label", `${button.dataset.question} ${text}${button.dataset.required === "true" ? " Required" : ""}`);
+    button.setAttribute("aria-expanded", "false");
+  });
+});
+</script>
+</body>
+</html>
