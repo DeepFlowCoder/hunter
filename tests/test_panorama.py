@@ -32,7 +32,7 @@ def _point(n, stage=0, state="sin", company=None, title=None, **kw):
 
 @pytest.mark.parametrize("n, tracks, galaxy", [(1, 1, False), (11, 1, False), (12, 2, False), (48, 2, False), (49, 0, True), (96, 0, True)])
 def test_a_stage_has_the_tracks_its_count_asks_for(n, tracks, galaxy):
-    geo, placed = panorama.place([_point(i) for i in range(n)], 0)
+    geo, placed = panorama.place([_point(i) for i in range(n)])
     assert geo["galaxy"] is galaxy and len(placed) == n
     if galaxy:  # two arms: each seat's angle less its own spiral's turn leaves 0 or half a turn
         turn = lambda p: p["theta"] - 0.4 - (p["r"] - 0.217) * 2 * math.pi * 0.725 / 0.783  # noqa: E731
@@ -43,20 +43,122 @@ def test_a_stage_has_the_tracks_its_count_asks_for(n, tracks, galaxy):
 
 
 def test_the_two_tracks_turn_opposite_ways_and_the_arms_together():
-    _, placed = panorama.place([_point(i) for i in range(30)], 2)
+    _, placed = panorama.place([_point(i) for i in range(30)])
     outer, inner = [p for p in placed if p["ua"] == max(q["ua"] for q in placed)], [p for p in placed if p["ua"] < max(q["ua"] for q in placed)]
     assert {round(p["speed"], 5) for p in outer} == {round(-1 / 45, 5)} and {round(p["speed"], 5) for p in inner} == {round(1 / 25.7, 5)}
-    _, arms = panorama.place([_point(i) for i in range(60)], 0)
+    _, arms = panorama.place([_point(i) for i in range(60)])
     assert {p["speed"] for p in arms} == {-1 / 45}
 
 
 def test_every_point_sits_inside_its_own_stage_ellipse():
     for n in (5, 30, 96):
-        geo, placed = panorama.place([_point(i) for i in range(n)], 3)
+        geo, placed = panorama.place([_point(i) for i in range(n)], 0.69)
         for p in placed:
             assert ((p["x"] - geo["cx"]) / geo["a"]) ** 2 + ((p["y"] - geo["cy"]) / geo["b"]) ** 2 <= 1.0001
-    widths = [panorama.place([_point(i) for i in range(5)], s)[0]["a"] for s in range(7)]
-    assert [round(w / widths[0], 2) for w in widths] == [1.0, 0.87, 0.79, 0.69, 0.56, 0.43, 0.3]
+
+
+SAMPLE = [96, 12, 14, 8, 5, 3, 2]  # the seven stages of the 140 invented roles the journeys walk
+
+
+def test_an_orbit_is_as_wide_as_its_share_of_roles_at_its_stage_or_past_it():
+    """Proposal point 3: the band widths follow each stage's real share and the funnel narrows as it does."""
+    assert panorama.reached(SAMPLE) == [140, 44, 32, 18, 10, 5, 2]
+    widths = panorama.widths(SAMPLE)
+    assert widths[0] == 1.0 and widths[1] == pytest.approx(44 / 140) and widths[2] == pytest.approx(32 / 140)
+    assert widths == sorted(widths, reverse=True) and min(widths) == panorama.WIDTH_FLOOR  # the last stages keep a visible orbit
+    assert panorama.widths([0] * 7) == [panorama.WIDTH_FLOOR] * 7  # an empty search draws seven small dashed orbits
+    crowded = panorama.widths([100, 0, 11, 0, 0, 0, 0])[2]  # 11 of 111 roles, more than its share's orbit can seat
+    assert crowded > 11 / 111
+    geo, placed = panorama.place([_point(i) for i in range(11)], crowded)
+    gaps = [math.dist((p["x"], p["y"]), (q["x"], q["y"])) for p, q in zip(placed, placed[1:] + placed[:1])]
+    assert min(gaps) >= panorama.CLEAR * 0.99  # its points still stand apart, «Te toca» rings and all
+    for n in (5, 14, 30):  # a narrow orbit rounds out rather than lay its two tracks over each other
+        geo, placed = panorama.place([_point(i) for i in range(n)], panorama.fit(n))
+        assert min(math.dist((p["x"], p["y"]), (q["x"], q["y"])) for i, p in enumerate(placed) for q in placed[i + 1:]) >= panorama.SPACING * 0.99
+
+
+def test_each_band_after_the_first_says_how_many_of_the_stage_before_reached_it():
+    points = [_point(n, stage) for stage, count in enumerate(SAMPLE) for n in range(sum(SAMPLE[:stage]), sum(SAMPLE[:stage + 1]))]
+    page = panorama_ui.lane(points, {}, "tok", vistas.panorama_ver(), "estela")
+    bands = re.findall(r'<li><a class="band[^"]*"[^>]*aria-label="([^"]*)".*?</a></li>', page)
+    lines = [re.search(r"class=band-conv>([^<]*)<", b) for b in page.split("<li><a class=\"band")[1:]]
+    assert lines[0] is None and [m.group(1) for m in lines[1:]] == [
+        "44 de 140 llegaron", "32 de 44 llegaron", "18 de 32 llegaron", "10 de 18 llegaron", "5 de 10 llegaron", "2 de 5 llegaron"]
+    assert "Primera llamada, 8 oportunidades, 18 de 32 llegaron" in html.unescape(bands[3])
+    assert "class=band-conv" not in panorama_ui.lane([], {}, "tok", vistas.panorama_ver(), "estela")  # nothing reached nothing
+
+
+def test_por_decidir_draws_one_cluster_per_recommendation_with_its_count():
+    """Proposal point 2: Por decidir grouped by recommendation (Postular, Considerar, No pasa, Sin lectura) with a count
+    per group, in place of one spiral."""
+    recs = ["APPLY"] * 18 + ["CONSIDER"] * 30 + ["SKIP"] * 5 + ["SIN"] * 43
+    points = [_point(n, rec=rec) for n, rec in enumerate(recs)]
+    geo, placed = panorama.place_groups(points)
+    assert [(g["rec"], g["n"]) for g in geo["groups"]] == [("APPLY", 18), ("CONSIDER", 30), ("SKIP", 5), ("SIN", 43)]
+    assert len(placed) == 96 and len({p["key"] for p in placed}) == 96
+    for g in geo["groups"]:
+        mine = [p for p in placed if p["rec"] == g["rec"]]
+        assert {p["cx"] for p in mine} == {g["cx"]}  # one cluster per recommendation, turning about its own centre
+        for p in mine:  # inside its own ellipse and its own slot, so no two clusters mix
+            assert ((p["x"] - g["cx"]) / g["a"]) ** 2 + ((p["y"] - geo["cy"]) / (g["a"] * panorama.GROUP_RATIO)) ** 2 <= 1.0001
+            assert g["x"] <= p["x"] <= g["x"] + g["span"]
+    assert min(g["span"] for g in geo["groups"]) >= sum(g["span"] for g in geo["groups"]) / 5 * 0.99  # room for the smallest count
+    page = panorama_ui.lane(points, {}, "tok", vistas.panorama_ver(), "estela")
+    counts = re.search(r"<span class=band-groups[^>]*>(.*?)</span></span>", page).group(1)
+    assert re.findall(r"<b>(\d+)</b> ([^<]+)", counts) == [("18", "Postular"), ("30", "Considerar"), ("5", "No pasa"), ("43", "Sin lectura")]
+    assert "Por decidir, 96 oportunidades: 18 Postular, 30 Considerar, 5 No pasa, 43 Sin lectura" in page
+    zoom = panorama_ui.lane(points, {"etapa": "0"}, "tok", vistas.panorama_ver(), "estela").split("class=pano-zoom>")[1]
+    assert zoom.index("band-groups") < zoom.index("pano-search")  # the open stage's zoom is grouped the same way
+
+
+def _sample():
+    return [_point(n, stage, state="toca" if n % 7 == 0 else "sin", origin="r" if n % 5 == 0 else "b")
+            for stage, count in enumerate(SAMPLE) for n in range(sum(SAMPLE[:stage]), sum(SAMPLE[:stage + 1]))]
+
+
+def test_vista_is_one_menu_with_the_reading_the_pause_both_legends_and_the_saved_choices():
+    """Proposal point 4: «Pausar giro», what the label shows and the whole legend of colour and shape in one «Vista»
+    menu, which shares its row with the home's title and keeps nothing of it under the funnel."""
+    page = panorama_ui.lane(_sample(), {}, "tok", vistas.panorama_ver(), "estela", head="<h1>Tus oportunidades</h1>")
+    menu = re.search(r'<details class="menu pano-vista"><summary>(.*?)</summary>(.*?)</details>', page)
+    assert menu.group(1) == "Vista"
+    inside = menu.group(2)
+    spots = [inside.index(x) for x in ("Cada punto es una oportunidad", "data-pause", "class=pano-legend", "pano-shapes", "action=/panorama/ver")]
+    assert spots == sorted(spots)
+    assert re.findall(r"<legend>([^<]+)</legend>", inside) == list(panorama_ui.VER_LABELS.values())  # the four saved choices
+    shapes = re.search(r'<ul class="pano-legend pano-shapes"[^>]*>(.*?)</ul>', inside).group(1)
+    assert [html.unescape(w) for w in re.findall(r"</svg>([^<]+)</li>", shapes)] == [w for o, w in panorama.ORIGINS if o in "br"]
+    outside = page.replace(menu.group(0), "")
+    assert "data-pause" not in outside and "class=pano-legend" not in outside and "Cada punto es" not in outside
+    assert "pano-ver" not in page and page.index("Tus oportunidades") < page.index("pano-vista") < page.index("class=bands")
+    lit = panorama_ui.lane(_sample(), {"resalta": "toca"}, "tok", vistas.panorama_ver(), "estela")
+    assert '<summary>Vista <span class=pano-lit>· Te toca</span></summary>' in lit  # a highlight in force is named on the closed menu
+    still = panorama_ui.lane(_sample(), {}, "tok", {**vistas.panorama_ver(), "forma": "igual"}, "estela")
+    assert "pano-shapes" not in still  # one shape for all needs no key
+
+
+def test_the_homes_notices_fold_into_one_line_over_the_funnel_that_opens_with_a_tap():
+    """Proposal point 1: the notices and the search card become one line under the title that opens when tapped, so
+    the funnel starts on the first screen; with nothing in the funnel the line comes open."""
+    notices = [("Reconecta Gmail", "<p class=warn>Gmail se desconectó</p>"), ("Buscar vacantes nuevas", "<article class=dcard>la tarjeta</article>")]
+    page = panorama_ui.lane(_sample(), {}, "tok", vistas.panorama_ver(), "estela", head="<h1>Tus oportunidades</h1>", notices=notices)
+    line = re.search(r"<details class=pano-avisos( open)?><summary><span class=pano-avisos-t>([^<]*)</span></summary>(.*?)</details>", page)
+    assert line.group(1) is None and line.group(2) == "Reconecta Gmail · Buscar vacantes nuevas"
+    assert line.group(3) == '<div class=pano-avisos-body><p class=warn>Gmail se desconectó</p><article class=dcard>la tarjeta</article></div>'
+    assert page.index("pano-vista") < page.index("<details class=pano-avisos") < page.index("class=bands")
+    empty = panorama_ui.lane([], {}, "tok", vistas.panorama_ver(), "estela", notices=notices)
+    assert "<details class=pano-avisos open>" in empty
+    assert "<details class=pano-avisos" not in panorama_ui.lane(_sample(), {}, "tok", vistas.panorama_ver(), "estela")
+
+
+def test_the_search_card_folds_into_panoramas_line_and_stays_above_the_other_lanes(running):
+    b = running.browser
+    home = b.get("/")[2]
+    folded = home.split("<details class=pano-avisos>")[1].split("</details>")[0]
+    assert "data-card=search" in folded and home.count("data-card=search") == 1
+    assert html.unescape(re.search(r"<span class=pano-avisos-t>([^<]*)<", folded).group(1)) == "Buscar vacantes nuevas"
+    decide = b.get("/?carril=decidir")[2]
+    assert "data-card=search" in decide and "<details class=pano-avisos" not in decide
 
 
 def test_an_ellipse_is_filled_by_equal_length_not_equal_angle():
@@ -97,7 +199,8 @@ def test_hollow_and_ring_belong_to_their_states_only():
     pref = {"color": "estado", "forma": "origen", "agrupar": "juntas", "etiqueta": "empresa"}
     points = [_point(1, 1, "toca"), _point(2, 2, "empujon"), _point(3, 2, "marcha"), _point(4, 0, "pausa")]
     html = panorama_ui.lane(points, {}, "tok", pref, "estela")
-    assert html.split("pano-legend")[0].count("pn-ring") == 1 and html.split("pano-legend")[0].count("is-hollow") == 1 and html.split("pano-legend")[0].count("is-held") == 1
+    funnel = html.split("<ol class=bands>")[1].split("</ol>")[0]
+    assert funnel.count("pn-ring") == 1 and funnel.count("is-hollow") == 1 and funnel.count("is-held") == 1
     assert "<script" not in html and html.count("<li><a class=\"band") == 7
 
 

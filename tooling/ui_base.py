@@ -798,6 +798,7 @@ addEventListener('pageshow', event => {
     let moved = false;
     if (note && kept.slot >= 0 && cards.length) {
       if (cards[kept.slot]) cards[kept.slot].before(note); else cards[cards.length - 1].after(note);
+      for (let d = note.closest('details:not([open])'); d; d = d.closest('details:not([open])')) d.open = true;  // inside Panorama's folded notices it would be out of sight
       moved = true;
     } else if (note && kept.slot < 0 && form && form.getAttribute('action') === kept.action) {
       // A menu of next steps stays closed, or the step just taken would sit under the finger again.

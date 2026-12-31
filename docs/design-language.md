@@ -181,11 +181,12 @@ Preparar's Plan/Practicar/Repaso modes are `tabs_html`.
 The sidebar draws the current moment and the current view the same way (`--chip` with `--bar` text; the view is
 simply indented).
 
-**Órbitas** (`panorama_ui`, `panorama_css`): Panorama's drawing of a stage, a tapered ellipse of points (100 to 30 % wide
-over seven stages). Colour carries the state (or the fit), the shape the origin, a ring «Te toca», hollow «Sin respuesta»,
+**Órbitas** (`panorama_ui`, `panorama_css`): Panorama's drawing of a stage, an ellipse of points as wide as the stage's
+share of the roles that reached it, so the seven stages taper as the search does; Por decidir draws one cluster per
+recommendation with its count under it. Colour carries the state (or the fit), the shape the origin, a ring «Te toca», hollow «Sin respuesta»,
 a pause mark «En pausa»; the brightness of a point follows its place on the ellipse and never replaces any of those.
 Rules use only existing tokens (its own classes are `pn-`/`pano-`, beside the band's `.band`, `.disc` and `.orbit`), a band
-is one 56 px link, and one clock moves every ring in opposite senses. `panorama_ui._look` decides the look (colour and shape) of the funnel's points and of the miniatures of rows and the case strip; the legend explains the colour and shares the ring and pause mark `_marks` with them, and draws its own small figure. The far side of an orbit never drops below `panorama.DEPTH_MIN`.
+is one 56 px link, and one clock moves every ring in opposite senses. `panorama_ui._look` decides the look (colour and shape) of the funnel's points and of the miniatures of rows and the case strip; the legend explains the colour and shares the ring and pause mark `_marks` with them, and draws its own small figure; a second legend draws the shapes. Both, the reading sentence, «Pausar giro» and the saved choices live in one «Vista» menu, a flat panel over the funnel. The far side of an orbit never drops below `panorama.DEPTH_MIN`.
 
 **Empty place** (`empty_html(icon, title, sentence, action, heading="h2")`): a place's line icon at 32 px in
 `--muted` inside a 64 px `--sunken` circle, a `--t-lg` 500 title, one muted sentence on what fills it and where to

@@ -1,7 +1,8 @@
 """Panorama, the home's first lane: every opportunity as a point on a vertical funnel of seven stages (`panorama`).
 
-The server draws everything: one band per stage with its disc of points as SVG, the legend and the chosen stage's list
-as plain links, so the lane works without a script. A band is one link (the whole strip is the touch target, 44 px at
+The server draws everything: one band per stage with its disc of points as SVG, the «Vista» menu (pause, legend and the
+saved choices) and the chosen stage's list as plain links, so the lane works without a script. The home's notices fold
+into one line above the funnel (`notices_html`), open only while the funnel is empty. A band is one link (the whole strip is the touch target, 44 px at
 least); a point is never a target of its own, so no role is ever picked by how near a finger lands. The stage opens a
 list of company and position, ten rows and a fold, searched over the whole stage; each row links to the role's case by
 key. The page script (SCRIPT) only moves the points inside their own stage, on one clock, and highlights a row's point.
@@ -21,6 +22,7 @@ SHAPE_OF_ORIGIN = {"b": "c", "k": "d", "r": "s", "t": "t"}
 SHAPES = "cdst"
 COLOR_LEGEND = {"estado": panorama.STATES, "encaje": panorama.RECS}
 VER_LABELS = {"color": "Color", "forma": "Forma", "agrupar": "Agrupar", "etiqueta": "Etiqueta"}
+CONVERSION = "{} de {} llegaron"  # a band's stage-to-stage line: roles at this stage or past it, of those at the one before
 
 
 def lane_url(current, **changes):
@@ -85,7 +87,7 @@ def _tail(strength, r, comet, today):
 
 
 def _look(p, pref, kinds):
-    """The colour class and shape letter a point wears under the saved «Ver»; every drawing of a role (point, row,
+    """The colour class and shape letter a point wears under the saved «Vista»; every drawing of a role (point, row,
     case strip) takes them from here so they always mean the same thing."""
     cls = CLASS_OF_STATE[p["state"]] if pref["color"] == "estado" else CLASS_OF_REC[p["rec"]]
     kind = ("c" if pref["forma"] == "igual" else SHAPE_OF_ORIGIN[p["origin"]] if pref["forma"] == "origen"
@@ -110,7 +112,8 @@ def _point(p, pref, kinds, comet, state, detail=False):
         marks.append("is-hollow")
     if p["state"] == "pausa":
         marks.append("is-held")
-    move = (f' data-m=r data-f="{p["f"]:.5f}" data-a="{p["ua"]:.2f}" data-b="{p["vb"]:.2f}" data-s="{p["speed"]:.5f}"'
+    centre = f' data-cx="{p["cx"]:.1f}" data-cy="{p["cy"]:.1f}"' if "cx" in p else ""  # a Por decidir cluster's own
+    move = (f' data-m=r data-f="{p["f"]:.5f}" data-a="{p["ua"]:.2f}" data-b="{p["vb"]:.2f}" data-s="{p["speed"]:.5f}"{centre}'
             if p["mode"] == "ring" else
             f' data-m=a data-th="{p["theta"]:.5f}" data-r="{p["r"]:.4f}" data-a="{state["a"]:.2f}" data-b="{state["b"]:.2f}" '
             f'data-s="{p["speed"]:.5f}"')
@@ -122,15 +125,31 @@ def _point(p, pref, kinds, comet, state, detail=False):
             f'<title>{_e(title)}</title></g>')
 
 
-def _disc(points, stage, pref, kinds, comet, state, detail=False):
-    """One stage's disc: its rings and its points, as an SVG that scales to its cell."""
-    geo, placed = panorama.place(panorama.arrange(points, pref["agrupar"]), stage, detail=detail)
+def _disc(points, stage, pref, kinds, comet, state, detail=False, scale=1.0):
+    """One stage's disc: its rings and its points, as an SVG that scales to its cell. Por decidir's is its clusters by
+    recommendation with each one's count under it, in columns as wide as the clusters' slots."""
+    arranged = panorama.arrange(points, pref["agrupar"])
+    if stage == 0:
+        geo, placed = panorama.place_groups(arranged, detail=detail)
+        rings = geo["rings"]
+    else:
+        geo, placed = panorama.place(arranged, scale, detail=detail)
+        rings = [(geo["cx"], a, b) for a, b in (geo["rings"] or [(geo["a"], geo["b"])])]
     state = {**state, "a": geo["a"], "b": geo["b"]}
-    rings = "".join(f'<ellipse class=orbit cx="{geo["cx"]:.1f}" cy="{geo["cy"]:.1f}" rx="{a:.1f}" ry="{b:.1f}"/>'
-                    for a, b in (geo["rings"] or [(geo["a"], geo["b"])]))
+    orbits = "".join(f'<ellipse class=orbit cx="{cx:.1f}" cy="{geo["cy"]:.1f}" rx="{a:.1f}" ry="{b:.1f}"/>' for cx, a, b in rings)
     dots = "".join(_point(p, pref, kinds, comet, state, detail) for p in placed)
-    return (f'<svg class="disc{" zoom" if detail else ""}" viewBox="0 0 {geo["w"]} {geo["h"]}" aria-hidden=true focusable=false '
-            f'data-cx="{geo["cx"]:.1f}" data-cy="{geo["cy"]:.1f}">{rings}{dots}</svg>')
+    svg = (f'<svg class="disc{" zoom" if detail else ""}" viewBox="0 0 {geo["w"]} {geo["h"]:.1f}" aria-hidden=true focusable=false '
+           f'data-cx="{geo["cx"]:.1f}" data-cy="{geo["cy"]:.1f}">{orbits}{dots}</svg>')
+    if stage != 0:
+        return svg
+    columns = " ".join(f'{g["span"]:.1f}fr' for g in geo["groups"])
+    counts = "".join(f'<span><b>{g["n"]}</b> {_e(panorama.REC_WORDS[g["rec"]])}</span>' for g in geo["groups"])
+    return f'<span class=band-draw>{svg}<span class=band-groups style="grid-template-columns:{columns}">{counts}</span></span>'
+
+
+def _groups_said(points):
+    """Por decidir's counts by recommendation in words, for the band's name to a screen reader."""
+    return ", ".join(f'{len(ps)} {panorama.REC_WORDS[rec]}' for rec, ps in panorama.groups(points))
 
 
 def _mini(p, pref, kinds):
@@ -154,18 +173,25 @@ def _tag(p, pref):
             "nada": ""}[pref["etiqueta"]]
 
 
-def _band(i, points, pref, kinds, comet, q, state, tag_point, current):
+def _band(i, points, pref, kinds, comet, q, state, tag_point, current, scale, step):
+    """One stage's band: its name, count and label, its conversion from the stage before (`step`, (reached here,
+    reached there), none for Por decidir) and its disc, `scale` of the widest orbit wide. Por decidir is the big band:
+    its clusters take the band's whole width under its name."""
     n = len(points)
     name = panorama.STAGES[i]
     on = current == i
     tag = _tag(tag_point, pref) if tag_point else ""
-    label = f"{name}, {n} {'oportunidad' if n == 1 else 'oportunidades'}{', ' + tag if tag else ''}. Abrir su lista."
-    disc = _disc(points, i, pref, kinds, comet, state) if points else (
+    conversion = CONVERSION.format(*step) if step and step[1] else ""
+    groups = _groups_said(points) if i == 0 and points else ""
+    label = (f"{name}, {n} {'oportunidad' if n == 1 else 'oportunidades'}{': ' + groups if groups else ''}"
+             f"{', ' + conversion if conversion else ''}{', ' + tag if tag else ''}. Abrir su lista.")
+    disc = _disc(points, i, pref, kinds, comet, state, scale=scale) if points else (
         '<svg class=disc viewBox="0 0 300 56" aria-hidden=true focusable=false>'
-        f'<ellipse class="orbit empty" cx=150 cy=28 rx="{141 * panorama.WIDTHS[i]:.1f}" ry="{min(20.7, 141 * panorama.WIDTHS[i] * .38):.1f}"/></svg>')
-    return (f'<li><a class="band{" on" if on else ""}" href="{_e(lane_url(q, etapa=i, foco="", q=""))}#etapa" aria-label="{_e(label)}"'
-            f'{" aria-current=true" if on else ""}><span class=band-name><b>{_e(name)}</b><span class=band-n>{n}</span>'
-            f'<span class=band-tag data-rest="{_e(tag)}">{_e(tag)}</span></span>{disc}<span class=chev aria-hidden=true>›</span></a></li>')
+        f'<ellipse class="orbit empty" cx=150 cy=28 rx="{141 * scale:.1f}" ry="{min(20.7, 141 * scale * panorama.ROUND):.1f}"/></svg>')
+    line = f'<span class=band-conv>{_e(conversion)}</span>' if conversion else ""
+    return (f'<li><a class="band{" big" if i == 0 else ""}{" on" if on else ""}" href="{_e(lane_url(q, etapa=i, foco="", q=""))}#etapa" '
+            f'aria-label="{_e(label)}"{" aria-current=true" if on else ""}><span class=band-name><b>{_e(name)}</b><span class=band-n>{n}</span>'
+            f'{line}<span class=band-tag data-rest="{_e(tag)}">{_e(tag)}</span></span>{disc}<span class=chev aria-hidden=true>›</span></a></li>')
 
 
 def _legend(points, pref, q):
@@ -184,6 +210,19 @@ def _legend(points, pref, q):
                      f'<svg class="pn-mini c-{cls}{hollow}{" is-held" if pause else ""}" viewBox="-11 -11 22 22" aria-hidden=true '
                      f'focusable=false>{ring}<circle r=5.2 />{pause}</svg>{_e(words)}</a></li>')
     return f'<ul class=pano-legend aria-label="Qué significa cada color">{"".join(items)}</ul>' if items else ""
+
+
+def _shapes(points, pref, kinds):
+    """The key to the shapes under the saved «Forma»: each origin or type of role the funnel holds and its figure."""
+    if pref["forma"] == "origen":
+        entries = [(SHAPE_OF_ORIGIN[o], words) for o, words in panorama.ORIGINS if any(p["origin"] == o for p in points)]
+    elif pref["forma"] == "tipo":
+        entries = [(kinds.get(name, "c"), name) for name in sorted({p["profile"] for p in points if p["profile"]})]
+    else:
+        entries = []
+    items = "".join(f'<li><svg class="pn-mini c-ink" viewBox="-11 -11 22 22" aria-hidden=true focusable=false>'
+                    f'{_shape(kind, 5.2)}</svg>{_e(words)}</li>' for kind, words in entries)
+    return f'<ul class="pano-legend pano-shapes" aria-label="Qué significa cada forma">{items}</ul>' if items else ""
 
 
 def _rows(points, pref, kinds, q):
@@ -223,12 +262,29 @@ def _side(stage, in_stage, found, pref, kinds, comet, q, state):
             f'<input type=search name=q value="{_e(query)}" autocomplete=off></label><button>Buscar</button></form>{body}</section>')
 
 
-def _ver(csrf, pref):
+def _vista(csrf, pref, points, q, kinds, still):
+    """«Vista»: one menu with what explains and changes the drawing: the reading sentence, «Pausar giro» (not while the
+    funnel is still), the legend of colour (its entries highlight) and of shape, and the four saved choices. It is a
+    `details.menu`, so a saved choice reloads with the menu closed and its note at the top (ui_base.GUARD_SCRIPT). The
+    summary names a highlight in force, which is cleared from the same entry."""
+    lit = dict(COLOR_LEGEND[pref["color"]]).get(q.get("resalta", ""))
     groups = "".join(
         f'<fieldset><legend>{VER_LABELS[name]}</legend>{segmented_html(VER_LABELS[name], options, pref[name], name=name)}</fieldset>'
         for name, options in vistas.PANORAMA_VER.items())
-    return (f'<details class=pano-ver><summary>Ver</summary><form method=post action=/panorama/ver>{_hidden(csrf)}{groups}'
-            '<div class=row><button>Guardar</button></div></form></details>')
+    pause = "" if still else '<button type=button class=pano-pause data-pause hidden aria-pressed=false>Pausar giro</button>'
+    return (f'<details class="menu pano-vista"><summary>Vista{f" <span class=pano-lit>· {_e(lit)}</span>" if lit else ""}</summary>'
+            f'<div><p class=hint>{_reading(pref)}</p>{pause}{_legend(points, pref, q)}{_shapes(points, pref, kinds)}'
+            f'<form method=post action=/panorama/ver>{_hidden(csrf)}{groups}<div class=row><button>Guardar</button></div></form></div></details>')
+
+
+def notices_html(notices, open_):
+    """The home's notices folded into one line: each one's title in the summary, the notices themselves (warnings and
+    cards, with their own forms) inside. `open_` while the funnel is empty, when they are all there is to see."""
+    if not notices:
+        return ""
+    line = " · ".join(title for title, _ in notices)
+    return (f'<details class=pano-avisos{" open" if open_ else ""}><summary><span class=pano-avisos-t>{_e(line)}</span></summary>'
+            f'<div class=pano-avisos-body>{"".join(body for _, body in notices)}</div></details>')
 
 
 def _reading(pref):
@@ -239,10 +295,11 @@ def _reading(pref):
     return f"Cada punto es una oportunidad: el lugar dice la etapa, {color} y {shape}."
 
 
-def lane(points, q, csrf, pref, comet, kinds=None, case=None, notice=""):
+def lane(points, q, csrf, pref, comet, kinds=None, case=None, notice="", head="", notices=()):
     """The lane's body for these `points` (panorama.point dicts) and the request's query `q`. With `case` (a role's own
     case, already built) it takes the place of the stage list: the funnel stays, that role's point is lit and no stage is open.
-    `notice` (`said_html`) opens the side column."""
+    `notice` (`said_html`) opens the side column. `head` (the home's date and title) shares its row with «Vista», and
+    `notices` ((title, html) of each warning and card the home holds) fold into one line under it."""
     stages = panorama.by_stage(points)
     stage = None if case is not None else stage_of(q)
     kinds = _kinds(points, kinds)
@@ -253,17 +310,19 @@ def lane(points, q, csrf, pref, comet, kinds=None, case=None, notice=""):
              "resalta": q.get("resalta", "")}
     # The stage the funnel marks is where the role stands now; the stage in the address is only where the way back goes.
     current = stage if case is None else next((p["stage"] for p in points if p["key"] == q.get("k")), None)
+    counts = [len(s) for s in stages]
+    scales, reach = panorama.widths(counts), panorama.reached(counts)
     bands = "".join(_band(i, stages[i], pref, kinds, comet, q, state if i == stage else {**state, "q": None},
-                          panorama.arrange(stages[i], pref["agrupar"])[0] if stages[i] else None, current)
+                          panorama.arrange(stages[i], pref["agrupar"])[0] if stages[i] else None, current, scales[i],
+                          (reach[i], reach[i - 1]) if i else None)
                     for i in range(len(panorama.STAGES)))
     still = " data-still" if stage is not None or case is not None else ""
     side = (f'<section class=pano-side id=caso-lugar>{notice}{case}</section>' if case is not None else
             _side(stage, in_stage, found, pref, kinds, comet, q, state).replace(">", ">" + notice, 1) if stage is not None else
             f'<section class=pano-side>{notice}<p class="hint pano-hint">Toca una etapa para elegir una oportunidad por su nombre.</p></section>')
-    pause = "" if stage is not None or case is not None else '<button type=button class=pano-pause data-pause hidden aria-pressed=false>Pausar giro</button>'
-    head = (f'<div class=pano-bar><p class=hint>{_reading(pref)}</p>{pause}{_ver(csrf, pref)}</div>')
-    return (f'<section class=pano data-pano{still} aria-label="Panorama de tus oportunidades">{head}'
-            f'<div class=pano-grid><div class=pano-funnel><ol class=bands>{bands}</ol>{_legend(points, pref, q)}</div>{side}</div></section>')
+    top = f'<div class=pano-top>{head}{_vista(csrf, pref, points, q, kinds, bool(still))}</div>{notices_html(notices, not points)}'
+    return (f'<section class=pano data-pano{still} aria-label="Panorama de tus oportunidades">{top}'
+            f'<div class=pano-grid><div class=pano-funnel><ol class=bands>{bands}</ol></div>{side}</div></section>')
 
 
 def said_html(text, key, code, warn):
@@ -323,7 +382,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const collect = () => [...root.querySelectorAll('.pn-pt[data-m]')].map(el => {
   const svg = el.ownerSVGElement, d = el.dataset;
   return { el, svg, tail: el.querySelector('.pn-tl'), glow: el.querySelector('.pn-ring'), m: d.m, f: +d.f, th: +d.th, r: +d.r, a: +d.a, b: +d.b, s: +d.s,
-           cx: +svg.dataset.cx, cy: +svg.dataset.cy, x: 0, y: 0 };
+           cx: +(d.cx || svg.dataset.cx), cy: +(d.cy || svg.dataset.cy), x: 0, y: 0 };
 });
 let points = collect();
 const where = (p, t) => {
@@ -422,6 +481,15 @@ if (button) {
     button.textContent = paused ? 'Reanudar giro' : 'Pausar giro';
     root.classList.toggle('is-paused', paused); last = 0; wake();
   });
+}
+// «Vista» is a menu over the funnel: Escape closes it and gives the keyboard back to its summary, and a press anywhere
+// else closes it, so it never stays over the points by accident. Without a script it opens and closes on its summary.
+const vista = root.querySelector('.pano-vista');
+if (vista) {
+  vista.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && vista.open) { ev.preventDefault(); vista.open = false; vista.querySelector('summary').focus(); }
+  });
+  document.addEventListener('click', ev => { if (vista.open && !vista.contains(ev.target)) vista.open = false; });
 }
 reduced.addEventListener('change', () => { if (button) button.hidden = reduced.matches; last = 0; wake(); });
 document.addEventListener('visibilitychange', () => { last = 0; wake(); });

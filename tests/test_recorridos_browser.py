@@ -339,15 +339,19 @@ def test_a_link_that_cannot_be_opened_says_why_under_its_own_field_and_typing_ta
 
 def test_mail_that_shows_a_process_asks_and_yes_puts_it_in_en_curso_with_its_interview(mail_search, person):
     """Protects: a role Hunter has not in motion whose company wrote to the person asks «¿Es tu proceso?» on the home; nothing
-    is applied before the tap, and «Sí, es mi proceso» moves the role to the stage the mail proves, with the interview's day."""
+    is applied before the tap, and «Sí, es mi proceso» moves the role to the stage the mail proves, with the interview's day.
+    On Panorama the question waits in the one line of notices over the funnel, which names it and opens with a tap."""
     key = mail_search.info["keys"][2]
     person.go(mail_search, "/")
+    assert "1 pregunta del correo" in person.sees() and "¿Es tu proceso?" not in person.sees()
+    _tap(person, ".pano-avisos summary")
     seen = person.sees()
     assert "¿Es tu proceso?" in seen and "Primera llamada" in seen and "entrevista el lun 4 ene" in seen
     assert "postulaste fuera de Hunter el 20 nov 2026" in seen
     person.visit(f"/vacante?k={quoted(key)}")
     assert "Primera llamada" not in person.sees()  # asking applied nothing
     person.visit("/")
+    _tap(person, ".pano-avisos summary")
     person.navigated(lambda: person.press("Sí, es mi proceso"))
     assert "está en «Primera llamada»" in person.sees() and "¿Es tu proceso?" not in person.sees()
     person.visit(f"/?carril=curso&k={quoted(key)}")
@@ -384,11 +388,14 @@ def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_take
     assert before.keys() == after.keys() and sum(before[k][0] != after[k][0] for k in before) == 140
     assert all(before[k][1] == after[k][1] for k in before)  # turning never moves a role to another stage
     assert person.page.eval("new Set([...document.querySelectorAll('.pn-pt[data-m]')].map(e => e.style.getPropertyValue('--d'))).size") > 5  # depth dims the far side
+    _tap(person, ".pano-vista summary")  # «Pausar giro» lives in the Vista menu over the funnel
     _tap(person, "[data-pause]")
     time.sleep(0.3)
     held = _positions(person)
     time.sleep(1.0)
     assert _positions(person) == held
+    _tap(person, ".pano-vista summary")  # closing the menu leaves the points at rest
+    assert _positions(person) == held and not person.page.eval("document.querySelector('.pano-vista').open")
     _tap(person, ".band")
     person.page.wait("location.search.includes('etapa=0')")
     settle_page(person.page)
@@ -442,7 +449,8 @@ def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_take
     assert person.page.eval(REACHABLE_BACK)
     person.navigated(lambda: _tap(person, ".case [data-close-case]"))
     assert "etapa=0" in person.where() and "q=Lumbre" in person.where()
-    person.visit("/?carril=panorama")  # the legend's «En pausa» figure shows its mark, drawn and not only named
+    person.visit("/?carril=panorama")  # the legend's «En pausa» figure, in Vista, shows its mark, drawn and not only named
+    _tap(person, ".pano-vista summary")
     assert person.page.eval("getComputedStyle(document.querySelector('.pano-legend .glyph')).stroke") != "none"
 
 
@@ -489,7 +497,8 @@ def test_panorama_cases_in_motion_and_paused_keep_their_way_back_in_view_and_a_g
 def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_view(panorama, person):
     """Protects: the plan of Panorama (keyboard, reduced motion, works without a script, Ver kept after a reload): the
     arrows, Intro and Escape move between rows and open the fold, focus stops the turning and leaving it resumes, reduced
-    motion draws one still picture, the lists open without a script, and a saved Ver changes what is drawn and said."""
+    motion draws one still picture, the lists open without a script, and a choice saved in Vista changes what is drawn
+    and said."""
     _on_a_phone(person)
     person.go(panorama, "/?carril=panorama&etapa=1")
     person.page.eval("document.querySelectorAll('.pn-row')[0].focus()")
@@ -522,8 +531,11 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     counts = person.page.eval("[...document.querySelectorAll('.band-n')].map(e => +e.textContent)")
     assert counts == [96, 12, 14, 8, 5, 3, 2]  # the sample's seven stages, not only its 140 total
     assert person.page.eval("new Set([...document.querySelectorAll('.bands .pn-pt')].map(e => e.dataset.k)).size") == 140
+    _tap(person, ".pano-vista summary")
     _tap(person, "[data-pause]")
     assert person.page.eval("document.querySelector('[data-pause]').getAttribute('aria-pressed')") == "true"
+    _press(person, "Escape", "Escape", 27)  # Escape closes Vista and gives the keyboard back to its summary
+    assert person.page.eval("!document.querySelector('.pano-vista').open && document.activeElement === document.querySelector('.pano-vista summary')")
     time.sleep(0.4)
     stopped = _positions(person)
     time.sleep(0.6)
@@ -541,6 +553,7 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     assert person.page.eval(tag) == first["rest"]
     assert person.page.eval("document.querySelectorAll('.bands>li')[3].querySelector('.band-tag').textContent") == other["tag"]
     person.chrome.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 2, "y": 2}, person.page.session)
+    _tap(person, ".pano-vista summary")
     _tap(person, "[data-pause]")  # the same visit: Reanudar giro lets the points turn again
     assert person.page.eval("document.querySelector('[data-pause]').getAttribute('aria-pressed')") == "false"
     person.chrome.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 2, "y": 2}, person.page.session)
@@ -578,7 +591,7 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     assert first_title in person.page.eval("document.querySelector('#caso-t').textContent")  # the case's own heading, not the strip's
     sent = person.page.eval("[...document.querySelectorAll('.case form input[name=k]')].map(i => i.value)")
     assert sent and set(sent) == {first_row}  # every action of the received case is for the chosen role
-    # a saved Ver survives a reload and changes the drawing's explanation, its legend, the shapes and the labels
+    # a choice saved in Vista survives a reload and changes the drawing's explanation, its legend, the shapes and the labels
     person.visit("/?carril=panorama")
     shapes = ("Object.fromEntries([...document.querySelectorAll('.bands .pn-pt')].map(e => [e.dataset.k, (() => {"
               " const c = [...e.children].find(x => ['path', 'rect', 'circle'].includes(x.tagName) && !x.classList.contains('pn-ring') && !x.classList.contains('glyph'));"
@@ -591,10 +604,12 @@ def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_vie
     assert all(len(v) == 1 for v in by_origin.values()) and len(ordinary) == 1  # one figure per origin
     assert len({*ordinary, *by_origin["r"], *by_origin["k"]}) == 3  # and the three origins are three figures
     before = person.page.eval("[...document.querySelectorAll('.band-tag')].map(e => e.dataset.rest)")
-    person.page.eval("document.querySelector('.pano-ver').open = true; for (const [n, v] of [['color', 'encaje'], ['forma', 'tipo'], ['agrupar', 'tipo'], ['etiqueta', 'puntaje']])"
-                     " document.querySelector(`.pano-ver input[name=${n}][value=${v}]`).checked = true")
-    person.navigated(lambda: _tap(person, ".pano-ver button"))
+    person.page.eval("document.querySelector('.pano-vista').open = true; for (const [n, v] of [['color', 'encaje'], ['forma', 'tipo'], ['agrupar', 'tipo'], ['etiqueta', 'puntaje']])"
+                     " document.querySelector(`.pano-vista input[name=${n}][value=${v}]`).checked = true")
+    person.navigated(lambda: _tap(person, ".pano-vista form button"))
+    assert not person.page.eval("document.querySelector('.pano-vista').open")  # a saved choice comes back with the menu closed
     person.visit("/?carril=panorama")
+    _tap(person, ".pano-vista summary")  # the drawing's explanation and both legends are in Vista
     legend = person.page.eval("document.querySelector('.pano-legend').textContent")
     assert "su encaje con tu búsqueda" in person.sees() and "Te toca" not in legend and ("Considerar" in legend or "Postular" in legend)
     assert "la forma el tipo de puesto" in person.sees()
