@@ -67,6 +67,7 @@ class Views:
                 f'de inicio, {grouping.DEFAULT_WINDOW}.</span><div class=row><button>Guardar</button></div></form>')
         view = (f'<form method=post action=/ajustes/vistas>{_hidden(h.sess["csrf"])}<h3>Cómo ver tu búsqueda</h3>'
                 f'<fieldset><legend>Historial</legend>{segmented_html("Historial", vistas.HISTORIAL_AGRUPAR, vistas.historial_agrupar(), name="agrupar")}</fieldset>'
+                f'<fieldset><legend>Al abrir Hunter</legend>{segmented_html("Al abrir Hunter", vistas.PANORAMA_ABRE, vistas.panorama_abre(), name="abre")}</fieldset>'
                 '<div class=row><button>Guardar</button></div></form>')
         lab = (f'<details><summary>Opciones de prueba</summary>'
                '<p>Muestra el Laboratorio en Ajustes. Esto no cambia cómo se califican las vacantes.</p>'
@@ -230,8 +231,8 @@ class Views:
 
     def vistas(self, h, form):
         try:
-            vistas.save(form.get("agrupar", ""))
-            h._flash("ok", "Guardado: Historial se ordena como elegiste.")
+            vistas.save_settings(form.get("agrupar", ""), form.get("abre"))
+            h._flash("ok", "Guardado: Historial y el inicio quedan como elegiste.")
         except (ValueError, OSError) as error:
             h._flash("err", str(error))
         h._redirect("/ajustes")

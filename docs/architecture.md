@@ -11,7 +11,7 @@ no folder has moved to fit the groups.
 Each module is `tooling/<name>.py`. The groups are a reading guide, not folders: a
 module belongs to the group that matches what it does.
 
-### Screens and text (57)
+### Screens and text (63)
 
 Views, HTML builders and shared rendering: every screen the person sees, plus the
 labels, CSS, navigation tables and presentation-only wording behind them.
@@ -22,7 +22,7 @@ labels, CSS, navigation tables and presentation-only wording behind them.
 `ensayo_ui`, `envio_ui`, `fill_window`, `fit_review_ui`, `fit_ui`, `flow_html`, `formulario_ui`,
 `gmail_guide_ui`, `hidden_css`, `historial_ui`, `home_ui`, `inicio_ui`,
 `intake_assets`, `intake_ui`, `library_css`, `memoria_css`, `memoria_ui`,
-`oferta_ui`, `panels_html`, `perfil_publico_ui`, `phone_guide_ui`, `phone_ui`,
+`oferta_ui`, `panels_html`, `panorama`, `panorama_css`, `panorama_ui`, `perfil_publico_ui`, `phone_guide_ui`, `phone_ui`,
 `por_enviar_ui`, `prefill_ui`, `prep_ui`, `proceso_ui`, `profile_summary_ui`,
 `profile_ui`, `recordings_ui`, `referrals_ui`, `respuestas_fijas_ui`, `settings_ui`, `sources_css`,
 `sources_rows_ui`, `sources_ui`, `survey_ui`, `ui_base`, `ui_text`, `vacante_ui`,
@@ -135,7 +135,7 @@ package checks and release probes.
 
 | Rule | Test | Limit today |
 |---|---|---|
-| A screen is imported only by `app` or another screen | `tests/test_module_boundaries.py` | 43 modules in `SCREENS`; 7 exceptions, shrink-only |
+| A screen is imported only by `app` or another screen | `tests/test_module_boundaries.py` | 49 modules in `SCREENS`; 7 exceptions, shrink-only |
 | No tooling module imports `app` | `tests/test_module_boundaries.py` | none |
 | Module-level imports have no cycles | `tests/test_module_boundaries.py` | none |
 | Function-level cycles do not grow | `tests/test_module_boundaries.py` | 2 listed sets, shrink-only |
@@ -146,11 +146,11 @@ package checks and release probes.
 
 Notes on the counts:
 
-- The screen group has 56 modules, while `SCREENS` in `tests/test_module_boundaries.py`
-  names 43. The ten stylesheet and script modules (`ajustes_css`, `caso_css`, `en_curso_css`,
-  `fill_window`, `hidden_css`, `intake_assets`, `library_css`, `memoria_css`,
-  `sources_css`, `week_css`) and `formulario_ui`, `ui_text` and `vistas` sit in the
-  screen group but are not in that set.
+- The screen group has 63 modules, while `SCREENS` in `tests/test_module_boundaries.py`
+  names 49 (`vacante_html` among them sits in another group). The eleven stylesheet and script modules (`ajustes_css`,
+  `caso_css`, `en_curso_css`, `fill_window`, `hidden_css`, `intake_assets`, `library_css`, `memoria_css`,
+  `panorama_css`, `sources_css`, `week_css`) and `formulario_ui`, `panorama` (data and geometry, no HTML), `ui_text`
+  and `vistas` sit in the screen group but are not in that set.
 - The screen test allows seven logic-to-screen imports: `app_core` → `ui_base`,
   `copiloto` → `flow_html`, `llm_jobs` → `bank_ui`, `profile_edit` → `fit_ui` and
   `ui_base`, `survey` → `fit_ui`, and `targets_edit` → `ui_base`.

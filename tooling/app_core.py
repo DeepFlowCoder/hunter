@@ -195,6 +195,11 @@ def decided(profiles, targets_path=None, memo=None) -> list[dict[str, Any]]:
             for r in _roles(rows, targets_path) if r["jd_path"]]
 
 
+def enriched(rows, targets_path=None) -> list[dict[str, Any]]:
+    """`rows` as the listings draw them: folder, posting, source, whether the person brought it and who they know there."""
+    return _roles(rows, targets_path)
+
+
 def in_progress() -> list[dict[str, Any]]:
     """Every role with a stage or a message of yours."""
     tracked = {x["key"] for x in outreach.records()}

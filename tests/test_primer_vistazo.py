@@ -36,7 +36,7 @@ def test_the_value_profile_offer_stays_one_row_under_the_lane_while_its_conditio
     assert inicio_ui.Views._offer(without_lists, True) == ""  # a first start offers the profile in its own «Empecemos» card
     with_lists = H([("test", {"fit": {"do": ["Program Manager"], "strengths": ["SQL"]}})])
     assert inicio_ui.Views._offer(with_lists, False) == ""  # condition met: the row goes
-    main = _main(running.browser.get("/")[2])  # the synthetic search's profile has no lists yet
+    main = _main(running.browser.get("/?carril=decidir")[2])  # the synthetic search's profile has no lists yet
     assert main.count("data-offer=valor") == 1 and main.index("id=deck") < main.index(shown) and main.endswith(shown)
 
 

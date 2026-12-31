@@ -28,8 +28,8 @@ STARTUP = 240  # seconds Hunter's server takes to build the synthetic search and
 class Hunter:
     """One Hunter server over its own home: `synthetic` is the search of tests/measure_ux.py, `empty` a new Mac."""
 
-    def __init__(self, mode, home):
-        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    def __init__(self, mode, home, **env_extra):
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", **env_extra}
         self.proc = subprocess.Popen([sys.executable, str(ROOT / "tests" / "recorridos_server.py"), mode, str(home)],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      text=True, cwd=ROOT, env=env)
@@ -71,6 +71,29 @@ def synthetic(tmp_path_factory):
 @pytest.fixture(scope="module")
 def mail_search(tmp_path_factory):
     server = Hunter("correo", tmp_path_factory.mktemp("correo"))
+    yield server
+    server.stop()
+
+
+@pytest.fixture(scope="module")
+def panorama(tmp_path_factory):
+    server = Hunter("panorama", tmp_path_factory.mktemp("panorama"))
+    yield server
+    server.stop()
+
+
+@pytest.fixture
+def fresh_panorama(tmp_path_factory):
+    """Its own server: a test that decides a role must not change the counts the shared one's journeys read."""
+    server = Hunter("panorama", tmp_path_factory.mktemp("panorama-fresh"))
+    yield server
+    server.stop()
+
+
+@pytest.fixture
+def unpreparable_panorama(tmp_path_factory):
+    """Its own server whose Postular is saved but whose folder cannot be prepared."""
+    server = Hunter("panorama", tmp_path_factory.mktemp("panorama-broken"), RECORRIDOS_BROKEN_NOTE="1")
     yield server
     server.stop()
 
@@ -329,3 +352,435 @@ def test_mail_that_shows_a_process_asks_and_yes_puts_it_in_en_curso_with_its_int
     assert "está en «Primera llamada»" in person.sees() and "¿Es tu proceso?" not in person.sees()
     person.visit(f"/?carril=curso&k={quoted(key)}")
     assert "Primera llamada" in person.sees() and "del correo: entrevista el lun 4 ene, 14:00 America/Monterrey" in person.sees()
+
+
+def _tap(person, selector, index=0):
+    """Presses the middle of an element with a real mouse press at its screen coordinates, as a finger would."""
+    spot = person.page.eval(
+        f"(() => {{ const e = document.querySelectorAll({json.dumps(selector)})[{index}]; e.scrollIntoView({{block: 'center'}});"
+        " const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()")
+    for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
+        person.chrome.send("Input.dispatchMouseEvent", {"type": kind, "x": spot["x"], "y": spot["y"], "button": "left",
+                                                         "buttons": 0 if kind == "mouseReleased" else 1, "clickCount": 1}, person.page.session)
+
+
+def _positions(person):
+    return person.page.eval("Object.fromEntries([...document.querySelectorAll('.pn-pt[data-m]')]"
+                            ".map(e => [e.dataset.k, [e.getAttribute('transform'), [...document.querySelectorAll('.bands>li')].findIndex(li => li.contains(e))]]))")
+
+
+def test_panorama_with_140_roles_finds_both_lumbre_jobs_opens_each_case_and_takes_the_right_step(panorama, person):
+    """Protects: the plan of Panorama (public issue «Panorama: show every opportunity as a point on a seven-stage
+    funnel»): 140 invented roles turn inside their own stage and rest on pause; a person taps the stage by its screen
+    position, searches the whole stage for Lumbre, opens each of the two jobs from its row to its own case, comes back to
+    the same search and takes the step on the right one."""
+    person.chrome.send("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 900, "deviceScaleFactor": 1, "mobile": False},
+                       person.page.session)
+    person.go(panorama, "/")
+    assert "Panorama" in person.sees() and person.page.eval("document.querySelectorAll('.pn-pt').length") == 140
+    before = _positions(person)
+    time.sleep(1.5)
+    after = _positions(person)
+    assert before.keys() == after.keys() and sum(before[k][0] != after[k][0] for k in before) == 140
+    assert all(before[k][1] == after[k][1] for k in before)  # turning never moves a role to another stage
+    assert person.page.eval("new Set([...document.querySelectorAll('.pn-pt[data-m]')].map(e => e.style.getPropertyValue('--d'))).size") > 5  # depth dims the far side
+    _tap(person, "[data-pause]")
+    time.sleep(0.3)
+    held = _positions(person)
+    time.sleep(1.0)
+    assert _positions(person) == held
+    _tap(person, ".band")
+    person.page.wait("location.search.includes('etapa=0')")
+    settle_page(person.page)
+    person.page.eval("document.querySelector('.pano-search input[name=q]').focus()")
+    person.chrome.send("Input.insertText", {"text": "Lumbre"}, person.page.session)
+    person.navigated(lambda: [person.chrome.send("Input.dispatchKeyEvent", {"type": kind, "key": "Enter", "code": "Enter", "text": "\r", "windowsVirtualKeyCode": 13}, person.page.session) for kind in ("keyDown", "keyUp")])
+    rows = person.page.eval("[...document.querySelectorAll('.pn-row')].map(a => a.textContent)")
+    assert len(rows) == 2 and all("Lumbre" in r for r in rows) and "Group Program Manager" in rows[0] + rows[1]
+    assert person.page.eval("document.querySelectorAll('.pn-pt.is-hit').length") == 4  # two points, drawn in the funnel and in the zoom
+    cases = []
+    for number in range(2):
+        person.navigated(lambda: _tap(person, ".pn-row", number))
+        cases.append((person.where(), person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').textContent")))
+        assert "‹ Panorama" in person.sees()
+        # the opened role's strip and title are in view on arrival, without the page being scrolled by the test
+        assert person.page.eval("(() => { const r = document.querySelector('.pano-back').getBoundingClientRect(); return r.top >= -1 && r.bottom <= innerHeight; })()")
+        # a stage name in focus is not the deck: its arrow keys decide nothing for the open role
+        person.page.eval("document.querySelector('.band').focus()")
+        _press(person, "ArrowLeft", "ArrowLeft", 37)
+        time.sleep(0.4)  # longer than a card's flight (250 ms): a decided card would be gone by now
+        assert person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"] .deck-title').textContent") == cases[-1][1]
+        assert person.page.eval("document.querySelectorAll('.deck-card[data-leaving]').length") == 0
+        assert person.page.eval("document.querySelector('.deck-say').textContent.trim()") == ""  # nothing was decided
+        person.navigated(lambda: _tap(person, ".pano-back a"))
+        assert "q=Lumbre" in person.where() and "etapa=0" in person.where() and person.page.eval("Boolean(document.querySelector('.pn-row.on'))")
+        # coming back leaves the keyboard on the row that was opened, in view
+        assert person.page.eval("document.activeElement === document.querySelector('.pn-row.on')")
+        assert person.page.eval("(() => { const r = document.activeElement.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()")
+    assert cases[0][0] != cases[1][0] and "Group Program Manager" in cases[0][1] and "Strategy Program Manager" in cases[1][1]
+    second = cases[1][0]
+    person.visit(second)
+    person.navigated(lambda: person.page.eval("document.querySelector('button[name=d][value=despues]').click()"))
+    person.visit("/?carril=despues")
+    assert "Strategy Program Manager" in person.sees() and "Group Program Manager" not in person.sees()
+    person.visit("/?carril=panorama&etapa=0&q=Lumbre")
+    assert person.page.eval("document.querySelectorAll('.pn-row').length") == 2  # the paused one still waits in Por decidir's stage, as En pausa
+    person.visit("/?carril=panorama&etapa=0")
+    wanted = person.page.eval("(() => { const d = document.querySelector('.plist details'); d.open = true; return document.querySelectorAll('.pn-row')[10].dataset.k; })()")
+    person.navigated(lambda: _tap(person, ".pn-row", 10))  # the eleventh row sits in the fold and opens its own case
+    assert wanted in person.page.eval("decodeURIComponent(location.search)")
+    assert person.page.eval("document.querySelectorAll('.pano .bands>li').length") == 7  # a role to decide also opens inside Panorama
+    person.navigated(lambda: _tap(person, ".pano-back a"))
+    assert person.page.eval("document.activeElement.dataset.k") == wanted and person.page.eval("document.querySelector('.plist details').open")
+    # the paused Lumbre role waits in Por decidir's stage as «En pausa» and opens its own Después sheet
+    person.visit("/?carril=panorama&etapa=0&q=Lumbre")
+    held = person.page.eval("[...document.querySelectorAll('.pn-row')].findIndex(a => a.textContent.includes('En pausa'))")
+    assert held >= 0
+    person.navigated(lambda: _tap(person, ".pn-row", held))
+    assert "carril=despues" in person.where() and "Strategy Program Manager" in person.page.eval("document.querySelector('.case').textContent")
+    assert person.page.eval(FUNNEL_IN_VIEW)  # the case sits where the list was, with the funnel and its points around it
+    assert person.page.eval(REACHABLE_BACK)
+    person.navigated(lambda: _tap(person, ".case [data-close-case]"))
+    assert "etapa=0" in person.where() and "q=Lumbre" in person.where()
+    person.visit("/?carril=panorama")  # the legend's «En pausa» figure shows its mark, drawn and not only named
+    assert person.page.eval("getComputedStyle(document.querySelector('.pano-legend .glyph')).stroke") != "none"
+
+
+FUNNEL_IN_VIEW = ("document.querySelectorAll('.pano .bands>li').length === 7 && document.querySelectorAll('.pano .pn-pt').length > 100"
+                  " && document.querySelectorAll('.pano-side .case').length === 1 && document.querySelectorAll('.pano .pn-row').length === 0"
+                  " && document.querySelectorAll('.pn-pt.is-focus').length > 0")
+REACHABLE_BACK = ("(() => { const a = document.querySelector('.case .pano-back a'); a.scrollIntoView({block: 'center'});"
+                  " const r = a.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);"
+                  " return Boolean(top && a.contains(top)); })()")
+
+
+def _press(person, key, code, vk):
+    """One real key press at the page's focus."""
+    for kind in ("keyDown", "keyUp"):
+        person.chrome.send("Input.dispatchKeyEvent", {"type": kind, "key": key, "code": code, "windowsVirtualKeyCode": vk}, person.page.session)
+
+
+def _active(person):
+    return person.page.eval("document.activeElement.dataset.k || document.activeElement.className")
+
+
+def _on_a_phone(person):
+    person.chrome.send("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 900, "deviceScaleFactor": 1, "mobile": False},
+                       person.page.session)
+
+
+def test_panorama_cases_in_motion_and_paused_keep_their_way_back_in_view_and_a_gone_key_shows_no_actions(panorama, person):
+    """Protects: the plan of Panorama («Choosing by name»): a role in motion or paused opens its own sheet from its row,
+    the way back sits in the sheet where a finger reaches it, and a key that left the list shows no role's actions."""
+    _on_a_phone(person)
+    person.go(panorama, "/?carril=panorama&etapa=1")
+    assert person.page.eval("document.querySelectorAll('.pn-row').length") > 0
+    wanted = person.page.eval("document.querySelector('.pn-row').dataset.k")
+    person.navigated(lambda: _tap(person, ".pn-row", 0))
+    assert "carril=curso" in person.where() and wanted in person.page.eval("decodeURIComponent(location.search)")
+    assert person.page.eval(REACHABLE_BACK)  # the strip is not under the sheet's own fixed background
+    person.navigated(lambda: _tap(person, ".case .pano-back a"))
+    assert _active(person) == wanted
+    stale = person.page.eval("document.querySelector('.pn-row').dataset.k")  # a role of this stage, asked for in another lane
+    person.visit(f"/?carril=despues&k={quoted(stale)}&desde=panorama&etapa=1")
+    assert "ya salió de esta lista" in person.sees() and person.page.eval("document.querySelectorAll('section.case').length") == 0
+
+
+def test_panorama_keyboard_focus_reduced_motion_without_a_script_and_a_saved_view(panorama, person):
+    """Protects: the plan of Panorama (keyboard, reduced motion, works without a script, Ver kept after a reload): the
+    arrows, Intro and Escape move between rows and open the fold, focus stops the turning and leaving it resumes, reduced
+    motion draws one still picture, the lists open without a script, and a saved Ver changes what is drawn and said."""
+    _on_a_phone(person)
+    person.go(panorama, "/?carril=panorama&etapa=1")
+    person.page.eval("document.querySelectorAll('.pn-row')[0].focus()")
+    _press(person, "ArrowDown", "ArrowDown", 40)
+    second = person.page.eval("document.querySelectorAll('.pn-row')[1].dataset.k")
+    assert _active(person) == second
+    _press(person, "ArrowUp", "ArrowUp", 38)
+    assert _active(person) == person.page.eval("document.querySelectorAll('.pn-row')[0].dataset.k")
+    _press(person, "Escape", "Escape", 27)
+    assert person.page.eval("document.activeElement.classList.contains('band') && document.activeElement.classList.contains('on')")
+    person.page.eval("document.querySelectorAll('.pn-row')[0].focus()")
+    person.navigated(lambda: _press(person, "Enter", "Enter", 13))
+    assert "carril=curso" in person.where()
+    person.visit("/?carril=panorama&etapa=0")
+    person.page.eval("document.querySelectorAll('.pn-row')[9].focus()")
+    _press(person, "ArrowDown", "ArrowDown", 40)  # the eleventh row waits in the closed fold and opens with the arrow
+    assert person.page.eval("document.querySelector('.plist details').open && document.activeElement === document.querySelectorAll('.pn-row')[10]")
+    # focus on a stage stops the turning; leaving it lets it turn again
+    person.visit("/?carril=panorama")
+    person.page.eval("document.querySelector('.band').focus()")
+    time.sleep(0.6)
+    held = _positions(person)
+    time.sleep(0.8)
+    assert _positions(person) == held
+    person.page.eval("document.activeElement.blur()")
+    time.sleep(1.2)
+    assert _positions(person) != held
+    # paused, the pointer on a point other than the band's example writes that point's own label in the band, and moving
+    # to another band gives the first its resting label back
+    counts = person.page.eval("[...document.querySelectorAll('.band-n')].map(e => +e.textContent)")
+    assert counts == [96, 12, 14, 8, 5, 3, 2]  # the sample's seven stages, not only its 140 total
+    assert person.page.eval("new Set([...document.querySelectorAll('.bands .pn-pt')].map(e => e.dataset.k)).size") == 140
+    _tap(person, "[data-pause]")
+    assert person.page.eval("document.querySelector('[data-pause]').getAttribute('aria-pressed')") == "true"
+    time.sleep(0.4)
+    stopped = _positions(person)
+    time.sleep(0.6)
+    assert _positions(person) == stopped
+    aim = ("(() => { const li = document.querySelectorAll('.bands>li')[%d]; const rest = li.querySelector('.band-tag').dataset.rest;"
+           " const e = [...li.querySelectorAll('.pn-pt')].reverse().find(x => x.dataset.tag !== rest); e.scrollIntoView({block: 'center'});"
+           " const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2, tag: e.dataset.tag, rest}; })()")
+    first = person.page.eval(aim % 1)
+    assert first["tag"] != first["rest"]
+    person.chrome.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": first["x"], "y": first["y"]}, person.page.session)
+    tag = "document.querySelectorAll('.bands>li')[1].querySelector('.band-tag').textContent"
+    assert person.page.eval(tag) == first["tag"]
+    other = person.page.eval(aim % 3)
+    person.chrome.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": other["x"], "y": other["y"]}, person.page.session)
+    assert person.page.eval(tag) == first["rest"]
+    assert person.page.eval("document.querySelectorAll('.bands>li')[3].querySelector('.band-tag').textContent") == other["tag"]
+    person.chrome.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 2, "y": 2}, person.page.session)
+    _tap(person, "[data-pause]")  # the same visit: Reanudar giro lets the points turn again
+    assert person.page.eval("document.querySelector('[data-pause]').getAttribute('aria-pressed')") == "false"
+    person.chrome.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 2, "y": 2}, person.page.session)
+    time.sleep(1.2)
+    assert _positions(person) != stopped
+    # reduced motion: one still picture and no pause button
+    person.chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}, person.page.session)
+    person.visit("/?carril=panorama")
+    still = _positions(person)
+    time.sleep(1.0)
+    assert _positions(person) == still and person.page.eval("document.querySelector('[data-pause]').hidden")
+    person.chrome.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "no-preference"}]}, person.page.session)
+    # without a script the stage lists are still links to each role's case: the whole walk runs with scripts off, by
+    # the row's own coordinates, and scripts come back only once the case has arrived
+    person.visit("/?carril=panorama&etapa=1")
+    first_row = person.page.eval("document.querySelectorAll('.pn-row')[0].dataset.k")
+    first_title = person.page.eval("document.querySelectorAll('.pn-row')[0].querySelector('.pn-row-t').childNodes[1].textContent.replace(/^ · /, '')")
+    origin = person.page.eval("location.origin")
+    send = lambda method, params=None: person.chrome.send(method, params or {}, person.page.session)  # noqa: E731
+    send("Emulation.setScriptExecutionDisabled", {"value": True})
+    person.page.goes(lambda: send("Page.navigate", {"url": f"{origin}/?carril=panorama&etapa=1"}))
+    root = send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
+    row = send("DOM.querySelector", {"nodeId": root, "selector": ".pn-row"})["nodeId"]
+    send("DOM.scrollIntoViewIfNeeded", {"nodeId": row})
+    box = send("DOM.getBoxModel", {"nodeId": row})["model"]["content"]
+    x, y = (box[0] + box[4]) / 2, (box[1] + box[5]) / 2
+
+    def press():
+        for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
+            send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left",
+                                              "buttons": 0 if kind == "mouseReleased" else 1, "clickCount": 1})
+    person.page.goes(press)
+    send("Emulation.setScriptExecutionDisabled", {"value": False})
+    assert "carril=curso" in person.where() and urllib.parse.quote(first_row, safe="") in person.where()
+    assert first_title in person.page.eval("document.querySelector('#caso-t').textContent")  # the case's own heading, not the strip's
+    sent = person.page.eval("[...document.querySelectorAll('.case form input[name=k]')].map(i => i.value)")
+    assert sent and set(sent) == {first_row}  # every action of the received case is for the chosen role
+    # a saved Ver survives a reload and changes the drawing's explanation, its legend, the shapes and the labels
+    person.visit("/?carril=panorama")
+    shapes = ("Object.fromEntries([...document.querySelectorAll('.bands .pn-pt')].map(e => [e.dataset.k, (() => {"
+              " const c = [...e.children].find(x => ['path', 'rect', 'circle'].includes(x.tagName) && !x.classList.contains('pn-ring') && !x.classList.contains('glyph'));"
+              " return c ? c.tagName + (c.getAttribute('d') || '').replace(/[0-9.]+/g, '#') : ''; })()]))")
+    order = "[...document.querySelectorAll('.bands>li')[1].querySelectorAll('.pn-pt')].map(e => e.dataset.k)"
+    ordered = person.page.eval(order)
+    drawn = person.page.eval(shapes)
+    by_origin = {o: {drawn[k] for k in keys} for o, keys in panorama.info["origins"].items()}
+    ordinary = {drawn[k] for k in drawn if k not in sum(panorama.info["origins"].values(), [])}
+    assert all(len(v) == 1 for v in by_origin.values()) and len(ordinary) == 1  # one figure per origin
+    assert len({*ordinary, *by_origin["r"], *by_origin["k"]}) == 3  # and the three origins are three figures
+    before = person.page.eval("[...document.querySelectorAll('.band-tag')].map(e => e.dataset.rest)")
+    person.page.eval("document.querySelector('.pano-ver').open = true; for (const [n, v] of [['color', 'encaje'], ['forma', 'tipo'], ['agrupar', 'tipo'], ['etiqueta', 'puntaje']])"
+                     " document.querySelector(`.pano-ver input[name=${n}][value=${v}]`).checked = true")
+    person.navigated(lambda: _tap(person, ".pano-ver button"))
+    person.visit("/?carril=panorama")
+    legend = person.page.eval("document.querySelector('.pano-legend').textContent")
+    assert "su encaje con tu búsqueda" in person.sees() and "Te toca" not in legend and ("Considerar" in legend or "Postular" in legend)
+    assert "la forma el tipo de puesto" in person.sees()
+    after = person.page.eval("[...document.querySelectorAll('.band-tag')].map(e => e.dataset.rest)")
+    assert after != before and all("punto" in t or t == "Sin puntaje" for t in after if t)
+    follows = person.page.eval(shapes)
+    assert follows != drawn and len(set(follows.values())) > 1 and "" not in follows.values()  # shape now follows the type of role
+    grouped = person.page.eval(order)
+    assert grouped != ordered and len({follows[k] for k in grouped}) > 1  # Agrupar moved the points of the stage
+    runs = sum(follows[a] != follows[b] for a, b in zip(grouped, grouped[1:]))
+    assert runs <= len({follows[k] for k in grouped}) - 1  # and each type sits together
+
+
+def _open_undecided(person, server, index=None, key=None, phone=True):
+    """A phone taps the `index`th row of Por decidir's stage, or follows the link of the role `key` as it stands there,
+    and gets that role's deck card inside the funnel; returns the role's key."""
+    if phone:
+        _on_a_phone(person)
+    else:
+        person.chrome.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False},
+                           person.page.session)
+    if key is not None:
+        person.go(server, f"/?carril=decidir&k={quoted(key)}&desde=panorama&etapa=0&foco={quoted(key)}")
+        return key
+    person.go(server, "/?carril=panorama&etapa=0")
+    person.navigated(lambda: _tap(person, ".pn-row", index))
+    return urllib.parse.unquote(person.where().split("k=")[1].split("&")[0])
+
+
+def _postular_with_reason(person):
+    """Presses Postular on a role whose gate asks for a reason: writes one and confirms the question."""
+    person.page.eval("document.getElementById('deck').dataset.wait = '100'; document.querySelector('[data-act=aplicar]').click()")
+    person.page.wait("document.querySelector('.deck-gate:not([hidden])')")
+    person.page.eval("""(() => { const g = document.querySelector('.deck-gate');
+        g.querySelectorAll('input:not([type=checkbox])').forEach(i => { i.value = 'Conozco al equipo'; });
+        g.querySelectorAll('input[type=checkbox]').forEach(i => { i.checked = true; });
+        g.querySelector('.deck-gate-actions button.t').click(); })()""")
+
+
+def test_a_discard_hunter_confirms_inside_the_funnel_takes_the_role_out_of_it_and_says_what_was_answered(fresh_panorama, person):
+    """Protects: the review's finding that a confirmed Descartar left its point, count and strip in the funnel."""
+    gone = _open_undecided(person, fresh_panorama, 5)
+    before = person.page.eval("+document.querySelector('.bands>li .band-n').textContent")
+    assert person.page.eval(f"document.querySelectorAll('.pn-pt[data-k=\"{gone}\"]').length") > 0
+    name = person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"]').dataset.name")
+    person.page.eval("document.getElementById('deck').dataset.wait = '100'")
+    person.page.eval("document.querySelector('[data-act=descartar]').click()")
+    person.page.wait("document.querySelector('.pano-side .flash')", timeout=20)
+    assert person.page.eval("+document.querySelector('.bands>li .band-n').textContent") == before - 1
+    assert person.page.eval(f"document.querySelectorAll('.pn-pt[data-k=\"{gone}\"]').length") == 0
+    assert "ya salió de esta lista" in person.sees()
+    flash = person.page.eval("document.querySelector('.pano-side .flash').textContent")
+    assert flash.strip() == f"Descartar: {name}"  # Hunter's own sentence, naming the role it saved
+
+
+def test_a_postular_hunter_confirms_inside_the_funnel_keeps_its_sentence_and_opens_the_role(fresh_panorama, person):
+    """Protects: the review's finding that the funnel's refresh kept only the sentence of a Postular: after a normal one
+    the notice names the role and keeps «Abrir ahora» to it."""
+    key = _open_undecided(person, fresh_panorama, key=fresh_panorama.info["origins"]["k"][0])
+    name = person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"]').dataset.name")
+    _postular_with_reason(person)
+    person.page.wait("document.querySelector('.pano-side .flash')", timeout=20)
+    flash = person.page.eval("document.querySelector('.pano-side .flash').textContent")
+    assert flash.strip() == f"Postular: {name} Abrir ahora"
+    assert person.page.eval("document.querySelector('.pano-side .flash a').getAttribute('href')") == f"/vacante?k={quoted(key)}"
+
+
+def test_a_postular_saved_but_not_prepared_says_its_answer_once_where_the_person_chose_to_go_also_without_tab_storage(unpreparable_panorama, person):
+    """Protects: the review's findings that a Postular Hunter saved but could not prepare lost «Retomar la preparación»,
+    and that a notice carried by the browser could reach an unrelated visit. The tab denies its storage from the first
+    byte of every document: the answer is Hunter's own receipt, named in the address of the page the person chose
+    (staying or «‹ Panorama»), said once there with the link of that role, and never in Ajustes or a later case."""
+    first, second, third, fourth = unpreparable_panorama.info["origins"]["k"][:4]
+    person.chrome.send("Page.addScriptToEvaluateOnNewDocument", {"source":
+        "Object.defineProperty(window, 'sessionStorage', {get() { throw new DOMException('denied', 'SecurityError'); }});"
+        "Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('denied', 'SecurityError'); }});"}, person.page.session)
+
+    def notice():
+        return person.page.eval("[...document.querySelectorAll('.flash')].map(f => [f.textContent.trim(), (f.querySelector('a') || {}).href])")
+
+    stage = "[...document.querySelectorAll('.bands>li')].findIndex(li => li.querySelector('.pn-pt[data-k=\"%s\"]'))"
+    # staying: the page opens again with Hunter's answer; the funnel and the strip over the case say where the role stands
+    _open_undecided(person, unpreparable_panorama, key=first)
+    name = person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"]').dataset.name")
+    assert person.page.eval(stage % first) == 0
+    person.navigated(lambda: _postular_with_reason(person))
+    said = notice()
+    assert len(said) == 1 and said[0][0].startswith(f"Postulación guardada: {name}. No pude preparar la carpeta")
+    assert said[0][0].endswith("Retomar la preparación") and said[0][1].endswith(f"/vacante?k={quoted(first)}")
+    assert person.page.eval(stage % first) == 1  # the point moved to Preparando
+    facts = person.page.eval("document.querySelector('.pano-back .pn-row-s').textContent")
+    assert "Preparando" in facts and "Sin decidir" not in facts
+    # leaving: the held link carries the receipt (Deshacer keeps its normal wait: the link sends what waits), the
+    # destination says it once with the role's link
+    person.visit(f"/?carril=decidir&k={quoted(second)}&desde=panorama&etapa=0&foco={quoted(second)}")
+    person.page.eval("document.querySelector('[data-act=aplicar]').click()")
+    person.page.wait("document.querySelector('.deck-gate:not([hidden])')")
+    person.page.eval("""(() => { const g = document.querySelector('.deck-gate');
+        g.querySelectorAll('input:not([type=checkbox])').forEach(i => { i.value = 'Conozco al equipo'; });
+        g.querySelectorAll('input[type=checkbox]').forEach(i => { i.checked = true; });
+        g.querySelector('.deck-gate-actions button.t').click(); })()""")
+    person.navigated(lambda: person.page.eval("document.querySelector('.pano-back a').click()"))
+    assert "carril=panorama" in person.where()
+    said = notice()
+    assert len(said) == 1 and said[0][0].endswith("Retomar la preparación") and said[0][1].endswith(f"/vacante?k={quoted(second)}")
+    person.navigated(lambda: person.page.eval("location.reload()"))
+    assert notice() == []  # a receipt is said once
+    # leaving for Ajustes while a decision waits: the link sends it, and the answer is not carried anywhere else
+    person.visit(f"/?carril=decidir&k={quoted(third)}&desde=panorama&etapa=0&foco={quoted(third)}")
+    person.page.eval("document.querySelector('[data-act=descartar]').click()")
+    person.page.wait("!document.querySelector('[data-undo]').hidden")  # waiting, not sent
+    person.navigated(lambda: person.page.eval("document.querySelector('a[href=\"/ajustes\"]').click()"))
+    assert person.where().startswith("/ajustes") and notice() == []
+    person.visit(f"/?carril=decidir&k={quoted(fourth)}&desde=panorama&etapa=0&foco={quoted(fourth)}")
+    assert notice() == []  # nor in a later case of Panorama
+    person.visit("/?carril=panorama&etapa=0")
+    assert person.page.eval(f"document.querySelectorAll('.pn-pt[data-k=\"{third}\"]').length") == 0  # the discard was saved on leaving
+
+
+def test_escape_from_the_embedded_deck_closes_a_question_then_waits_for_pending_answers_and_goes_back_to_the_row(fresh_panorama, person):
+    """Protects: the plan's «Intro para abrir y Escape para volver» for a role to decide: Escape in the deck closes an
+    open question first, then presses the strip's own link, which waits for Hunter's answer to a decision still being
+    saved (and then reloads nothing else); Deshacer takes a decision back without loading the page; the focus lands on
+    the row at a phone's width and at a desktop's."""
+    asking = fresh_panorama.info["origins"]["k"][0]
+    for phone in (True, False):
+        key = _open_undecided(person, fresh_panorama, index=0, phone=phone)
+        assert person.page.eval("document.activeElement.id") == "deck"  # arriving by the row's link leaves the keys with the deck
+        person.visit(f"/?carril=decidir&k={quoted(asking)}&desde=panorama&etapa=0&foco={quoted(asking)}")
+        person.page.eval("document.querySelector('[data-act=aplicar]').click()")
+        person.page.wait("document.querySelector('.deck-gate:not([hidden])')")
+        person.page.eval("document.querySelector('.deck-gate input').focus()")
+        _press(person, "Escape", "Escape", 27)
+        person.page.wait("document.querySelector('.deck-gate').hidden")
+        assert "desde=panorama" in person.where() and person.page.eval("document.activeElement.id") == "deck"  # only the question closed
+        person.navigated(lambda: _press(person, "Escape", "Escape", 27))
+        assert "carril=panorama" in person.where() and "etapa=0" in person.where()
+        assert person.page.eval("document.activeElement === document.querySelector('.pn-row.on')")
+        assert person.page.eval("document.activeElement.dataset.k") == asking and key != asking
+    # a decision that has not been answered yet: Deshacer takes it back without loading the page, and Escape waits
+    key = _open_undecided(person, fresh_panorama, index=1)
+    named = person.page.eval("document.querySelector('.deck-card[data-depth=\"0\"]').dataset.name")
+    before = person.page.eval("+document.querySelector('.bands>li .band-n').textContent")
+    person.page.eval("window.alive = true; document.querySelector('[data-act=descartar]').click()")
+    person.page.wait("!document.querySelector('[data-undo]').hidden")
+    person.page.eval("document.querySelector('[data-undo]').click()")
+    person.page.wait("document.querySelectorAll('.deck-card').length === 1")
+    assert person.page.eval("window.alive") is True and person.page.eval("document.querySelectorAll('.pano-side .flash').length") == 0
+    person.page.eval("document.querySelector('[data-act=descartar]').click()")
+    person.page.wait("document.querySelectorAll('.deck-card[data-leaving]').length === 1")
+    person.navigated(lambda: _press(person, "Escape", "Escape", 27))  # the answer comes first; Hunter keeps what was decided
+    assert "carril=panorama" in person.where() and "etapa=0" in person.where()
+    assert person.page.eval("+document.querySelector('.bands>li .band-n').textContent") == before - 1
+    assert person.page.eval(f"document.querySelectorAll('.pn-pt[data-k=\"{key}\"]').length") == 0
+    said = person.page.eval("[...document.querySelectorAll('.flash')].map(f => f.textContent.trim())")
+    assert said == [f"Descartar: {named}"]  # the answer is said once, at the destination
+
+
+def test_a_refusal_while_leaving_keeps_the_page_and_its_message_and_the_first_decision(fresh_panorama, person):
+    """Protects: the way back waits for Hunter and, if it refuses, keeps the person in the case with Hunter's reason. The
+    same role is open in two tabs; one pauses it («En 7 días»), then the other, still showing it, asks to go back with its own
+    discard pending: Hunter refuses it, the message stays and the first answer is the one that stands."""
+    key = _open_undecided(person, fresh_panorama, index=2)
+    other = person.chrome.open(f"http://127.0.0.1:{fresh_panorama.port}/?carril=decidir&k={quoted(key)}&desde=panorama&etapa=0")
+    other.wait("document.getElementById('deck') && document.readyState === 'complete'")
+    other.eval("document.getElementById('deck').dataset.wait = '100'; document.querySelector('[data-act=despues]').click()")  # En 7 días
+    other.wait("document.querySelector('.pano-side .flash')", timeout=20)
+    person.chrome.send("Page.bringToFront", {}, person.page.session)
+    person.page.eval("window.alive = true; document.querySelector('[data-act=descartar]').click()")
+    person.page.wait("document.querySelectorAll('.deck-card[data-leaving]').length === 1")  # its discard is pending
+    _press(person, "Escape", "Escape", 27)
+    person.page.wait("document.querySelector('.deck-say').textContent.includes('Esa vacante ya no aparece')", timeout=20)
+    assert person.page.eval("window.alive") is True and "desde=panorama" in person.where()  # still in the case
+    person.visit("/?carril=panorama&etapa=0")
+    # the other tab's «En 7 días» is the decision that stands: the role is still a point, now paused, not discarded
+    row = person.page.eval(f"(() => {{ const r = document.querySelector('.pn-row[data-k=\"{key}\"]'); return r ? r.textContent : null; }})()")
+    assert row is not None and "En pausa" in row
+    other.close()
+
+
+def test_the_independent_deck_leaves_for_panorama_with_no_receipt_in_the_address(fresh_panorama, person):
+    """Protects: only the single role's case in Panorama hands its answer over; the independent Por decidir deck, which may
+    hold several decisions, keeps its own confirmations and sends the person to Panorama's plain address."""
+    person.go(fresh_panorama, "/?carril=decidir")
+    person.page.wait("document.querySelector('[data-act=descartar]')")
+    person.page.eval("document.querySelector('[data-act=descartar]').click()")
+    person.page.wait("!document.querySelector('[data-undo]').hidden")
+    person.navigated(lambda: person.page.eval("document.querySelector('a[href=\"/?carril=panorama\"]').click()"))
+    assert "carril=panorama" in person.where() and "dijo" not in person.where()

@@ -3,6 +3,7 @@ card on the home, one line per source from `Search.status['lines']`, updated by 
 reloads the page; the meta refresh stays only as the no-script fallback."""
 import json
 import time
+import urllib.parse
 
 
 from tooling import discover
@@ -52,13 +53,13 @@ def test_a_search_that_is_not_the_first_keeps_the_hint_and_the_reload(running):
     page = _open(running).get("/")[2]
     assert "id=primera-busqueda" not in page and "Buscando…" in page
     assert "<noscript><meta http-equiv=refresh content=5></noscript>" in page  # scripts off: the page reloads
-    assert "setTimeout(function(){location.reload()},5000)" in page  # scripts on, no card to update: the reload stays
+    assert "location.reload()},5000)" in page  # scripts on, no card to update: the reload stays
     assert json.loads(_open(running).get("/busqueda/estado")[2])["html"] == ""
 
 
 def test_the_closing_card_names_what_was_found_and_leads_to_the_roles_for_half_an_hour(running):
     _searching(running, **{"running": False, "finished": "09:04", "finished_on": TODAY, "ended": time.monotonic()})
-    page = _open(running).get("/")[2]
+    page = _open(running).get("/?carril=decidir")[2]
     assert f"Encontré {_db(running, 'SELECT count(*) FROM opportunities')[0][0]} vacantes; 2 pasan tu filtro" in page  # 2: the recorded roles over the threshold
     # the deck below holds the screen's filled button, so the card's own way to the roles is tinted
     assert '<a class="btn t" href="/?carril=decidir">Ver las que pasan</a>' in page
@@ -83,7 +84,7 @@ def _first_search_with_boards(running, monkeypatch, answering=()):
 
 def test_when_no_source_answers_the_card_blames_the_sources_not_the_profile(running, monkeypatch):
     b = _first_search_with_boards(running, monkeypatch)
-    page = b.get("/")[2]
+    page = b.get("/?carril=decidir")[2]
     card = page[page.index("id=primera-busqueda"):page.index("</article>", page.index("id=primera-busqueda"))]
     assert "<h2>Ninguna de tus fuentes respondió</h2>" in card and "no es por lo que buscas" in card
     assert '<a class="btn t" href=/fuentes>Revisar mis fuentes</a>' in card
@@ -144,6 +145,48 @@ def test_the_page_updates_the_card_in_place_without_reloading(running, tmp_path)
         running.app.search.status.update(running=False, ended=time.monotonic())
         page.wait("document.getElementById('primera-busqueda').textContent.includes('Encontré')", timeout=8)
         assert page.eval("window.stay") == 1  # no reload
+    finally:
+        chrome.close()
+
+
+@needs_chrome
+def test_the_card_that_finishes_beside_an_open_case_in_the_funnel_stays_tinted_and_leaves_the_cases_button_filled(running, tmp_path):
+    """Review: the page's own update rebuilt the card with its button filled over the case's own filled one."""
+    key = _db(running, "SELECT key FROM opportunities")[0][0]
+    _searching(running)
+    chrome = Chrome(tmp_path / "profile")
+    try:
+        page = chrome.open("about:blank")
+        chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"}, page.session)
+        page.wait("document.readyState === 'complete'")
+        chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/?carril=decidir&desde=panorama&etapa=0&k={urllib.parse.quote(key, safe='')}"}, page.session)
+        page.wait("document.readyState === 'complete' && document.getElementById('primera-busqueda')")
+        page.eval("window.stay = 1")
+        running.app.search.status.update(running=False, ended=time.monotonic())
+        page.wait("document.getElementById('primera-busqueda').textContent.includes('Encontré')", timeout=10)
+        assert page.eval("window.stay") == 1  # swapped in place
+        assert page.eval("document.querySelectorAll('#primera-busqueda .btn.p').length") == 0
+        assert page.eval("document.querySelectorAll('#primera-busqueda a.btn.t[href=\"/?carril=decidir\"]').length") == 1
+    finally:
+        chrome.close()
+
+
+@needs_chrome
+def test_a_later_search_does_not_reload_the_page_while_a_decision_can_still_be_undone(running, tmp_path):
+    """Review: the five-second reload of a running later search could unload the page inside Deshacer's eight seconds."""
+    key = _db(running, "SELECT key FROM opportunities")[0][0]
+    _searching(running, first=False)
+    chrome = Chrome(tmp_path / "profile")
+    try:
+        page = chrome.open("about:blank")
+        chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}"}, page.session)
+        page.wait("document.readyState === 'complete'")
+        chrome.send("Page.navigate", {"url": f"http://127.0.0.1:{running.app.port}/?carril=decidir&desde=panorama&etapa=0&k={urllib.parse.quote(key, safe='')}"}, page.session)
+        page.wait("document.readyState === 'complete' && document.getElementById('deck')")
+        page.eval("window.stay = 1; document.querySelector('[data-act=descartar]').click()")
+        time.sleep(6.5)  # past the reload's five seconds, inside Deshacer's eight
+        assert page.eval("window.stay") == 1 and page.eval("window.hunterBusy()") is True  # waiting, not reloaded
+        page.wait("window.stay === undefined", timeout=20)  # once the answer is sent the page may reload again
     finally:
         chrome.close()
 

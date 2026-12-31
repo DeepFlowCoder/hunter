@@ -187,6 +187,8 @@ POST_EXPECTED = {
     '/mensaje/confirmar': (303, '/vacante?k='),
     '/mensaje/confirmar?k': (303, '/vacante?k=https%3A%2F%2Fjob-boards.greenhouse.io%2Fexampleco%2Fjobs%2F4001001'),
     '/pegar': (303, '/decidir?vista=sin-descripcion'),
+    '/panorama/ver': (303, '/?carril=panorama'),
+    '/panorama/ver?k': (303, '/?carril=panorama'),
     '/pegar?k': (303, '/decidir?vista=sin-descripcion'),
     '/perfil': (303, '/perfil'),
     '/perfil?k': (303, '/perfil'),

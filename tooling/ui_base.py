@@ -2,7 +2,7 @@
 import html
 import urllib.parse
 import re
-from tooling import discover, icono, report, workflow, quadrant, fill_window, week_css, en_curso_css, library_css, memoria_css, ajustes_css, sources_css, intake_assets, hidden_css, vacante_css, oferta_css, caso_css
+from tooling import discover, icono, report, workflow, quadrant, fill_window, week_css, en_curso_css, library_css, memoria_css, ajustes_css, sources_css, intake_assets, hidden_css, vacante_css, oferta_css, caso_css, panorama_css
 
 DISPOSITIONS = {"aplicar": ("To Apply", "Postular"), "despues": ("Hold", "En 7 días"),
                 "descartar": ("Skipped", "Descartar")}
@@ -632,7 +632,7 @@ td.n{width:auto;white-space:normal}td.d{width:60px}.grid4{grid-template-columns:
 .rows .paso:first-child:has(>.btn)>.chev{display:none}
 .chev{display:inline-flex;align-items:center;flex:none;color:var(--muted);font-size:var(--t-lg);pointer-events:none}}
 """ + INTERACTION_CSS + (f":root{{--sign-ok:{_sign(SIGNS['ok'])};--sign-warn:{_sign(SIGNS['warn'])};--sign-bad:{_sign(SIGNS['bad'])}}}"
-       + quadrant.CSS + fill_window.CSS + week_css.CSS + en_curso_css.CSS + library_css.CSS + memoria_css.CSS + ajustes_css.CSS + sources_css.CSS + intake_assets.CSS + hidden_css.CSS + vacante_css.CSS + oferta_css.CSS + caso_css.CSS)
+       + quadrant.CSS + fill_window.CSS + week_css.CSS + en_curso_css.CSS + library_css.CSS + memoria_css.CSS + ajustes_css.CSS + sources_css.CSS + intake_assets.CSS + hidden_css.CSS + vacante_css.CSS + oferta_css.CSS + caso_css.CSS + panorama_css.CSS)
 
 NEW_CHIP = "<span class=\"chip new\">Nueva</span>"
 APPLIED = {"Applied", "Submitted", "Offer"} | workflow.INTERVIEWS
@@ -735,7 +735,7 @@ HEAD_ICONS = (f'<link rel=icon type=image/png sizes=32x32 href={ICON_PATH}pestan
 # behind ＋ (send a vacancy, a sheet) or behind ⚙︎ Ajustes. The home is Oportunidades, one lane per kind of
 # opportunity; Historial and Biblioteca are moments beside it.
 NAV = (("/", "Oportunidades"), ("/historial", "Historial"), ("/biblioteca", "Biblioteca"))
-LANES = (("/?carril=decidir", "Por decidir"), ("/?carril=curso", "En curso"), ("/?carril=despues", "Después"),
+LANES = (("/?carril=panorama", "Panorama"), ("/?carril=decidir", "Por decidir"), ("/?carril=curso", "En curso"), ("/?carril=despues", "Después"),
          ("/decidir", "Todas"))
 LIBRARY = (("/banco", "Historias"), ("/documentos", "Documentos"), ("/contactos", "Contactos"), ("/perfil/publico", "Tu perfil público"))
 HISTORIAL = (("/historial", "Historial"), ("/embudo", "Tu semana"))
@@ -779,15 +779,17 @@ document.addEventListener('submit', event => {
   setTimeout(() => release(form), form.hasAttribute('data-download') ? 4000 : 30000);
   if (form.method === 'post' && !form.closest('.decide, dialog')) {
     const card = form.closest('.dcard');
-    sessionStorage.setItem(PLACE, JSON.stringify({path: location.pathname, y: scrollY, form: [...document.forms].indexOf(form),
-      action: form.getAttribute('action'), slot: card ? slots().indexOf(card) : -1}));
+    try {
+      sessionStorage.setItem(PLACE, JSON.stringify({path: location.pathname, y: scrollY, form: [...document.forms].indexOf(form),
+        action: form.getAttribute('action'), slot: card ? slots().indexOf(card) : -1}));
+    } catch (e) { /* no storage: the form still goes and the page opens at its top */ }
   }
 });
 addEventListener('pageshow', event => {
   if (event.persisted) document.querySelectorAll('form[data-sending]').forEach(release);
 });
-  const kept = JSON.parse(sessionStorage.getItem(PLACE) || 'null');
-  sessionStorage.removeItem(PLACE);
+  let kept = null;  // a browser that denies the tab's storage keeps no place, and the scripts after this one still run
+  try { kept = JSON.parse(sessionStorage.getItem(PLACE) || 'null'); sessionStorage.removeItem(PLACE); } catch (e) { kept = null; }
   const note = document.querySelector('main > .flash:not(.err)');
   if (kept && kept.path === location.pathname && !document.querySelector('.flash.err')) {
     const form = document.forms[kept.form];

@@ -99,11 +99,11 @@ def test_a_form_goes_once_shows_it_is_working_and_comes_back_where_it_was_with_i
     chrome, page = chrome_page
     sent, release = [], threading.Event()
 
-    def save(group, path=None):
+    def save(group, opens=None, path=None):
         sent.append(group)
         release.wait(5)
 
-    monkeypatch.setattr(settings_ui.vistas, "save", save)
+    monkeypatch.setattr(settings_ui.vistas, "save_settings", save)
     go(page, "/ajustes")
     button = "form[action='/ajustes/vistas'] button"
     show(page, button)
@@ -199,7 +199,7 @@ def test_a_full_screen_page_refuses_a_second_send_of_its_form(chrome_page, path)
 
 def test_a_note_that_cannot_go_beside_its_form_stays_at_the_top_in_view(running, chrome_page, monkeypatch):
     chrome, page = chrome_page
-    monkeypatch.setattr(settings_ui.vistas, "save", lambda group, path=None: None)
+    monkeypatch.setattr(settings_ui.vistas, "save_settings", lambda group, opens=None, path=None: None)
     go(page, "/ajustes")
     button = "form[action='/ajustes/vistas'] button"
     show(page, button)

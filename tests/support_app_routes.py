@@ -7,8 +7,8 @@ from tests.support_app import _db
 
 # GET answers: status and, for pages, the first <h1>; for redirects, the Location.
 GET_EXPECTED = {
-    '/': (200, 'Semana tranquila por ahora: todavía no hay postulaciones nuevas.'),
-    '/?k': (200, 'Semana tranquila por ahora: todavía no hay postulaciones nuevas.'),
+    '/': (200, 'Tus oportunidades'),
+    '/?k': (200, 'Tus oportunidades'),
     '/proceso': (303, '/?carril=curso'),
     '/proceso?k': (303, '/?carril=curso'),
     '/historial': (200, 'Historial'),

@@ -119,9 +119,10 @@ def card_html(r, csrf, back, profiles=()):
             f"<div class=deck-form>{_gate(r, csrf, back)}</div></article>")
 
 
-def deck_html(roles, csrf, back, profiles, nonce, after=""):
+def deck_html(roles, csrf, back, profiles, nonce, after="", embedded=False):
     """The deck, its three buttons with their keys, the one-time touch hint, the shared notice and the script.
-    `after` is the line under the deck's end."""
+    `after` is the line under the deck's end; `embedded` is the deck drawn inside Panorama, where its keys act only while the focus is in it,
+    Escape presses the strip's «‹ Panorama» and its bar and notice stay in its own place."""
     shown = roles[:MAX_CARDS]
     cards = "".join(card_html(r, csrf, back, profiles) for r in shown)
     if not roles:
@@ -134,7 +135,7 @@ def deck_html(roles, csrf, back, profiles, nonce, after=""):
     more = (f"<a class=\"btn t\" href=\"{_e(back)}\">Seguir con las siguientes</a>" if len(roles) > len(shown) else "")
     links = ("<div class=acts><a href=/decidir>Ver todas</a>"
              "<a href=\"/por-enviar?elegir=1\">Preparar varias en tanda</a></div>")
-    return (f"<div class=deck id=deck data-wait={WAIT_MS}>"
+    return (f"<div class=deck id=deck data-wait={WAIT_MS}{' data-embedded' if embedded else ''}>"
             f"<div class=deck-stage>{cards}</div>"
             f"<div class=\"deck-end{'' if roles else ' on'}\">"
             f"{f'<p class=done><span aria-hidden=true>✓</span> {end}</p>' if end else ''}{more}{links}{after}</div>"
@@ -294,7 +295,17 @@ function hunterSender(ctx) {
   };
   // A page kept by the browser's back button has stale state and a navigation flag left over: start from the server's.
   addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
-  return {pending, add, newest, remove, blocked};
+  // The link that waits for the answers takes the receipt of the decision Hunter just confirmed (its `envio`) into
+  // Panorama's address, so the page it opens says it, once, and no other page does.
+  function tell(id) {
+    if (!going) return;
+    const next = new URL(going.href, location.href);
+    if (next.pathname === '/' && next.searchParams.get('carril') === 'panorama') {
+      next.searchParams.set('dijo', id);
+      going.href = next.href;
+    }
+  }
+  return {pending, add, newest, remove, blocked, tell};
 }
 """
 
@@ -303,6 +314,12 @@ const deck = document.getElementById('deck');
 if (!deck) return;
 deck.classList.add('live');
 deck.tabIndex = 0;
+if (deck.hasAttribute('data-embedded')) {
+  // Arriving by the row's link ends in `#caso-lugar`, and the browser's jump to that fragment clears the focus once the
+  // page has loaded: the deck takes it again then, only if nothing else has it.
+  deck.focus({preventScroll: true});
+  addEventListener('load', () => setTimeout(() => { if (document.activeElement === document.body) deck.focus({preventScroll: true}); }));
+}
 const stage = deck.querySelector('.deck-stage'), gate = deck.querySelector('.deck-gate');
 const say = deck.querySelector('.deck-say'), undoBtn = deck.querySelector('[data-undo]');
 const openLink = deck.querySelector('.deck-open'), recover = deck.querySelector('.deck-recover');
@@ -415,6 +432,9 @@ const outbox = hunterSender({
   accepted: (item, said) => {
     info = {text: said.mensaje, k: item.d === 'aplicar' ? item.card.dataset.k : ''};
     if (said.aviso) warn = {text: said.mensaje, k: item.card.dataset.k};
+    const leaving = outbox.blocked();
+    if (leaving && deck.hasAttribute('data-embedded')) outbox.tell(item.id);  // the one role of the case in Panorama; the independent deck keeps its own confirmations
+    document.dispatchEvent(new CustomEvent('hunter:decided', {detail: {id: item.id, leaving}}));
   },
   refused: async (item, said) => {
     const back = await offer(item.card.dataset.k);
@@ -425,6 +445,10 @@ const outbox = hunterSender({
   onGoing: () => cancelDrag(),
   beforeClose: () => cancelDrag(),
 });
+
+// While a decision waits for its 8 s or its answer, or the page is already leaving, a refresh of the whole page by
+// another script (the search's) must not send it early.
+window.hunterBusy = () => outbox.pending.length > 0 || outbox.blocked();
 
 // The decision exists from the gesture on: it waits for its 8 s and the pagehide send from this line, and the
 // card's flight is only how it looks.
@@ -530,7 +554,13 @@ document.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
   const t = e.target;
   if (t instanceof Element && t.closest('input,select,textarea,[contenteditable],nav')) return;
+  if (deck.hasAttribute('data-embedded') && !deck.contains(t)) return;  // inside Panorama only the deck's own focus decides
   if (!gate.hidden || document.querySelector('dialog[open]')) return;
+  if (e.key === 'Escape' && deck.hasAttribute('data-embedded')) {  // the strip's own link: it waits for every answer
+    const back = document.querySelector('.pano-back a');
+    if (back) { e.preventDefault(); back.click(); }
+    return;
+  }
   const act = {ArrowRight: 'aplicar', ArrowLeft: 'descartar', ArrowUp: 'despues', a: 'aplicar', d: 'descartar', g: 'despues'}[e.key.toLowerCase()] || ({ArrowRight: 'aplicar', ArrowLeft: 'descartar', ArrowUp: 'despues'})[e.key];
   if (act) { e.preventDefault(); decide(act); }
   else if (e.key === 'z' || e.key === 'Z') { e.preventDefault(); undoLast(); }

@@ -59,9 +59,9 @@ def test_every_rule_takes_its_type_size_gaps_and_corners_from_the_scale():
 def test_a_moments_views_hang_under_it_without_counters(running):
     """Intent (approved plan of the card home): Oportunidades' lanes hang under it with no count of pending roles."""
     b = running.browser
-    lanes = ('<a href="/?carril=decidir">Por decidir</a>', '<a href="/?carril=curso">En curso</a>',
+    lanes = ('<a href="/?carril=panorama">Panorama</a>', '<a href="/?carril=decidir">Por decidir</a>', '<a href="/?carril=curso">En curso</a>',
              '<a href="/?carril=despues">Después</a>', '<a href="/decidir">Todas</a>')
-    for path, current in (("/?carril=decidir", 0), ("/decidir", 3)):
+    for path, current in (("/?carril=decidir", 1), ("/decidir", 4)):
         page = b.get(path)[2]
         side = page.split("<nav class=side aria-label=Principal>")[1].split("</nav>")[0]
         views = side.split('Oportunidades</a><div class=views>')[1].split("</div>")[0]

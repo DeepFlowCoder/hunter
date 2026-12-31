@@ -180,7 +180,7 @@ def test_this_week_runs_from_monday_with_the_same_numbers_on_the_home_and_in_his
     workflow.transition(onward, "Phone Screen", "Applied", "2026-11-17")
     workflow.transition(onward, "Technical", "Phone Screen", "2026-11-24")
     b = running.browser
-    home = b.get("/")[2]
+    home = b.get("/?carril=decidir")[2]
     assert "<h1 class=voice><a href=/embudo>Vas bien. Esta semana mandaste 1 postulación y tuviste 2 llamadas.</a></h1>" in home
     by_role = _main(b.get("/historial")[2])
     assert ('<p class=eyebrow>Esta semana · desde el 23 nov</p><div class=sum-grid><div><b>1</b><span>postulación</span>'
