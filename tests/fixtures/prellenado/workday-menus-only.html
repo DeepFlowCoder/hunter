@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>My Information · Example Co · Workday</title></head>
+<body>
+<!-- Menus-only step: no native text field and no search box, so the page has no two ordinary fields. Synthetic page modeled on a Workday application step: menus are buttons (aria-haspopup=listbox) whose options are drawn in a
+     role=listbox only while open, a prompt takes typed text in its search box before it shows options, and a trap field says it is for
+     robots. Test data only. -->
+<form data-react id="application-form" onsubmit="return false">
+<h2>My Information</h2>
+<div class="address" role="group" aria-label="Address">
+  <div class="field"><label class="label">Country/Territory</label>
+    <button type="button" id="country" aria-label="Country/Territory Select One Required" aria-haspopup="listbox" aria-expanded="false" data-automation-id="countryDropdown" data-options="Mexico|United States of America|Mexicano Land">Select One</button></div>
+  <div class="field"><label class="label">Phone Device Type</label>
+    <button type="button" id="device" aria-label="Phone Device Type Select One Required" aria-haspopup="listbox" aria-expanded="false" data-automation-id="phone-device-type" data-options="Mobile|Landline">Select One</button></div>
+  <div class="field"><label class="label">State</label>
+    <button type="button" id="state" aria-label="State Select One" aria-haspopup="listbox" aria-expanded="false" data-automation-id="addressSection_countryRegion" data-options="Nuevo Leon|Jalisco|Nuevo Leon Norte">Select One</button></div>
+</div>
+<div role="group" aria-labelledby="age-question"><div id="age-question">Are you age 18 or over?*</div>
+  <button type="button" id="age" aria-label="Select One Required" aria-haspopup="listbox" aria-expanded="false" data-options="Yes|No">Select One</button></div>
+<div class="field"><label>Month</label><button type="button" id="month" aria-label="Month Select One" aria-haspopup="listbox" aria-expanded="false" data-options="01|02">Select One</button></div>
+<button type="button" id="save-continue" data-automation-id="bottom-navigation-next-button">Save and Continue</button>
+</form>
+<script src="harness.js"></script>
+<script>
+// Workday draws a list only while its button is open and removes it once an option is chosen or the button is left.
+function openList(host, texts, onChoose) {
+  document.querySelectorAll("ul[role=listbox]").forEach((n) => n.remove());
+  const list = document.createElement("ul");
+  list.setAttribute("role", "listbox");
+  for (const text of texts) {
+    const item = document.createElement("li");
+    item.setAttribute("role", "option");
+    item.textContent = text;
+    item.addEventListener("click", () => { onChoose(text); list.remove(); });
+    list.append(item);
+  }
+  host.after(list);  // drawn beside the control that opened it, inside the question's own container
+  return list;
+}
+for (const button of document.querySelectorAll("button[aria-haspopup=listbox]")) {
+  button.addEventListener("click", () => {
+    button.setAttribute("aria-expanded", "true");
+    openList(button, button.dataset.options.split("|"), (text) => {
+      button.textContent = text;
+      button.setAttribute("aria-label", `${button.getAttribute("aria-label").split(" Select One")[0]} ${text} Required`);
+      button.setAttribute("aria-expanded", "false");
+      window.reactState[button.id] = text;
+    });
+  });
+}
+window.keyEvents = 0;
+document.addEventListener("keydown", () => { window.keyEvents += 1; }, true);
+// A prompt marked data-needs-enter lists nothing until Enter is pressed, as Workday's phone code, school and skills searches do;
+// every text that reaches its box is logged, so a test sees what was typed and taken back out.
+window.codeLog = [];
+for (const code of document.querySelectorAll("input[data-needs-enter]")) {
+  code.addEventListener("input", () => window.codeLog.push(code.value));
+  code.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    const list = openList(code, code.dataset.options.split("|"), (text) => { window.reactState.code = text; });
+    code.closest("[data-automation-id=multiSelectContainer]").append(list);
+  });
+}
+const search = document.getElementById("hear-search");
+search.addEventListener("focusout", () => { if (window.closeOnBlur) document.querySelectorAll("ul[role=listbox]").forEach((n) => n.remove()); });  // some lists close when the box is left
+search.addEventListener("input", () => {
+  document.querySelectorAll("ul[role=listbox]").forEach((n) => n.remove());
+  const typed = search.value.trim().toLowerCase();
+  if (!typed) return;
+  const matches = search.dataset.options.split("|").filter((text) => text.toLowerCase().includes(typed));
+  const draw = () => {
+    const list = openList(search, matches, (text) => {
+      const chip = document.createElement("span");
+      chip.setAttribute("data-automation-id", "selectedItem");
+      chip.textContent = text;
+      document.querySelector("#hear [data-automation-id=selected]").append(chip);
+      search.value = "";
+      window.reactState.hear = text;
+    });
+    document.getElementById("hear").append(list);
+  };
+  if (window.slow) setTimeout(draw, 700); else draw();  // a slow page lets a test act in the person's name while Hunter waits
+});
+</script>
+</body>
+</html>

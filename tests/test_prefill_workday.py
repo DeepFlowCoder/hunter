@@ -727,15 +727,43 @@ def test_a_list_another_control_claims_by_any_explicit_relation_is_not_this_ones
 
 
 def test_a_menu_the_person_answers_while_hunter_waits_for_its_list_is_not_listed_as_left(workday):
-    # Intent: «Te tocan» lists only what is still open: a menu the person chose meanwhile is theirs, not «No pude llenarlo».
+    # Intent: «Te tocan» lists only what is still open: a menu the person chose before Hunter pressed any option is theirs, not «No pude llenarlo».
     page, context, found = workday_menus(workday)
     try:
         state = next(f for f in found if f["label"].startswith("State"))
         page.eval("window.slow = true")
-        page.eval(f"window.job = MiBusquedaForm.apply([{{id: {json.dumps(state['id'])}, action: 'fill', value: 'Nuevo Leon', label: 'State'}}], null)", context)
-        page.wait("document.querySelector('[role=listbox]') !== null")
-        page.eval("document.getElementById('state').textContent = 'Jalisco'")
-        assert page.eval("window.job", context, wait=True) == []
+        # The page itself answers the instant the list is drawn, so the order never depends on the test's own timing.
+        page.eval("""new MutationObserver((_, o) => { if (document.querySelector('[role=listbox]')) { document.getElementById('state').textContent = 'Jalisco'; o.disconnect(); } })
+          .observe(document.body, {childList: true, subtree: true})""")
+        assert page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(state['id'])}, action: 'fill', value: 'Nuevo Leon', label: 'State'}}], null)", context, wait=True) == []
         assert page.eval("document.getElementById('state').textContent") == "Jalisco"
+        assert "Nuevo Leon" not in page.eval("window.clickLog")  # no option was pressed over their choice
+    finally:
+        page.close()
+
+
+def test_a_menu_that_shows_another_answer_after_hunter_pressed_its_option_stays_listed_as_left(workday):
+    # Intent: the exact check after the click stays visible: an answer the page shows that is not the one asked for is a task, never hidden.
+    page, context, found = workday_menus(workday)
+    try:
+        state = next(f for f in found if f["label"].startswith("State"))
+        page.eval("""document.addEventListener('click', (e) => { if (e.target.textContent === 'Nuevo Leon' && e.target.getAttribute('role') === 'option')
+          setTimeout(() => { document.getElementById('state').textContent = 'Jalisco'; }, 0); }, true)""")
+        results = page.eval(f"MiBusquedaForm.apply([{{id: {json.dumps(state['id'])}, action: 'fill', value: 'Nuevo Leon', label: 'State'}}], null)", context, wait=True)
+        assert [r["done"] for r in results] == [False]
+        assert "Nuevo Leon" in page.eval("window.clickLog")
+    finally:
+        page.close()
+
+
+def test_a_step_with_no_native_field_at_all_starts_the_fill_and_fills_a_menu_from_its_saved_answer(workday):
+    # Intent: the window starts a Workday step made only of menus (the page of the Mac window run: no text field, no search box).
+    page, context = load_workday(workday, name="workday-menus-only")
+    try:
+        found = page.eval("MiBusquedaForm.describe()", context)
+        assert page.eval("document.querySelectorAll('input, textarea, select').length", context) == 0
+        assert page.eval("MiBusquedaForm.hasForm()", context) is True and {f["type"] for f in found} == {"listbox"}
+        _, results = apply_plan(page, context, found, MENU_ANSWERS)
+        assert page.eval("document.getElementById('state').textContent") == "Nuevo Leon" and [r["done"] for r in results] == [True] * 4
     finally:
         page.close()
