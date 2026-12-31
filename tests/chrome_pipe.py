@@ -19,10 +19,17 @@ EXTENSION = Path(__file__).parent.parent / "extension"
 
 
 NO_CHROME_REASON = "needs Google Chrome"
+# Chrome's answer to a command that may run JavaScript when the document it was sent to had not answered it by the time
+# the next document's host attached (kTargetClosedMessage in Chromium's content/browser/devtools/devtools_session.cc).
+NAVIGATED = "Inspected target navigated or closed"
 # Seconds close() gives Browser.close to answer and Chrome to exit before killing its group, and the cap before it declares the group stuck.
 CLOSE_REQUEST_TIMEOUT = 5
 CLOSE_GRACE = 5
 CLOSE_KILL_TIMEOUT = 30
+
+
+class Navigated(RuntimeError):
+    """Chrome dropped the command: the page moved to another document, or closed, before the one it reached answered."""
 
 
 def has_chrome():
@@ -92,7 +99,8 @@ class Chrome:
                 self.events.append(answer)
             elif answer.get("id") == self.next:
                 if "error" in answer:
-                    raise RuntimeError(f"{method}: {answer['error']}")
+                    error = Navigated if answer["error"].get("message") == NAVIGATED else RuntimeError
+                    raise error(f"{method}: {answer['error']}")
                 return answer.get("result", {})
 
     def event(self, session, match, deadline, missing):
@@ -213,8 +221,16 @@ class Page:
         return answer["result"].get("value")
 
     def wait(self, condition, timeout=10, context=None):
+        """Once the browser has started a move to another document, Chrome holds each new poll for the next document,
+        but a poll that already reached the document being left, and that it had not answered when the next one
+        commits, is answered Navigated (see goes()). That poll read neither document, so the wait goes on."""
         deadline = time.monotonic() + timeout
-        while not self.eval(f"Boolean({condition})", context):
+        while True:
+            try:
+                if self.eval(f"Boolean({condition})", context):
+                    return
+            except Navigated:
+                pass
             if time.monotonic() > deadline:
                 raise TimeoutError(condition)
             time.sleep(0.05)
