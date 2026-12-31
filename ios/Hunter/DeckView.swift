@@ -322,10 +322,13 @@ struct DeckCardView: View {
                 Text(Copy.deckOutOf100 + " · " + role.source).font(Typeface.ui(13)).foregroundStyle(Palette.muted)
             }
             ForEach(Array(shownChips.enumerated()), id: \.offset) { entry in
-                Text(entry.element).font(Typeface.ui(13)).foregroundStyle(Palette.fg)
+                let warns = role.warns(entry.element)
+                // The web's .chip.is-warn: consider-ink on consider-soft.
+                Text(entry.element).font(Typeface.ui(13)).foregroundStyle(warns ? Palette.considerInk : Palette.fg)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Palette.sunken))
+                    .background(RoundedRectangle(cornerRadius: 6).fill(warns ? Palette.considerSoft : Palette.sunken))
+                    .accessibilityIdentifier(warns ? "deck-chip-warn" : "deck-chip")
             }
         }
     }

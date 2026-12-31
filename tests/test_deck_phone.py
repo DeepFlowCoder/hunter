@@ -7,6 +7,7 @@ second scoring path), and that decides through the existing /disposicion lote so
 import html
 import json
 import re
+import sqlite3
 import urllib.parse
 
 import pytest
@@ -46,13 +47,15 @@ def _web_cards(b):
         ruler = re.search(r'class=ruler role=img aria-label="([^"]+)"', card).group(1)
         meta = re.search(r"<p class=deck-meta>(.*?)</p>", card)
         what = re.search(r"<p class=deck-what>(.*?)</p>", card)
+        spans = re.findall(r"<span class=\"?(chip[^\">]*)\"?>(.*?)</span>", chips)[1:]  # the first is the verdict's
         cards.append({
             "ref": re.search(r'data-ref="([^"]+)"', card).group(1),
             "key": html.unescape(re.search(r'data-k="([^"]*)"', card).group(1)),
             "title": _text(re.search(r"<h2 class=deck-title>(.*?)</h2>", head).group(1)),
             "score": int(_text(re.search(r"<span class=\"score [acs]\">(.*)</span>", head).group(1)).split()[-1]),
             "verdict_label": _text(re.search(r"<span class=\"chip[^\"]*\">(.*?)</span>", chips).group(1)),
-            "chips": [_text(c) for c in re.findall(r"<span class=\"?chip[^>]*>(.*?)</span>", chips)][1:],
+            "chips": [_text(c) for _, c in spans],
+            "warn_chips": [_text(c) for state, c in spans if "is-warn" in state.split()],
             "meta": _text(meta.group(1).replace("<br>", "\n")).split("\n") if meta else [],
             "what": _text(what.group(1)) if what else "",
             "rows": re.findall(r"<span>([^<]*)</span><div class=bar>.*?<span class=\"num[^\"]*\">([^<]*)</span>", criteria),
@@ -134,6 +137,23 @@ def test_a_company_already_applied_to_shows_its_badge_and_the_mac_asks_for_the_c
     yes = _send(phone, {"r": role["ref"], "d": "aplicar", "envio": "e2", "misma_empresa": "1"})["resultados"][0]
     assert yes["ok"] is True
     assert key not in {r["key"] for r in _deck(phone)["roles"]}
+
+
+def test_the_chips_the_web_draws_as_warnings_are_the_ones_the_app_draws_as_warnings(running):
+    """Intent: the iPhone deck draws a posting that may be closed («Puede estar cerrada») in the warning colours the
+    web uses. The route names as warnings exactly the chips the web deck draws as warnings."""
+    b, phone = _paired(running)
+    _apply_elsewhere(running, "Example Co")
+    key = _key(running, "Senior Program Manager, Operations")
+    con = sqlite3.connect(running.db)
+    con.execute("UPDATE discovered SET posted_at = '2026-10-16' WHERE key = ?", (key,))  # 40 days before the search's day
+    con.commit()
+    con.close()
+    web, data = _web_cards(b), _deck(phone)
+    assert [r["warn_chips"] for r in data["roles"]] == [c["warn_chips"] for c in web]
+    role = next(r for r in data["roles"] if r["key"] == key)
+    assert role["warn_chips"] == ["Puede estar cerrada: publicada hace 40 días", role["chips"][-1]]  # and the company's badge
+    assert all(r["warn_chips"] == [] for r in data["roles"] if r["key"] != key)
 
 
 def _send(phone, *entries):

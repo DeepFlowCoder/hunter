@@ -60,6 +60,22 @@ def same_company_pair(browser, skip=2):
     raise SystemExit("no two roles of one company pass in the synthetic search")
 
 
+def age_first_posting(browser, pipeline_db, today, days=40):
+    """Date the posting of the deck's first card `days` before the synthetic search's day, past the 30 at which its
+    chip turns into the warning «Puede estar cerrada» (tooling/expiry.py), so the journey's first picture of the deck
+    shows that warning. The posting's day feeds only that chip: the score and the deck's order stay as they were."""
+    import datetime
+    import html
+    import re
+    card = browser.get("/?carril=decidir")[2].split("<article class=deck-card")[1]
+    key = html.unescape(re.search(r'data-k="([^"]*)"', card).group(1))
+    day = (datetime.date.fromisoformat(today) - datetime.timedelta(days=days)).isoformat()
+    with pipeline_db.lock():
+        con = pipeline_db.connect()
+        con.execute("UPDATE discovered SET posted_at = ? WHERE key = ?", (day, key))
+        pipeline_db.commit_back(con)
+
+
 SHARE_PAGE = "https://careers.fictional.example/jobs/program-lead"
 SHARE_POSTING = {"@type": "JobPosting", "title": "Program Lead", "hiringOrganization": {"name": "Fictional Co"},
                  "jobLocation": {"address": {"addressLocality": "Remote US"}},
@@ -147,6 +163,7 @@ def main(argv=None):
 
     daily_notice.today_sentence = today_sentence
     record_today()
+    age_first_posting(browser, pipeline_db, measure_ux.bench.TODAY)
     pair = same_company_pair(browser)
     pathlib.Path(args.out).write_text(json.dumps({"host": args.host, "code": app.pairing_code[0], "db": pipeline_db.DB,
                                                   "download": download, "pair": list(pair), "page": SHARE_PAGE,

@@ -60,6 +60,9 @@ public struct DeckRole: Codable, Equatable, Identifiable {
     public let criteria: Criteria
     public let adjustments: [String]
     public let chips: [String]
+    /// The chips the web draws as warnings, by their text: a posting that may be closed or is gone, a company already
+    /// applied to. Optional because a Mac older than this field sends none, and its deck must still open.
+    public let warnChips: [String]?
     public let sameWarning: String
     /// Whether Postular may go by a swipe: only a role above the apply threshold. Any other goes through its case.
     public let canApply: Bool
@@ -75,16 +78,21 @@ public struct DeckRole: Codable, Equatable, Identifiable {
         !sameWarning.isEmpty && message.hasPrefix(sameWarning) ? nil : message
     }
 
+    /// Whether the card draws this chip in the warning colours, as the web does.
+    public func warns(_ chip: String) -> Bool {
+        warnChips?.contains(chip) ?? false
+    }
+
     public init(ref: String, key: String, title: String, company: String = "", meta: [String] = [], what: String = "",
                 score: Int, verdict: String, verdictLabel: String, source: String = "por reglas",
                 thresholds: Thresholds, reason: String = "", caution: String = "",
                 criteria: Criteria = Criteria(title: "", notes: [], quotes: [], rows: []),
-                adjustments: [String] = [], chips: [String] = [], sameWarning: String = "",
+                adjustments: [String] = [], chips: [String] = [], warnChips: [String]? = nil, sameWarning: String = "",
                 canApply: Bool, gate: String = "") {
         self.ref = ref; self.key = key; self.title = title; self.company = company; self.meta = meta
         self.what = what; self.score = score; self.verdict = verdict; self.verdictLabel = verdictLabel
         self.source = source; self.thresholds = thresholds; self.reason = reason; self.caution = caution
-        self.criteria = criteria; self.adjustments = adjustments; self.chips = chips
+        self.criteria = criteria; self.adjustments = adjustments; self.chips = chips; self.warnChips = warnChips
         self.sameWarning = sameWarning; self.canApply = canApply; self.gate = gate
     }
 }

@@ -44,6 +44,10 @@ final class JourneyTests: XCTestCase {
             XCTAssertTrue(card(app).waitForExistence(timeout: 60), "the first role is on top")
             XCTAssertFalse(week.label.isEmpty, "the week's sentence is above the deck once it has loaded")
             XCTAssertTrue(app.buttons["deck-apply"].exists, "the first role is above the apply threshold: Postular is offered")
+            // tests/ios_server.py dates the first role's posting 40 days back, past the 30 of «Puede estar cerrada».
+            let warning = app.staticTexts["deck-chip-warn"].firstMatch
+            XCTAssertTrue(warning.exists, "the first role's month-old posting is drawn as a warning chip")
+            XCTAssertEqual(warning.label, "Puede estar cerrada: publicada hace 40 días")
             keep(app, "2-deck")
             for id in tabs { tabHeights[id] = app.buttons[id].frame.height }
             XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists,
