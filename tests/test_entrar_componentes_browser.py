@@ -61,7 +61,7 @@ def test_a_visible_code_field_is_a_challenge_even_when_it_cannot_be_typed_into(e
     assert holds
 
 
-@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("Confirm password", True), ("New password", True)])
+@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
 def test_a_password_instruction_outside_a_list_is_never_left_unchecked_and_a_plain_field_name_is_no_instruction(entrar_chrome, sentence, offered):
     page, world = open_page(entrar_chrome, "entrar-crear.html")
     page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('afterbegin', '<p>{sentence}</p>')")
@@ -80,10 +80,10 @@ def test_an_unreadable_password_field_beside_a_readable_one_of_the_same_form_is_
     assert holds
 
 
-@pytest.mark.parametrize("kind", ["password", "text"])
-def test_a_field_that_declares_a_one_time_code_is_a_challenge_even_when_it_masks_its_content_and_is_never_taken_for_the_password(entrar_chrome, kind):
+@pytest.mark.parametrize("kind, purpose", [("password", "one-time-code"), ("text", "one-time-code"), ("password", "section-login one-time-code")])
+def test_a_field_that_declares_a_one_time_code_is_a_challenge_even_when_it_masks_its_content_and_is_never_taken_for_the_password(entrar_chrome, kind, purpose):
     page, world = open_page(entrar_chrome, "entrar-base.html")
-    page.eval("document.getElementById('f').insertAdjacentHTML('beforeend', '<input id=otp name=otp type=" + kind + " autocomplete=one-time-code>')")
+    page.eval("document.getElementById('f').insertAdjacentHTML('beforeend', '<input id=otp name=otp type=" + kind + " autocomplete=\"" + purpose + "\">')")
     holds = run(page, world, "leer")["tipo"] == "codigo"
     assert holds
     holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "codigo"} and (page.eval("window.pressed") or 0) == 0

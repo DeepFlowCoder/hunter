@@ -64,6 +64,8 @@ function unreadable(el) {
   for (let node = el.parentElement; node; node = node.parentElement) if (node.shadowRoot) return true;
   return false;
 }
+// The purposes an autocomplete attribute declares, whatever section or hint words come with them.
+function purposes(el) { return String(el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).filter(Boolean); }
 // A field Hunter may write into: visible, awake, readable and not set aside for robots by its name, its label or the words around it.
 function usable(el) {
   if (!visible(el) || el.disabled || el.readOnly || el.tabIndex === -1 || unreadable(el)) return false;
@@ -73,7 +75,7 @@ function usable(el) {
   const near = `${labels} ${linked} ${el.getAttribute("aria-label") || ""} ${el.placeholder || ""} ${el.parentElement ? el.parentElement.textContent.slice(0, 200) : ""}`;
   return !TRAP.test(`${el.name} ${el.id} ${el.className}`) && !ROBOTS.test(near);
 }
-function passwords() { return [...document.querySelectorAll("input[type='password']")].filter((el) => el.autocomplete !== "one-time-code" && usable(el)); }
+function passwords() { return [...document.querySelectorAll("input[type='password']")].filter((el) => !purposes(el).includes("one-time-code") && usable(el)); }
 // The email field of a form: a field of that form (`form.elements` also holds fields attached from outside the tag through form=, which belong to it).
 function userField(form) {
   const fields = [...form.elements].filter((el) => el.tagName === "INPUT" && el.form === form && ["text", "email", "tel", ""].includes(el.type) && usable(el));
@@ -87,7 +89,7 @@ function captchaShown() {
   });
 }
 function codePrompt() {
-  return [...document.querySelectorAll("input")].some((el) => visible(el) && (el.autocomplete === "one-time-code"
+  return [...document.querySelectorAll("input")].some((el) => visible(el) && (purposes(el).includes("one-time-code")
     || (el.type !== "password" && authCode(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`))));
 }
 function errorShown() {
@@ -127,9 +129,9 @@ function createPair(pws) {
   const form = pws[0]?.form;
   if (pws.length !== 2 || !form || pws[1].form !== form || !sendsHere(form)) return null;
   const root = form;
-  if (!root.contains(pws[1]) || pws.some((pw) => pw.autocomplete === "current-password") || CHANGING.test(String(document.body.innerText || "").slice(0, 6000))) return null;
+  if (!root.contains(pws[1]) || pws.some((pw) => purposes(pw).includes("current-password")) || CHANGING.test(String(document.body.innerText || "").slice(0, 6000))) return null;
   const mail = userField(form);
-  const marked = pws.every((pw) => pw.autocomplete === "new-password");
+  const marked = pws.every((pw) => purposes(pw).includes("new-password"));
   // Every control of the form that could send it (whatever it says) must send to this portal, and at least one must exist.
   // `form.elements` leaves out image buttons, which also send the form: they are added from the document.
   const senders = [...form.elements, ...document.querySelectorAll("input[type=image]")].filter((el) => el.form === form
@@ -200,8 +202,10 @@ function unaccounted(words, captions = new Map()) {
 // but the sentence's own filler is left once the rules Hunter reads are taken away.
 const NAME_WORD = /^(?:confirm\w*|create|choose|enter|repeat|re-?enter|re-?type|verify|again|otra|vez|confirmar|repetir|repite|escribe|elige|crear|password|passwords|contrase[ñn]a|new|your|the|a|an|nueva|tu|su|la)$/i;
 function isName(line) {
-  const tokens = line.replace(/[*:]/g, " ").split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”;,]+$/g, "")).filter(Boolean);
-  return tokens.length > 0 && tokens.every((token) => NAME_WORD.test(token));
+  // Only the field's required marker (a star before or after, and a colon after) is no part of the name: a star or colon inside is an instruction's.
+  const core = line.replace(/^[\s*]+/, "").replace(/[\s:*]+$/, "");
+  const tokens = core.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”;,]+$/g, "")).filter(Boolean);
+  return !/[*:]/.test(core) && tokens.length > 0 && tokens.every((token) => NAME_WORD.test(token));
 }
 function unaccountedLine(line, inBlock) {
     const plain = !inBlock && !CUE.test(line);

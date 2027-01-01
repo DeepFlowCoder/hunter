@@ -414,8 +414,9 @@
   const signals = () => {
     const box = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const fields = [...document.querySelectorAll("input")].filter(box);
-    const password = fields.some((el) => el.type === "password" && el.autocomplete !== "one-time-code");
-    const code = fields.some((el) => el.autocomplete === "one-time-code"
+    const otp = (el) => String(el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).includes("one-time-code");
+    const password = fields.some((el) => el.type === "password" && !otp(el));
+    const code = fields.some((el) => otp(el)
       || (el.type !== "password" && authCode(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
     // A challenge a person can see (an invisible badge is none).
     // The same kinds and the same test as the sign-in script's (tooling/entrar_ventana.js captchaShown).
@@ -426,7 +427,7 @@
       && (el.autocomplete === "username" || /user|email|correo|login/i.test(`${el.name} ${el.id}`))
       && [...el.form.elements].filter((other) => other.tagName === "INPUT" && box(other)).length <= 3
       && /sign[ -]?in|log[ -]?in|iniciar sesi/i.test(around(el.form)));
-    return { fields, password, code, captcha, staged };
+    return { fields, password, code, captcha, staged, otp };
   };
   // The ordinary fill starts only when none of those shows, at the start and at every later step (Workday's watcher too).
   const ordinary = () => { const now = signals(); return !now.password && !now.code && !now.captcha && !now.staged; };
@@ -465,7 +466,7 @@
     let asking = false;
     const shape = () => {
       const now = signals();
-      const passwords = now.fields.filter((el) => el.type === "password").length;
+      const passwords = now.fields.filter((el) => el.type === "password" && !now.otp(el)).length;
       const mail = now.fields.some((el) => /^(email|text)$/.test(el.type) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(el.value.trim()));
       return passwords || now.code || now.captcha || now.staged ? `${passwords}|${now.code}|${now.captcha}|${mail}|${now.staged}` : "";
     };
