@@ -1,5 +1,5 @@
 // Hunter's form window: the application page of one role, in the WebKit of the Mac, filled on load with the same
-// form.js the Chrome extension uses. The person reviews it and presses Enviar, or has given Hunter a permission for that one role (see tratarEnvio); nothing else here submits or clicks, except the one Sign In of a company portal the person saved a password for (FormularioEntrar.swift, once per portal, after Touch ID) and, on a confirmed Workday application step only, the one «Save and Continue» of avanzar_ventana.js (never on Review; docs/prellenado.md «Advancing steps»).
+// form.js the Chrome extension uses. The person reviews it and presses Enviar, or has given Hunter a permission for that one role (see tratarEnvio); nothing else here submits or clicks, except the one Sign In of a company portal the person saved a password for (FormularioEntrar.swift, once per portal, after Touch ID) and, on a confirmed Workday application step only, the one «Save and Continue» of avanzar_ventana.js (never on Review; docs/prellenado.md «Advancing steps»). A window of «Adelantar sin ti hasta Revisión» does the same behind the person's windows.
 // The page runs in WebKit's page world. form.js and puente_ventana.js run in a content world of their own, the only
 // one with a message handler, so the page cannot reach it. Each fill is asked of Hunter's server with the credential the
 // launcher handed this window (Servidor), never from the page, and with the address WebKit reports, never one the page gave.
@@ -52,6 +52,15 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     /// The result line of a sign-in attempt whose page went on before the line could be shown: a later page shows it, without any press.
     var avisoPendiente: String?
     var alCerrar: ((VentanaFormulario) -> Void)?
+    /// Opened by «Adelantar sin ti hasta Revisión» (Ventana.adelantar): behind the person's windows, never made key, and telling
+    /// Hunter's server in one word (adelanto_ventana.js) how far it got; `alAdelantar` hears each word once the server has it.
+    let adelantada: Bool
+    var alAdelantar: ((VentanaFormulario) -> Void)?
+    /// The person has had this window in front (a press of «Llenar en Hunter», or a click on it).
+    private(set) var mostrada = false
+    /// A window working ahead that the person has not looked at asks nothing: a dialog would come up over the window they type
+    /// in and take their next key. What it would ask stays theirs for when they open it.
+    var enSegundoPlano: Bool { adelantada && !mostrada }
     /// The toolbar's arrows, kept so they can mirror WebKit's history: with nowhere to go they are dim, as in the main window.
     private(set) var botonAtras: NSToolbarItem?
     private(set) var botonAdelante: NSToolbarItem?
@@ -93,11 +102,14 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         return p.runModal() == .OK ? p.urls : nil
     }
 
-    init(servidor: ServidorDeVentana, clave: String, titulo: String, scripts: [String], almacen: WKWebsiteDataStore) {
+    init(servidor: ServidorDeVentana, clave: String, titulo: String, scripts: [String], almacen: WKWebsiteDataStore, adelantada: Bool = false) {
         self.servidor = servidor
         self.clave = clave
+        self.adelantada = adelantada
         let c = WKWebViewConfiguration()
         c.websiteDataStore = almacen
+        // A window behind the others is hidden to WebKit, which would otherwise slow its timers while it fills and advances.
+        if adelantada, #available(macOS 14.0, *) { c.preferences.inactiveSchedulingPolicy = WKPreferences.InactiveSchedulingPolicy.none }
         c.userContentController.addUserScript(WKUserScript(source: VentanaFormulario.sinMicrofono, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         for fuente in scripts {
             c.userContentController.addUserScript(WKUserScript(source: fuente, injectionTime: .atDocumentEnd,
@@ -130,6 +142,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
 
     /// A second press of «Llenar en Hunter» for this role brings this window forward instead of opening another.
     func traerAlFrente(_ traer: () -> Void) {
+        mostrada = true
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         traer()
@@ -140,11 +153,34 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
 
     func abrir(_ url: URL, colocar: (NSWindow) -> Void, traerAlFrente: () -> Void) {
         guard permitir(url) else { avisar("Hunter solo abre páginas https que no sean de LinkedIn."); return }
+        mostrada = true
         colocar(window)
         window.makeKeyAndOrderFront(nil)
         traerAlFrente()
         cargar(web, url)
     }
+
+    /// «Adelantar»: the page loads in a window put behind every other, which neither takes the keyboard nor brings Hunter
+    /// forward. An address no form window opens closes it at once.
+    func abrirDetras(_ url: URL, colocar: (NSWindow) -> Void) {
+        guard permitir(url) else { alCerrarseDice = "no_abrio"; window.close(); return }
+        colocar(window)
+        window.orderBack(nil)
+        cargar(web, url)
+    }
+    /// What Hunter's server is told when a window working ahead closes.
+    private var alCerrarseDice = "cerrada"
+    private var cargada = false
+
+    /// One word of how far this window working ahead got; `alAdelantar` hears it once the server has it.
+    private func informarAdelanto(_ estado: String, _ n: Int = 0) {
+        servidor.pedir("/llenar/ventana/adelanto", ["paso": "estado", "key": clave, "estado": estado, "n": n]) { [weak self] _, _ in
+            guard let self = self, !self.cerrada else { return }
+            self.alAdelantar?(self)
+        }
+    }
+
+    func windowDidBecomeKey(_ n: Notification) { mostrada = true }
 
     /// A turn of the form agent waiting for the model when the load it belongs to ends (window closed, page replaced): Hunter
     /// is told, so no further request of that turn goes out. A request already sent is not taken back.
@@ -160,6 +196,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     func windowWillClose(_ n: Notification) {
         cerrada = true
         detenerTurno()
+        if adelantada { servidor.pedir("/llenar/ventana/adelanto", ["paso": "estado", "key": clave, "estado": alCerrarseDice]) { _, _ in } }
         web.navigationDelegate = nil
         web.uiDelegate = nil
         web.configuration.userContentController.removeAllScriptMessageHandlers()
@@ -202,7 +239,13 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
 
     // MARK: navigation: https only, never LinkedIn, no downloads
 
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { detenerTurno(); carga = UUID().uuidString; archivos = [:] }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { detenerTurno(); carga = UUID().uuidString; archivos = [:]; cargada = true }
+
+    /// A window working ahead whose first page never came (no network, an address refused on the way) says so, and the run goes on.
+    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
+        guard adelantada, !cargada, (e as NSError).code != NSURLErrorCancelled else { return }
+        informarAdelanto("no_abrio")
+    }
 
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { mostrarAvisoPendiente() }
 
@@ -247,9 +290,11 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         completionHandler(elegidos)
     }
     func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        if enSegundoPlano { completionHandler(); return }
         let a = NSAlert(); a.messageText = m; a.addButton(withTitle: "Aceptar"); a.runModal(); completionHandler()
     }
     func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        if enSegundoPlano { completionHandler(false); return }  // no, the answer that leaves the page as it is
         let a = NSAlert(); a.messageText = m; a.addButton(withTitle: "Aceptar"); a.addButton(withTitle: "Cancelar")
         completionHandler(a.runModal() == .alertFirstButtonReturn)
     }
@@ -261,6 +306,12 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         if m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], let tipo = cuerpo["type"] as? String,
            VentanaFormulario.mensajesDeEnvio.contains(tipo) {
             tratarEnvio(tipo, cuerpo, m, replyHandler)
+            return
+        }
+        // «Adelantar»: one word of how far this window got, from the top frame; only a window opened to work ahead tells it.
+        if m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], cuerpo["type"] as? String == "adelanto" {
+            replyHandler(["ok": true], nil)
+            if adelantada, m.frameInfo.isMainFrame, let estado = cuerpo["estado"] as? String { informarAdelanto(estado, (cuerpo["n"] as? Int) ?? 0) }
             return
         }
         // A saved portal's sign-in, or a create-account page (FormularioEntrar.swift): the top frame asks, Hunter's server and this window decide.
@@ -305,7 +356,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         servidor.pedir("/llenar/ventana/llenar", pedido) { [weak self] estado, json in
             // 409 names a host off the role's site; the pass stays unspent until the person says yes to that host.
             guard estado == 409, let sitio = json["confirm"] as? String, let self = self else { responder(estado, json); return }
-            guard self.confirmarSitio(sitio, (json["error"] as? String) ?? "") else { replyHandler(["ok": false, "quiet": true], nil); return }
+            guard !self.enSegundoPlano, self.confirmarSitio(sitio, (json["error"] as? String) ?? "") else { replyHandler(["ok": false, "quiet": true], nil); return }
             self.servidor.pedir("/llenar/ventana/llenar", pedido.merging(["confirm": sitio]) { _, b in b }, responder)
         }
     }

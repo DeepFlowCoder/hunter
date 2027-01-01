@@ -20,6 +20,22 @@ def _posting_path(segments):
     return segments[1:] if segments and LANGUAGE.fullmatch(segments[0]) else segments
 
 
+def first_step(row):
+    """Where a window that works ahead of the person starts the role's Workday application: its posting's /apply/applyManually,
+    where Workday parses no CV into the answers and copies no earlier application, so every answer is the fill's, and each step
+    ends in the «Save and Continue» the advance script presses. None for any other system, or when `page` would not name it the role's own."""
+    try:
+        url = prefill.apply_url(row)
+        if not url or prefill.route(url)[0] != "workday":
+            return None
+    except (ValueError, OSError):
+        return None
+    parts = urllib.parse.urlsplit(url)
+    segments = career_sites.strip_apply([x for x in parts.path.split("/") if x]) + ["apply", "applyManually"]
+    step = urllib.parse.urlunsplit(("https", parts.hostname, "/" + "/".join(segments), "", ""))
+    return step if page(row, step) else None
+
+
 def page(row, url):
     """The step's address (as the window reports it, fragment dropped) when `url` is a Workday /apply/<step> page of the
     role's own posting, else None.

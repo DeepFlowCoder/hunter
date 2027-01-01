@@ -79,6 +79,15 @@ def test_a_role_file_that_cannot_be_read_names_no_step(monkeypatch):
     assert page(STEP) is None
 
 
+def test_a_window_working_ahead_starts_at_the_postings_manual_step_and_no_other_system_has_one():
+    """Intent (the approved plan, «Adelanta varias sin ti hasta Revisión»): the window that works ahead opens the manual
+    application of the role's own posting, whatever step its saved link names; a role of any other system has no such step."""
+    for saved in (POSTING, POSTING + "/apply", POSTING + "/apply/autofillWithResume"):
+        assert paso_workday.first_step({"key": "k", "url": saved}) == STEP
+    assert paso_workday.first_step({"key": "k", "url": "https://job-boards.greenhouse.io/exampleco/jobs/4001001"}) is None
+    assert paso_workday.first_step({"key": "k", "url": ""}) is None
+
+
 # ---------- the standing answers on a Workday list ----------
 def menu(label, type_="listbox", options=(), **extra):
     return {"id": "f1", "kind": "menu", "type": type_, "name": "", "label": label, "options": list(options), **extra}

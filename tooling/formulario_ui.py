@@ -10,6 +10,10 @@ the page cannot press (`confirm`). The person's standing answers (`respuestas_fi
 the three doors about sending (`enviar`, `medida`, `resultado`) belong to `envio_ui`, which this module only hands the window's checked request.
 The two about company sign-ins (`entrar`, `portal`) belong to `portales_ui`: the password never comes here, only a host and an outcome word.
 
+`adelanto` serves «Adelantar sin ti hasta Revisión» (`tooling/adelanto.py`): the window asks which role of the person's run it opens
+next, behind their windows, and tells how far each got in one word. `abrir` with `adelanto` opens only the role being worked on, at
+its Workday first step, with the same scripts plus adelanto_ventana.js, which reads that word and presses nothing.
+
 `agente` is the form agent's turn (`agente_formulario`): once per load, only after that load's own fill and only while its
 pass lasts, for the main frame. The model runs outside the app lock; what comes back are decisions the page applies onto
 controls still empty, with its own guards.
@@ -23,7 +27,7 @@ import urllib.parse
 from typing import Any
 from pathlib import Path
 
-from tooling import agente_formulario as agent, paso_workday, prefill, uploads
+from tooling import adelanto, agente_formulario as agent, paso_workday, prefill, uploads
 
 from tooling import rutas
 
@@ -34,6 +38,7 @@ MAX_VISITS = 50
 INTENT_TTL = 30             # seconds a press waits for its window to open
 BRIDGE = Path(__file__).resolve().parent / "puente_ventana.js"
 ADVANCE = Path(__file__).resolve().parent / "avanzar_ventana.js"
+AHEAD = Path(__file__).resolve().parent / "adelanto_ventana.js"
 
 
 class Views:
@@ -91,7 +96,7 @@ class Views:
         except ValueError:
             return self._json(h, 400, error="Petición no válida.")
         handler = {"/llenar/ventana/abrir": self.abrir, "/llenar/ventana/llenar": self.llenar,
-                   "/llenar/ventana/agente": self.agente}
+                   "/llenar/ventana/agente": self.agente, "/llenar/ventana/adelanto": self.adelanto}
         if self.sending:
             handler.update({"/llenar/ventana/enviar": self.sending.enviar, "/llenar/ventana/medida": self.sending.medida,
                             "/llenar/ventana/clic": self.sending.clic,
@@ -122,23 +127,48 @@ class Views:
         return row
 
     def abrir(self, body):
-        """«Llenar en Hunter»: the page to open for a role being prepared, and a pass for it."""
+        """«Llenar en Hunter»: the page to open for a role being prepared, and a pass for it. With `adelanto`, the role the
+        run is working ahead on, at its Workday first step."""
         row = self._preparing(body.get("key"))
-        url = prefill.apply_url(row)
+        ahead = body.get("adelanto") is True
+        if ahead and self.app.adelanto.working() != row["key"]:
+            raise PermissionError("Hunter no está adelantando esta vacante.")
+        url = paso_workday.first_step(row) if ahead else prefill.apply_url(row)
         if not url:
             raise ValueError("No sé qué página abre el formulario de esta vacante: ábrelo tú desde su enlace.")
         # form_window.js and form_workday.js go first: form.js reads them while it loads (the extension never has form_window.js).
         scripts = [(prefill.EXTENSION_DIR / name).read_text(encoding="utf-8") for name in ("form_window.js", "form_workday.js", "form.js")]
         # The advance script goes before the bridge: the bridge starts its first fill while it loads and reads the step from it.
         scripts += [ADVANCE.read_text(encoding="utf-8"), BRIDGE.read_text(encoding="utf-8")]
+        if ahead:
+            scripts.append(AHEAD.read_text(encoding="utf-8"))
         self.app.passes.grant(row["key"])
-        # The window names the press it opened for; without a valid one nobody reads the form's receipts.
+        # The window names the press it opened for; without a valid one nobody reads the form's receipts. A window working ahead
+        # opened for the press of «Adelantar».
         with self.lock:
             intent = self.intents.pop(str(body.get("visita") or ""), None)
             owner = intent[1] if intent and intent[0] == row["key"] and intent[2] > time.monotonic() else ""
+            if ahead:
+                owner = self.app.adelanto.owner
             self.visits = dict(list(self.visits.items())[-MAX_VISITS:]) | {row["key"]: owner}
         return {"key": row["key"], "company": row.get("company") or "", "title": row.get("title") or "", "url": url,
                 "scripts": scripts}
+
+    def adelanto(self, body):
+        """«Adelantar sin ti hasta Revisión»: `siguiente` names the role the window opens next ("" once the run is over), and
+        `estado` records how far a window got. Which roles, and in what order, is the person's press on the walk."""
+        run = self.app.adelanto
+        if body.get("paso") == "siguiente":
+            def takes(key):
+                row = self.prefill.find_row(key)
+                return row is not None and row.get("status") in prefill.PREPARING and paso_workday.first_step(row) is not None
+            return {"key": run.next(takes)}
+        n = body.get("n", 0)
+        if body.get("paso") != "estado" or body.get("estado") not in adelanto.WORDS or type(n) is not int or not 0 <= n <= 999:
+            raise ValueError("Petición no válida.")
+        if not run.report(str(body.get("key") or ""), body["estado"], n):
+            raise LookupError("Hunter no está adelantando esa vacante.")
+        return {"ok": True}
 
     def _system(self, url, row, main):
         """The system of the page this load shows, or ANY_SYSTEM for a page nobody listed (https, never LinkedIn).
