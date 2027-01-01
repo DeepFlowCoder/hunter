@@ -184,18 +184,23 @@ function unaccountedLine(line, inBlock) {
 function textWithout(root, skip) {
   let out = "";
   const walk = (node) => {
-    if (node.nodeType === 3) { out += node.nodeValue.replace(/\s+/g, " "); return; }
+    // A hidden element's own text is not read, but a child may be visible again, so its children are still walked.
+    if (node.nodeType === 3) { if (getComputedStyle(node.parentNode).visibility !== "hidden") out += node.nodeValue.replace(/\s+/g, " "); return; }
     if (node.nodeType !== 1 || skip.has(node) || /^(?:script|style|noscript|template)$/i.test(node.tagName)) return;
     const style = getComputedStyle(node);
-    if (style.display === "none" || style.visibility === "hidden") return;
+    if (style.display === "none") return;
     if (node.tagName === "BR") { out += "\n"; return; }
     const block = !/^(?:inline|inline-block|inline-flex|inline-grid|inline-table|contents)$/.test(style.display);
-    if (block) out += "\n";
+    // A block with a margin is a paragraph of its own: it leaves the blank line the rules' reader tells paragraphs apart by.
+    if (block) out += parseFloat(style.marginTop) > 0 ? "\n\n" : "\n";
     for (const child of node.childNodes) walk(child);
-    if (block) out += "\n";
+    if (block) out += parseFloat(style.marginBottom) > 0 ? "\n\n" : "\n";
   };
   walk(root);
-  return out.split("\n").map((line) => line.trim()).filter(Boolean).join("\n");
+  const lines = [];
+  for (const line of out.split("\n").map((l) => l.trim())) if (line || (lines.length && lines[lines.length - 1])) lines.push(line);
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+  return lines.join("\n");
 }
 function rules(pws, root) {
   // What either field points to as its description is one of the field's own conditions wherever it sits; each element counts once, and

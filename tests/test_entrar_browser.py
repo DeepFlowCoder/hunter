@@ -867,6 +867,18 @@ def test_a_field_named_for_robots_by_a_linked_label_or_note_is_never_filled_and_
     clave = run(page, world, "proponer").get("clave", "")
     bound = 12 <= len(clave) <= 13
     assert bound
+    page, world = open_page(chrome, "entrar-crear.html")  # a visible child of a hidden element still shows its rule, with an attachment label to leave out
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+              "'<div style=visibility:hidden><p style=visibility:visible>At most 13 characters</p></div><label style=display:block>CV <input type=file></label>')")
+    clave = run(page, world, "proponer").get("clave", "")
+    bound = 12 <= len(clave) <= 13
+    assert bound
+    for attachment in ["", "<label style=display:block>CV <input type=file></label>"]:
+        page, world = open_page(chrome, "entrar-crear.html")  # the paragraph break before the button's caption survives an unrelated label: same answer with and without it
+        page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+                  + json.dumps("<p>Password requirements:</p><p>One uppercase letter</p>" + attachment) + ")")
+        offered = run(page, world, "proponer").get("resultado") == "propuesta"
+        assert offered, attachment
     page, world = open_page(chrome, "entrar-crear.html")  # the same heading written again for another control removes that control's own, never the password's
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
               "'<p>Password requirements:</p><p>A tilde (~)</p><label style=display:block>Password requirements: <input type=file></label>')")
