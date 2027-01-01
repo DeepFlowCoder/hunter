@@ -968,13 +968,14 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         // Mis portales in Hunter's own window: the form hands the password to the window, which writes the Keychain item.
         let entorno = ProcessInfo.processInfo.environment
         Portales.seguridad = entorno["HUNTER_SEGURIDAD"]!
+        Portales.desbloqueado = { true }
         _ = await esperar(20) { v.web?.url?.path == "/" && v.servidorDeFormularios != nil }
         v.web.load(URLRequest(url: URL(string: "/prellenado", relativeTo: v.web.url)!.absoluteURL))
         _ = await esperar(15) { v.web.url?.path == "/prellenado" && !v.web.isLoading }
         registro["visible"] = await js("String(!document.querySelector('[data-portales]').hidden)")
         _ = await js("""
         (() => { const r = document.querySelector('[data-portales]');
-          r.querySelector('[data-portal-host]').value = 'job-boards.greenhouse.io';
+          r.querySelector('[data-portal-host]').value = 'acme.wd1.myworkdayjobs.com';
           r.querySelector('[data-portal-cuenta]').value = 'ana@example.com';
           r.querySelector('[data-portal-clave]').value = 'Correct Horse "9" Battery!';
           r.querySelector('[data-portal-guardar]').click(); })()
@@ -982,6 +983,11 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         registro["claveTrasGuardar"] = await js("document.querySelector('[data-portal-clave]').value")
         registro["estado"] = await js("document.querySelector('[data-portal-estado]').textContent")
+        registro["lista"] = await js("document.querySelector('[data-portal-lista]').textContent")
+        // Olvidar: the window deletes its Keychain item first, then tells the server.
+        _ = await js("document.querySelector('[data-portal-lista] button:nth-of-type(2)').click()")
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        registro["listaTrasOlvidar"] = await js("document.querySelector('[data-portal-lista]').textContent")
         imprimirYSalir()
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
          "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono",
@@ -998,6 +1004,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         if escenario.hasPrefix("entrar-") {
             // Mis portales: a stand-in for /usr/bin/security (a folder of items), the person's Touch ID and their yes to a generated password.
             Portales.seguridad = entorno["HUNTER_SEGURIDAD"]!
+            Portales.desbloqueado = { true }
             Portales.autenticar = { motivo, fin in anotar("touchId", motivo); fin(escenario != "entrar-cancela") }
             Portales.confirmarCreacion = { host in anotar("ofrecio", host); return true }
         }
@@ -1165,7 +1172,8 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             registro["campos"] = await jsF(valoresDelFormulario)
             registro["contadores"] = await jsF("[window.pressed, window.created].join('|')")
             registro["claveEnLaPagina"] = await jsF("typeof HunterEntrar")
-            registro["claveEnSuMundo"] = await jsF("typeof HunterEntrar", mundo: VentanaFormulario.mundo)
+            registro["claveEnSuMundo"] = await jsF("typeof HunterEntrar", mundo: VentanaFormulario.mundoEntrar)
+            registro["claveEnElMundoDelLlenado"] = await jsF("typeof HunterEntrar", mundo: VentanaFormulario.mundo)
         case "formulario-dos-veces":
             registro["lleno"] = await esperar(15) { await panel() }
             registro["flechasAlAbrir"] = [f.botonAtras?.isEnabled ?? true, f.botonAdelante?.isEnabled ?? true]

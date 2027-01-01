@@ -414,20 +414,28 @@
     observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
     setTimeout(() => observer.disconnect(), 30 * 60 * 1000);
   }
-  // Mis portales: the top frame tells the window when a password field shows, so it can look at the page for a saved portal's
-  // sign-in or a create-account page. At most three looks per load, one for each password-field count that appears; the window
-  // and Hunter's server decide everything, and what comes back is one line to show.
+  // Mis portales: the top frame tells the window when a sign-in view shows, so it can look at the page for a saved portal's
+  // sign-in, a create-account page or a challenge (a code, a captcha). A look is asked for each new shape of the page: the
+  // password fields shown, a code prompt, a captcha, a valid email typed in a shown email field (the create-account view only
+  // offers a password once it knows whose). At most three looks per load; the window and Hunter's server decide everything,
+  // and what comes back is one line to show.
   if (window === window.top) {
-    const counts = new Set();
+    const seen = new Set();
     let asking = false;
-    const shownPasswords = () => [...document.querySelectorAll("input[type='password']")].filter((el) => {
-      const box = el.getBoundingClientRect();
-      return box.width > 0 && box.height > 0;
-    }).length;
+    const shown = (el) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
+    const shape = () => {
+      const fields = [...document.querySelectorAll("input")].filter(shown);
+      const passwords = fields.filter((el) => el.type === "password").length;
+      const code = fields.some((el) => el.type !== "password" && (el.autocomplete === "one-time-code"
+        || /otp|one[-_ ]?time|verif|c[oó]digo|2fa|mfa|totp|passcode/i.test(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
+      const captcha = !!document.querySelector("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], .g-recaptcha, .h-captcha, .cf-turnstile");
+      const mail = fields.some((el) => /^(email|text)$/.test(el.type) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(el.value.trim()));
+      return passwords || code || captcha ? `${passwords}|${code}|${captcha}|${mail}` : "";
+    };
     const look = async () => {
-      const count = shownPasswords();
-      if (asking || !count || counts.has(count) || counts.size >= 3) return;
-      counts.add(count);
+      const now = shape();
+      if (asking || !now || seen.has(now) || seen.size >= 3) return;
+      seen.add(now);
       asking = true;
       try {
         const answer = await native.postMessage({ type: "entrar", paso: "pedir" });
@@ -436,6 +444,7 @@
       asking = false;
     };
     new MutationObserver(look).observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+    document.addEventListener("change", look, true);
     look();
   }
 })();

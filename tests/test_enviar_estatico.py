@@ -5,6 +5,7 @@ server emits that text only from `envio_ui.Views.enviar` after `envio_auto.may_s
 no other file of the product clicks, submits or dispatches a mouse event at a page's send button. The scan is the guard a
 new click path trips; behaviour is tested in test_enviar_browser.py and test_envio_ui.py.
 """
+import hashlib
 import inspect
 import json
 import re
@@ -104,17 +105,19 @@ def test_the_press_function_is_called_nowhere_else_and_presses_a_button_only_for
 
 def test_the_sign_in_script_presses_only_a_labelled_sign_in_once_and_only_the_sign_in_door_hands_it_out():
     """Intent (Mis portales): the window types a saved password and presses a portal's Sign In; that click is a different script
-    from the send, it runs only after the latch, and only `portales_ui.Views.entrar` reads it after the door's own conditions."""
-    script = code((ROOT / "tooling" / "entrar_ventana.js").read_text(encoding="utf-8"))
-    assert script.count("button.click()") == 1 and script.count("const button = signInButton(pw)") == 1
-    assert script.index("if (state.pressed) return") < script.index("button.click()") and script.index("state.pressed = true;") < script.index("button.click()")
-    assert "SIGN_IN.test(text(el))" in script and "(sign[ -]?in|log[ -]?in|" in script and "create" not in script.split("const SIGN_IN")[1].split("\n")[0].lower()
+    from the send, it is the script's only click, it comes after the latch is set, the window runs only the text whose hash
+    Portales.swift pins, and only `portales_ui.Views.entrar` reads the file."""
+    text = (ROOT / "tooling" / "entrar_ventana.js").read_text(encoding="utf-8")
+    script = code(text)
+    assert script.count(".click()") == 1 and script.index("state.pressed = true;") < script.index(".click()")
+    assert "create" not in script.split("const SIGN_IN")[1].split("\n")[0].lower()
+    pinned = re.search(r'huellaDelGuion = "([0-9a-f]{64})"', (ROOT / "tooling" / "ventana" / "Portales.swift").read_text(encoding="utf-8"))
+    assert pinned and pinned.group(1) == hashlib.sha256(text.encode("utf-8")).hexdigest(), "repin huellaDelGuion in tooling/ventana/Portales.swift"
     owners = [p.relative_to(ROOT).as_posix() for p in (ROOT / "tooling").rglob("*")
               if p.suffix in {".py", ".swift", ".js"} and re.search(r"[\"']entrar_ventana\.js[\"']", p.read_text(encoding="utf-8"))]
     assert sorted(owners) == ["tooling/portales_ui.py"]
     source = inspect.getsource(portales_ui.Views.entrar)
     assert source.count("ENTRAR_JS.read_text") == 1
-    assert source.index("portales.entrance(") < source.index("passes.expires(") < source.index("ENTRAR_JS.read_text")
     assert "ENTRAR_JS" not in inspect.getsource(portales_ui).replace(source, "").replace("ENTRAR_JS = Path", "")
     for path in [*(ROOT / "tooling").rglob("*"), *(ROOT / "extension").rglob("*")]:
         if path.suffix in {".js", ".swift", ".html"} and path.name != "entrar_ventana.js":

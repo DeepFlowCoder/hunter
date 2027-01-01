@@ -11,6 +11,7 @@ import re
 import pytest
 
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
+from tests.support_form_scripts import WINDOW_JS
 
 pytestmark = needs_chrome
 SCRIPT = (EXTENSION.parent / "tooling" / "entrar_ventana.js").read_text(encoding="utf-8")
@@ -51,12 +52,63 @@ def test_it_types_into_the_visible_field_and_presses_sign_in_once_and_never_touc
 
 def test_the_robot_only_fields_stay_empty_and_the_account_goes_only_into_an_empty_visible_field(chrome):
     page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
-    page.eval("document.getElementById('email').value = 'ya@example.com'")
     assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_respuesta"
     found = values(page)
-    assert found["pw"] == SECRET and found["email"] == "ya@example.com"  # the person's own text is kept
+    assert found["pw"] == SECRET and found["email"] == "ana@example.com"  # an empty visible email gets the saved account
     assert found["hp"] == "" and found["ghost"] == "" and found["hidden_pw"] == ""
     assert page.eval("window.pressed") == 1
+
+
+def test_a_page_that_already_shows_another_email_is_left_alone(chrome):
+    page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
+    page.eval("document.getElementById('email').value = 'otra@example.com'")
+    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "otra_cuenta"}
+    assert values(page)["pw"] == "" and values(page)["email"] == "otra@example.com" and (page.eval("window.pressed") or 0) == 0
+    page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
+    page.eval("document.getElementById('email').value = 'Ana@Example.com'")  # the same account, written differently
+    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_respuesta" and page.eval("window.pressed") == 1
+
+
+@pytest.mark.parametrize("hide", [
+    "document.getElementById('pw').parentElement.style.opacity = 0",
+    "document.getElementById('pw').setAttribute('aria-label', 'This field is for robots only')",
+    "document.getElementById('pw').closest('form').inert = true",
+])
+def test_a_password_field_only_robots_or_nobody_can_use_is_never_typed_into(chrome, hide):
+    page, world = open_page(chrome, "entrar-base.html")
+    page.eval(hide)
+    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] in ("sin_campo", "dos_pasos")
+    assert all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
+
+
+def test_only_a_sign_in_button_of_the_passwords_own_form_that_sends_to_this_page_is_pressed(chrome):
+    page, world = open_page(chrome, "entrar-base.html")
+    page.eval("document.getElementById('go').remove(); document.body.insertAdjacentHTML('beforeend', "
+              "'<form id=other><button type=submit id=elsewhere>Sign In</button></form>')")
+    assert run(page, world, "leer")["tipo"] == "sin_boton"  # the only Sign In belongs to another form
+    page, world = open_page(chrome, "entrar-base.html")
+    page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=other2></form>'); "
+              "document.getElementById('go').setAttribute('form', 'other2')")  # inside the form, but owned by another
+    assert run(page, world, "leer")["tipo"] == "sin_boton"
+    page, world = open_page(chrome, "entrar-base.html")
+    page.eval("document.getElementById('go').remove(); document.body.insertAdjacentHTML('beforeend', "
+              "'<form id=other><button type=submit id=elsewhere>Sign In</button></form>')")
+    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_boton" and values(page)["pw"] == ""
+    page, world = open_page(chrome, "entrar-base.html")
+    page.eval("document.getElementById('f').action = 'https://evil.example/collect'")
+    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_boton"
+    assert values(page)["pw"] == "" and (page.eval("window.pressed") or 0) == 0
+
+
+def test_a_code_or_an_error_already_on_the_page_stops_it_even_beside_a_password(chrome):
+    page, world = open_page(chrome, "entrar-base.html")
+    page.eval("document.getElementById('f').insertAdjacentHTML('beforeend', '<input name=otp autocomplete=one-time-code aria-label=\"Verification code\">')")
+    assert run(page, world, "leer")["tipo"] == "codigo"
+    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "codigo"} and values(page)["pw"] == ""
+    page, world = open_page(chrome, "entrar-base.html")
+    page.eval("document.body.insertAdjacentHTML('beforeend', '<div role=alert>The email or password is incorrect.</div>')")
+    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "error"}
+    assert (page.eval("window.pressed") or 0) == 0
 
 
 def test_the_second_call_of_a_load_presses_nothing(chrome):
@@ -106,3 +158,57 @@ def test_a_short_maximum_and_a_page_that_is_not_a_create_page_give_no_password(c
     assert run(page, world, "proponer") == {"resultado": "no_creada"}
     assert run(page, world, "poner", SECRET) == {"resultado": "no_creada"}
     assert values(page)["pw"] == ""
+
+
+def test_two_password_fields_are_a_create_account_only_in_one_form_with_an_email_and_no_password_change(chrome):
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'")
+    assert run(page, world, "leer")["tipo"] == "crear"
+    page.eval("document.getElementById('pw2').setAttribute('form', 'nowhere'); "
+              "document.body.insertAdjacentHTML('beforeend', '<form id=x></form>'); document.getElementById('x').append(document.getElementById('pw2'))")
+    assert run(page, world, "leer")["tipo"] == "ninguno"  # the two fields belong to different forms
+    assert run(page, world, "proponer") == {"resultado": "no_creada"}
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.body.insertAdjacentHTML('beforeend', '<p>Enter your current password and change password</p>')")
+    assert run(page, world, "leer")["tipo"] == "ninguno"
+
+
+def test_a_password_rule_the_script_cannot_read_or_meet_gives_no_password(chrome):
+    for change in ["document.getElementById('pw').pattern = '(['", "document.getElementById('pw').minLength = 90",
+                   "document.getElementById('pw').pattern = '[a-z]{3}'"]:
+        page, world = open_page(chrome, "entrar-crear.html")
+        page.eval("document.getElementById('email').value = 'ana@example.com'")
+        page.eval(change)
+        assert run(page, world, "proponer") == {"resultado": "no_creada"}, change
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw2').maxLength = 13")
+    assert len(run(page, world, "proponer")["clave"]) <= 13  # the second field's own limit counts too
+
+
+BRIDGE = (EXTENSION.parent / "tooling" / "puente_ventana.js").read_text(encoding="utf-8")
+NATIVE = "window.asked = []; window.webkit = {messageHandlers: {hunter: {postMessage: (m) => { if (m.type === 'entrar') window.asked.push(m.paso); return Promise.resolve({ok: false, quiet: true}); }}}};"
+
+
+def looks(page):
+    page.eval(NATIVE)
+    page.eval(WINDOW_JS)
+    page.eval(BRIDGE)
+    page.wait("window.asked.length >= 1")
+    return page
+
+
+def test_the_window_bridge_asks_for_a_sign_in_a_code_a_captcha_and_a_create_account_typed_email_but_not_for_a_plain_page(chrome):
+    page, _ = open_page(chrome, "entrar-base.html")
+    assert looks(page).eval("window.asked") == ["pedir"]
+    page, _ = open_page(chrome, "entrar-dos-pasos.html")
+    page.eval(NATIVE)
+    page.eval(WINDOW_JS)
+    page.eval(BRIDGE)
+    page.eval("new Promise((done) => setTimeout(done, 400))", wait=True)
+    assert page.eval("window.asked") == []  # an email step alone is not a sign-in view: nothing to look at
+    page, _ = open_page(chrome, "entrar-codigo.html")
+    assert looks(page).eval("window.asked") == ["pedir"]  # a code prompt without a password still gets one look
+    page, _ = open_page(chrome, "entrar-crear.html")
+    looks(page)
+    page.eval("const e = document.getElementById('email'); e.value = 'ana@example.com'; e.dispatchEvent(new Event('change', {bubbles: true}))")
+    page.wait("window.asked.length === 2")  # the typed email is a new shape of the page: the window looks again

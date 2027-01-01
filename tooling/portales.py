@@ -1,8 +1,8 @@
 """Mis portales: which company sign-in pages Hunter's Mac window may type a saved password into.
 
-What lives here is only what Python may know: the exact host, how its password is kept ("llavero": one Keychain item named
-by the host, made and read by the window's native code; "1password": an `op://` reference, which is no secret), the email
-it belongs to, the date, whether the host is paused, and one line per use (host, date, outcome). The password itself never
+What lives here is only what Python may know: the exact host (a company's own Workday, Eightfold, Teamtailor or BambooHR
+address; a host several companies share is never offered), the email it belongs to (its password is one Keychain item made
+and read by the window's native code), the date, whether the host is paused, and one line per use (host, date, outcome). The password itself never
 enters this module, a receipt, `failures`, `search_log`, Tus datos or a model send: the page's form hands it to the
 window's own message handler, and the window writes it to the Keychain on `security`'s standard input. The files sit
 beside the form window's other per-Mac state and are never exported (`datos_zip.MACHINE_FILES`).
@@ -18,16 +18,15 @@ from tooling import career_sites, prefill, state_file
 
 FILE = "portales.json"
 USES = "portales_uso.jsonl"
-METHODS = ("llavero", "1password")
 HOST_RX = re.compile(r"(?=.{4,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+")
-REF_RX = re.compile(r"op://[A-Za-z0-9 ._-]{1,80}/[A-Za-z0-9 ._-]{1,80}/[A-Za-z0-9 ._-]{1,80}")
 ACCOUNT_RX = re.compile(r"[A-Za-z0-9._%+-]{1,100}@[A-Za-z0-9.-]{1,100}")
 MAX_USES = 500
 # What each ending of a use says, in the one line the person sees; the outcome words are the only thing that leaves the window.
 OUTCOMES = {
-    "entro": "Hunter escribió tu contraseña y pulsó Sign In. Sigue tú.",
-    "siguio": "Hunter pulsó Sign In y la página siguió sola. Revisa que hayas entrado.",
+    "entro": "Hunter escribió tu contraseña y pulsó Sign In. Sigue tú; Hunter no lo repite hasta que pulses Reanudar.",
+    "siguio": "Hunter pulsó Sign In y la página siguió sola. Revisa que hayas entrado; Hunter no lo repite hasta que pulses Reanudar.",
     "error": "El portal no aceptó la contraseña. Hunter no lo intenta de nuevo: revísala en Mis portales y entra tú.",
+    "otra_cuenta": "La página ya muestra otro correo que el de tu portal guardado. Hunter no escribió nada: entra tú.",
     "codigo": "El portal pide un código. Hunter no escribe nada aquí: entra tú.",
     "dos_pasos": "El portal entra en dos pasos. Hunter no escribe nada aquí: entra tú.",
     "captcha": "Hay un captcha. Hunter no escribe nada aquí: entra tú.",
@@ -36,13 +35,13 @@ OUTCOMES = {
     "sin_campo": "No encontré el campo de contraseña. Hunter no escribió nada: entra tú.",
     "cancelado": "Cancelaste el permiso de tu Mac. Hunter no escribió nada: entra tú.",
     "llavero": "No pude leer la contraseña del Llavero (¿está bloqueado?). Hunter no escribió nada: entra tú.",
-    "op": "No pude leer la contraseña de 1Password. Hunter no escribió nada: entra tú.",
     "creada": "Hunter guardó una contraseña nueva en tu Llavero y la escribió en los dos campos. Crear la cuenta, los términos y el correo de verificación son tuyos.",
     "no_guardada": "No pude guardar la contraseña nueva en tu Llavero, así que no escribí nada. Créala tú.",
     "no_creada": "No creé la contraseña: no escribí nada. Créala tú.",
 }
-# An ending after which Hunter never types again on that host until the person replaces the password or presses Reanudar:
-# a wrong password is the one case where a second try locks an account out.
+# Endings that also pause the host (every press has already paused it before the click, see portales_ui.Views.reserve): Hunter
+# never types again on that host until the person replaces the password or presses Reanudar, because a second try after a
+# wrong password can lock an account out and a page that moved on cannot say whether it took the first.
 PAUSING = {"error", "sin_respuesta"}
 
 
@@ -88,13 +87,6 @@ def account_of(text):
     return value
 
 
-def ref_of(text):
-    value = str(text or "").strip()
-    if not REF_RX.fullmatch(value):
-        raise ValueError("La referencia de 1Password tiene la forma op://bóveda/elemento/campo.")
-    return value
-
-
 def load():
     """{host: entry}; an existing file that cannot be read raises state_file.Unreadable, it is never replaced."""
     hosts = state_file.read(_path(FILE), {}).get("hosts", {})
@@ -113,14 +105,26 @@ def today():
     return datetime.date.today().isoformat()
 
 
-def remember(host, method, account="", ref=""):
-    """A password (or reference) was saved or replaced for `host`: one entry, never paused again by an older failure."""
-    if method not in METHODS:
-        raise ValueError("Elige dónde está tu contraseña: Llavero o 1Password.")
+def remember(host, account):
+    """A password was saved or replaced for `host`: one entry, never paused again by an older failure."""
     hosts = state_file.read_for_write(_path(FILE), {}).get("hosts", {})
-    hosts[host_of(host)] = {"metodo": method, "cuenta": account_of(account), "guardado": today(),
-                            **({"ref": ref_of(ref)} if method == "1password" else {})}
+    hosts[company_host(host)] = {"cuenta": account_of(account), "guardado": today()}
     _save(hosts)
+
+
+def company_host(text):
+    """`host_of`, and only for a host that names one company (its own subdomain at Workday, Eightfold, Teamtailor or
+    BambooHR): a host many companies share cannot tell whose account a password is, so Hunter leaves it to the person."""
+    host = host_of(text)
+    if not any(rx.fullmatch(host) for rx in career_sites.VENDOR_HOSTS.values()):
+        raise ValueError("Ese portal lo comparten varias empresas: Hunter no puede saber de cuál es la cuenta. Entra tú.")
+    return host
+
+
+def state_of(entry):
+    """«ausente» (nothing saved: a create-account page may get a new password), «disponible» or «pausada» (never typed or
+    replaced by Hunter until the person replaces the password or presses Reanudar)."""
+    return "ausente" if not entry else "pausada" if entry.get("pausado") else "disponible"
 
 
 def forget(host):
@@ -165,14 +169,14 @@ def uses(limit=20):
 
 
 def offered(rows):
-    """The hosts where a role in Preparando applies, Workday's first, each once."""
+    """The company-own hosts where a role in Preparando applies, Workday's first, each once."""
     hosts = []
     for row in rows:
         if row.get("status") not in prefill.PREPARING:
             continue
         url = prefill.apply_url(row)
         host = (urllib.parse.urlsplit(url).hostname or "").lower() if url else ""
-        if host and host not in hosts:
+        if host and host not in hosts and any(rx.fullmatch(host) for rx in career_sites.VENDOR_HOSTS.values()):
             hosts.append(host)
     workday = career_sites.VENDOR_HOSTS["workday"]
     return sorted(hosts, key=lambda x: (not workday.fullmatch(x), hosts.index(x)))
@@ -182,7 +186,7 @@ def entrance(url, rows):
     """(host, saved entry or None) for an https page address whose host is exactly the apply host of a role in `rows` in
     Preparando; None for any other page. The caller answers a None with nothing at all."""
     try:
-        host = host_of(url)
+        host = company_host(url)
     except ValueError:
         return None
     if urllib.parse.urlsplit(str(url)).scheme != "https" or host not in offered(rows):

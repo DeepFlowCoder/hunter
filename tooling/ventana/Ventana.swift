@@ -318,7 +318,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
 
     // MARK: lo que dicen las pantallas de estado
 
-    /// Only the state pages talk to the window; a Hunter page (http) reaches `llenar` and nothing else.
+    /// Only the state pages talk to the window; a Hunter page (http) reaches `llenar`, and Mis datos' own page `portales` (its origin and path are checked there), nothing else.
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         if m.name == "llenar" { llenarEnHunter(m); return }
         if m.name == "portales" { portales(m); return }
@@ -751,7 +751,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         // Mac rebuilds or keeps for itself is never sent, so its links (the transcription environment's bin/python) are no reason to refuse.
         let carpetasFuera: Set<String> = ["respaldos", "models", "transcription-env", "tmp", "__pycache__", "ofertas-cifradas", "antes-de-importar"]
         let sufijosFuera = [".lock", ".log", ".tmp", ".saving"]
-        let prefijosFuera = [".private-"]
+        let prefijosFuera = [".private-", "portales.json.corrupt-", "portales_uso.jsonl.corrupt-"]
         let deEstaMac: Set<String> = ["data/gmail_state.json", "data/phone.json", "data/apns.json", "data/prellenado/navegador.json", "data/prellenado/envio/permisos.json", "data/prellenado/envio/intentos.json", "data/prellenado/portales.json", "data/prellenado/portales_uso.jsonl", "data/import_record.json"]
         let fm = FileManager.default
         guard let it = fm.enumerator(at: carpeta, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey]) else { return nil }

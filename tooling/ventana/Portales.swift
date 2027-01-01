@@ -1,17 +1,35 @@
 // Mis portales, the window's side: the only code that ever holds a portal's password. A password reaches this file from the
-// form of Hunter's own page (the main window's `portales` message) or from the password the person's 1Password gives at
-// sign-in, and leaves it only for `security`'s standard input (the Keychain item named by the host, its account the email) or
-// as an argument of a script run in the form window's own content world. It never goes on a command line, into a file, a log,
-// a reply to Hunter's server or the page's world. The Keychain holds the base64 of the password, so `security -i` never meets a
-// space or a quote.
+// form of Hunter's own page (the main window's `portales` message) or from a generated one, and leaves it only for
+// `security`'s standard input (a Keychain item of Hunter's own, named by the portal's host, its account the email) or as an
+// argument of the pinned sign-in script run in a content world of its own. It never goes on a command line, into a file, a
+// log, a reply to Hunter's server or the page's world. The Keychain holds the base64 of the password, so `security -i` never
+// meets a space or a quote. Every change to an item goes through `cola`, one at a time.
 import AppKit
+import CryptoKit
 import Foundation
 import LocalAuthentication
+import Security
 
 enum Portales {
-    /// What the harness replaces: the tool that reads and writes the Keychain and the one that reads 1Password.
+    /// What the harness replaces: the tool that reads and writes the Keychain.
     static var seguridad = "/usr/bin/security"
-    static var onePassword: String? = ["/opt/homebrew/bin/op", "/usr/local/bin/op"].first { FileManager.default.isExecutableFile(atPath: $0) }
+    /// The SHA-256 of tooling/entrar_ventana.js this window runs with a password: the server hands the text out, but only
+    /// this exact text is ever given one (tests/test_portales.py keeps it equal to the file).
+    static let huellaDelGuion = "cc5541391be94a91fd1d256a170a0573680414b4d342c73e20518d8da5f71869"
+    static func guionFijo(_ texto: String) -> Bool {
+        SHA256.hash(data: Data(texto.utf8)).map { String(format: "%02x", $0) }.joined() == huellaDelGuion
+    }
+    /// One change to the Keychain at a time, whichever window asked.
+    static let cola = DispatchQueue(label: "hunter.portales.llavero")
+    /// Whether the login Keychain is unlocked: a locked one would raise a dialog of its own, which Hunter never triggers.
+    static var desbloqueado: () -> Bool = {
+        var llavero: SecKeychain?
+        var estado = SecKeychainStatus(0)
+        guard SecKeychainCopyDefault(&llavero) == errSecSuccess, let l = llavero, SecKeychainGetStatus(l, &estado) == errSecSuccess else { return false }
+        return estado & SecKeychainStatus(kSecUnlockStateStatus) != 0
+    }
+    /// The Keychain service of an item of Hunter's own, so that no other program's item for the same host is ever read or changed.
+    static func servicio(_ host: String) -> String { "hunter.portal.\(host)" }
     /// Asks the person for their Touch ID (or their Mac's password); `fin` runs on the main queue. The harness answers without a prompt.
     static var autenticar: (_ motivo: String, _ fin: @escaping (Bool) -> Void) -> Void = { motivo, fin in
         let contexto = LAContext()
@@ -77,46 +95,76 @@ enum Portales {
         return (proceso.terminationStatus, String(decoding: datos, as: UTF8.self))
     }
 
-    // MARK: the Keychain, through the system tool that made every other Hunter item
+    // MARK: the Keychain, through the system tool that made every other Hunter item. Call these on `cola` (off the main thread).
 
-    /// Writes the item and reads it back; a write that did not keep the value is removed and reported as failed.
-    static func guardar(host: String, cuenta: String, clave: String) -> Bool {
-        guard let h = hostValido(host), h == host, let c = cuentaValida(cuenta), c == cuenta, !clave.isEmpty, clave.utf8.count <= 1000 else { return false }
+    private static func clean(_ host: String, _ cuenta: String) -> (String, String)? {
+        guard let h = hostValido(host), h == host, let c = cuentaValida(cuenta), c == cuenta else { return nil }
+        return (h, c)
+    }
+
+    private static func escribir(_ h: String, _ c: String, _ clave: String) -> Bool {
         let valor = Data(clave.utf8).base64EncodedString()
-        let orden = "add-generic-password -U -s \"\(h)\" -a \"\(c)\" -l \"\(h)\" -j \"Hunter\" -w \"\(valor)\"\n"
+        let orden = "add-generic-password -U -s \"\(servicio(h))\" -a \"\(c)\" -l \"\(h)\" -j \"Hunter\" -w \"\(valor)\"\n"
         guard orden.utf8.count < 4000, let r = correr(seguridad, ["-i"], entrada: Data(orden.utf8)), r.estado == 0 else { return false }
-        if leer(host: h, cuenta: c) == clave { return true }
-        _ = borrar(host: h, cuenta: c)
-        return false
+        return leer(host: h, cuenta: c) == clave
+    }
+
+    /// Whether Hunter's item for this portal and email exists; its value is not read.
+    static func existe(host: String, cuenta: String) -> Bool {
+        guard let (h, c) = clean(host, cuenta), desbloqueado(),
+              let r = correr(seguridad, ["find-generic-password", "-s", servicio(h), "-a", c]) else { return false }
+        return r.estado == 0
     }
 
     static func leer(host: String, cuenta: String) -> String? {
-        guard let h = hostValido(host), h == host, let c = cuentaValida(cuenta), c == cuenta,
-              let r = correr(seguridad, ["find-generic-password", "-s", h, "-a", c, "-w"]), r.estado == 0,
+        guard let (h, c) = clean(host, cuenta), desbloqueado(),
+              let r = correr(seguridad, ["find-generic-password", "-s", servicio(h), "-a", c, "-w"]), r.estado == 0,
               let datos = Data(base64Encoded: r.salida.trimmingCharacters(in: .whitespacesAndNewlines)),
               let clave = String(data: datos, encoding: .utf8), !clave.isEmpty else { return nil }
         return clave
     }
 
+    /// True when the item is gone afterwards (one that was never there counts); false when it is still there or the Keychain is locked.
     @discardableResult
     static func borrar(host: String, cuenta: String) -> Bool {
-        guard let h = hostValido(host), let c = cuentaValida(cuenta),
-              let r = correr(seguridad, ["delete-generic-password", "-s", h, "-a", c]) else { return false }
-        return r.estado == 0
+        guard let (h, c) = clean(host, cuenta), desbloqueado() else { return false }
+        if !existe(host: h, cuenta: c) { return true }
+        guard let r = correr(seguridad, ["delete-generic-password", "-s", servicio(h), "-a", c]), r.estado == 0 else { return false }
+        return !existe(host: h, cuenta: c)
     }
 
-    // MARK: 1Password: the reference is no secret; the value is read into memory for the one sign-in
-
-    static func referenciaValida(_ texto: String) -> Bool {
-        let permitidos = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ._-")
-        guard texto.hasPrefix("op://") else { return false }
-        let partes = texto.dropFirst(5).split(separator: "/", omittingEmptySubsequences: false)
-        return partes.count == 3 && partes.allSatisfy { !$0.isEmpty && $0.count <= 80 && $0.allSatisfy { permitidos.contains($0) } }
+    /// What a save changed, so that it can be confirmed or undone until Hunter's list has noted it.
+    struct Cambio {
+        let host: String, cuenta: String
+        let antes: String?          // the value the same email had
+        let otraCuenta: String?     // the email it replaces, when the person changed it
+        let otraClave: String?
     }
 
-    static func leerDe1Password(referencia: String) -> String? {
-        guard referenciaValida(referencia), let op = onePassword, let r = correr(op, ["read", "--no-newline", referencia], limite: 60),
-              r.estado == 0, !r.salida.isEmpty else { return nil }
-        return r.salida
+    /// Saves and reads back; nil (with the old pair kept or restored) when the value was not kept. An item of Hunter's own
+    /// that cannot be read is never overwritten, because it could not be restored.
+    static func guardar(host: String, cuenta: String, clave: String, anterior: String? = nil) -> Cambio? {
+        guard let (h, c) = clean(host, cuenta), !clave.isEmpty, clave.utf8.count <= 1000, desbloqueado() else { return nil }
+        let antes = leer(host: h, cuenta: c)
+        if antes == nil && existe(host: h, cuenta: c) { return nil }
+        var otra: String? = nil, otraClave: String? = nil
+        if let a = anterior, a != c, let valida = cuentaValida(a), valida == a, let v = leer(host: h, cuenta: a) { otra = a; otraClave = v }
+        guard escribir(h, c, clave) else {
+            if let previo = antes { _ = escribir(h, c, previo) } else { borrar(host: h, cuenta: c) }
+            return nil
+        }
+        return Cambio(host: h, cuenta: c, antes: antes, otraCuenta: otra, otraClave: otraClave)
+    }
+
+    /// The server noted the save: the item of an email the person replaced can go.
+    static func confirmar(_ cambio: Cambio) {
+        if let otra = cambio.otraCuenta { borrar(host: cambio.host, cuenta: otra) }
+    }
+
+    /// The save could not be noted: the Keychain goes back to what it held; false when it could not.
+    @discardableResult
+    static func deshacer(_ cambio: Cambio) -> Bool {
+        if let previo = cambio.antes { return escribir(cambio.host, cambio.cuenta, previo) }
+        return borrar(host: cambio.host, cuenta: cambio.cuenta)
     }
 }

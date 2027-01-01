@@ -345,10 +345,10 @@ Tests: `tests/test_perfil_publico.py`.
 
 ### Company sign-in passwords (`portales.py`, «Mis portales»)
 
-A portal password is never part of a model send and never enters Python: the page's field hands it to the form window's native
-code, which writes the Keychain item on `security`'s standard input (or reads 1Password's `op read` at sign-in) and passes it only
-to the sign-in form of the top frame whose https host equals the saved host. Hunter's server, `datos.scrub`'s callers, the form agent,
-receipts, failures and Tus datos see only the host, the email, the date and an outcome word. See `docs/prellenado.md` «Mis portales».
+A portal password is never part of a model send and never enters Python: the page's field hands it to the window's native code, which
+writes the Keychain item on `security`'s standard input and passes it only to the pinned sign-in script, in its own content world, for the
+top frame whose https host equals the saved host. Hunter's server, the form agent, receipts, failures and Tus datos see only the host, the
+email, the date and an outcome word; the list is shown only through the window's own door. See `docs/prellenado.md` «Mis portales».
 
 ## CV completo (`cv_gen.py`)
 

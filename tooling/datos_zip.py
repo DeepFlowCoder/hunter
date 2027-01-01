@@ -35,7 +35,8 @@ DB_REL = "data/pipeline.sqlite"
 EXCLUDED_DIRS = {"respaldos", "models", "transcription-env", "tmp", "__pycache__", "ofertas-cifradas", ANTES}
 EXCLUDED_SUFFIXES = (".lock", ".log", ".tmp", ".saving")
 # state_file writes through `.private-*` beside the target; a crash between creating and removing it leaves one behind.
-EXCLUDED_PREFIXES = (".private-",)
+# `portales.json.corrupt-…` is what state_file keeps when it repairs a damaged Mis portales file: as per-Mac as the file itself.
+EXCLUDED_PREFIXES = (".private-", "portales.json.corrupt-", "portales_uso.jsonl.corrupt-")
 # What this Mac imported and when the person finished setting it up again: it describes this Mac, so it never travels.
 RECORD_REL = "data/import_record.json"
 MACHINE_FILES = {"data/gmail_state.json", "data/phone.json", "data/apns.json", "data/prellenado/navegador.json",

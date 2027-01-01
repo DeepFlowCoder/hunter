@@ -1,38 +1,45 @@
-// The form window's sign-in to a company's portal (docs/prellenado.md «Mis portales»). The page's top frame says a password field
-// shows; this file then asks Hunter's server whether that exact https host is the opened role's own, and runs the sign-in
-// script Hunter's server hands back (tooling/entrar_ventana.js) in the window's content world:
+// The form window's sign-in to a company's portal (docs/prellenado.md «Mis portales»). The page's top frame says a sign-in view
+// shows; this file then asks Hunter's server whether that exact https host is the opened role's own company site (it is told the
+// host and nothing of the page's address), and runs the sign-in script in a content world of its own:
 //   1. «leer» (no secret) says what the page is.
-//   2. A saved portal's sign-in page: the person's Touch ID, then the password from the Keychain (or 1Password) as an argument
-//      of «entrar», which types it and presses that form's Sign In once. Any other kind of page is left alone.
-//   3. A create-account page of a portal with no saved password: the person says yes to a generated one; it is saved
+//   2. A saved portal's sign-in page: the person's Touch ID, then the password from the Keychain as an argument of «entrar»,
+//      which types it and presses that form's Sign In once. The host is paused on the server BEFORE the press, so nothing
+//      ever presses twice, whatever the outcome. Any other kind of page is left alone.
+//   3. A create-account page of a portal with nothing saved: the person says yes to a generated password; it is saved
 //      in the Keychain FIRST, and only then written in both fields. Nothing else is pressed.
 // Hunter's server is told the host and an outcome word, never a value; a password is never put into a string of JavaScript
-// or into the page's world, and a page that moved on while the person was asked is never typed into.
+// or into the page's world; only the script whose SHA-256 is pinned in Portales.swift ever receives one; and the attempt
+// is checked again, after every wait, against the open window, the page's own origin and the server.
 import AppKit
 import WebKit
 
 extension VentanaFormulario {
+    /// The content world of the sign-in script: no other script of this window, and none Hunter's server supplies, shares it.
+    static let mundoEntrar = WKContentWorld.world(name: "hunter-entrar")
+
     func tratarEntrada(_ m: WKScriptMessage, _ responder: @escaping (Any?, String?) -> Void) {
         let callar: [String: Any] = ["ok": false, "quiet": true]
         // The host and scheme are those of the address Hunter's server is told (the harness maps its loopback pages onto an employer's).
-        guard m.frameInfo.isMainFrame, let real = web.url, permitir(real) else { responder(callar, nil); return }
+        guard !cerrada, m.frameInfo.isMainFrame, let real = web.url, permitir(real) else { responder(callar, nil); return }
         let pagina = direccionAlServidor(real)
         guard pagina.scheme == "https", let host = pagina.host?.lowercased(), Portales.hostValido(host) == host else { responder(callar, nil); return }
         let cargaPedida = carga
-        let pedido: [String: Any] = ["key": clave, "load": cargaPedida, "url": sinFragmento(direccionAlServidor(pagina)), "main": true, "paso": "pedir"]
+        // Only the portal's identity leaves: never the path or query of a sign-in address, which can carry tokens.
+        let pedido: [String: Any] = ["key": clave, "load": cargaPedida, "url": "https://\(host)/", "main": true, "paso": "pedir"]
         servidor.pedir("/llenar/ventana/entrar", pedido) { [weak self] estado, json in
-            guard let self = self, estado == 200, json["host"] as? String == host, let guion = json["script"] as? String else { responder(callar, nil); return }
-            let guardada = json["guardada"] as? Bool == true
+            guard let self = self, estado == 200, json["host"] as? String == host, let guion = json["script"] as? String,
+                  Portales.guionFijo(guion) else { responder(callar, nil); return }
+            let situacion = json["estado"] as? String ?? "pausada"
             self.correrEntrada(guion, m.frameInfo, ["modo": "leer", "clave": NSNull(), "cuenta": NSNull()]) { leida in
-                guard self.carga == cargaPedida else { self.terminarEntrada("nada", cargaPedida, responder); return }
+                guard self.vigente(host, cargaPedida, m.frameInfo) else { self.terminarEntrada("nada", cargaPedida, responder); return }
                 let tipo = leida?["tipo"] as? String ?? "ninguno"
                 switch tipo {
-                case "entrar" where guardada:
-                    self.entrarConClave(host: host, json: json, guion: guion, marco: m.frameInfo, cargaPedida, responder)
-                case "crear" where !guardada:
+                case "entrar" where situacion == "disponible":
+                    self.entrarConClave(host: host, cuenta: json["cuenta"] as? String ?? "", guion: guion, marco: m.frameInfo, cargaPedida, responder)
+                case "crear" where situacion == "ausente":
                     self.crearCuenta(host: host, leida: leida ?? [:], guion: guion, marco: m.frameInfo, cargaPedida, responder)
-                case "captcha", "codigo", "dos_pasos", "sin_boton":
-                    self.terminarEntrada(guardada ? tipo : "nada", cargaPedida, responder)
+                case "captcha", "codigo", "dos_pasos", "sin_boton", "error":
+                    self.terminarEntrada(situacion == "disponible" ? tipo : "nada", cargaPedida, responder)
                 default:
                     self.terminarEntrada("nada", cargaPedida, responder)
                 }
@@ -40,15 +47,18 @@ extension VentanaFormulario {
         }
     }
 
-    /// The page is still the one asked about: the same load, https, and exactly the saved host.
-    private func sigueIgual(_ host: String, _ cargaPedida: String) -> Bool {
-        guard carga == cargaPedida, let real = web.url else { return false }
+    /// The attempt is still the one asked about: the window open, the same load, the top page https on exactly the saved host,
+    /// and the frame that would receive the password of that very origin.
+    private func vigente(_ host: String, _ cargaPedida: String, _ marco: WKFrameInfo) -> Bool {
+        guard !cerrada, carga == cargaPedida, let real = web.url else { return false }
         let mapeada = direccionAlServidor(real)
-        return mapeada.scheme == "https" && mapeada.host?.lowercased() == host
+        let o = marco.securityOrigin
+        let misma = o.protocol == real.scheme && o.host == real.host && (o.port == 0 || o.port == real.port ?? o.port)
+        return marco.isMainFrame && misma && mapeada.scheme == "https" && mapeada.host?.lowercased() == host
     }
 
     private func correrEntrada(_ guion: String, _ marco: WKFrameInfo, _ argumentos: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
-        web.callAsyncJavaScript(guion, arguments: argumentos, in: marco, in: VentanaFormulario.mundo) { resultado in
+        web.callAsyncJavaScript(guion, arguments: argumentos, in: marco, in: VentanaFormulario.mundoEntrar) { resultado in
             if case .success(let valor) = resultado { fin(valor as? [String: Any]) } else { fin(nil) }
         }
     }
@@ -61,25 +71,31 @@ extension VentanaFormulario {
         }
     }
 
-    private func entrarConClave(host: String, json: [String: Any], guion: String, marco: WKFrameInfo, _ cargaPedida: String,
+    /// Asks the server for its last yes before anything is typed or saved; it pauses the host when it says yes.
+    private func reservar(_ host: String, _ cuenta: String, _ cargaPedida: String, _ fin: @escaping (Bool) -> Void) {
+        let pedido: [String: Any] = ["key": clave, "load": cargaPedida, "url": "https://\(host)/", "main": true, "paso": "reservar", "cuenta": cuenta]
+        servidor.pedir("/llenar/ventana/entrar", pedido) { estado, _ in fin(estado == 200) }
+    }
+
+    private func entrarConClave(host: String, cuenta: String, guion: String, marco: WKFrameInfo, _ cargaPedida: String,
                                 _ responder: @escaping (Any?, String?) -> Void) {
-        let metodo = json["metodo"] as? String ?? ""
-        let cuenta = json["cuenta"] as? String ?? ""
-        let referencia = json["ref"] as? String ?? ""
+        guard Portales.cuentaValida(cuenta) != nil else { terminarEntrada("nada", cargaPedida, responder); return }
         Portales.autenticar("Hunter va a escribir tu contraseña de \(host) en su página de inicio de sesión.") { [weak self] ok in
             guard let self = self else { responder(["ok": false, "quiet": true], nil); return }
             guard ok else { self.terminarEntrada("cancelado", cargaPedida, responder); return }
-            guard self.sigueIgual(host, cargaPedida) else { self.terminarEntrada("nada", cargaPedida, responder); return }
-            DispatchQueue.global().async {
-                let clave = metodo == "1password" ? Portales.leerDe1Password(referencia: referencia)
-                                                  : (Portales.cuentaValida(cuenta) != nil ? Portales.leer(host: host, cuenta: cuenta) : nil)
+            guard self.vigente(host, cargaPedida, marco) else { self.terminarEntrada("nada", cargaPedida, responder); return }
+            Portales.cola.async {
+                let clave = Portales.leer(host: host, cuenta: cuenta)
                 DispatchQueue.main.async {
-                    guard let clave = clave else { self.terminarEntrada(metodo == "1password" ? "op" : "llavero", cargaPedida, responder); return }
-                    guard self.sigueIgual(host, cargaPedida) else { self.terminarEntrada("nada", cargaPedida, responder); return }
-                    self.correrEntrada(guion, marco, ["modo": "entrar", "clave": clave, "cuenta": cuenta]) { respuesta in
-                        // A page that left by itself after the press ended the script: that is a page that went on, not a failure.
-                        let palabra = (respuesta?["resultado"] as? String) ?? (self.carga != cargaPedida ? "siguio" : "sin_respuesta")
-                        self.terminarEntrada(palabra, cargaPedida, responder)
+                    guard let clave = clave else { self.terminarEntrada("llavero", cargaPedida, responder); return }
+                    guard self.vigente(host, cargaPedida, marco) else { self.terminarEntrada("nada", cargaPedida, responder); return }
+                    self.reservar(host, cuenta, cargaPedida) { permitido in
+                        guard permitido, self.vigente(host, cargaPedida, marco) else { self.terminarEntrada("nada", cargaPedida, responder); return }
+                        self.correrEntrada(guion, marco, ["modo": "entrar", "clave": clave, "cuenta": cuenta]) { respuesta in
+                            // A page that left by itself after the press ended the script: that is a page that went on, not a failure.
+                            let palabra = (respuesta?["resultado"] as? String) ?? (self.carga != cargaPedida ? "siguio" : "sin_respuesta")
+                            self.terminarEntrada(palabra, cargaPedida, responder)
+                        }
                     }
                 }
             }
@@ -93,30 +109,33 @@ extension VentanaFormulario {
             return
         }
         guard Portales.confirmarCreacion(host) else { terminarEntrada("no_creada", cargaPedida, responder); return }
-        guard sigueIgual(host, cargaPedida) else { terminarEntrada("nada", cargaPedida, responder); return }
+        guard vigente(host, cargaPedida, marco) else { terminarEntrada("nada", cargaPedida, responder); return }
         correrEntrada(guion, marco, ["modo": "proponer", "clave": NSNull(), "cuenta": NSNull()]) { [weak self] propuesta in
-            guard let self = self, let nueva = propuesta?["clave"] as? String, !nueva.isEmpty else {
+            guard let self = self, let nueva = propuesta?["clave"] as? String, !nueva.isEmpty, self.vigente(host, cargaPedida, marco) else {
                 self?.terminarEntrada("no_creada", cargaPedida, responder)
                 return
             }
-            // Saved first: if the Keychain refuses, or Hunter cannot note it, nothing is typed.
-            DispatchQueue.global().async {
-                let guardada = Portales.guardar(host: host, cuenta: cuenta, clave: nueva)
-                DispatchQueue.main.async {
-                    guard guardada else { self.terminarEntrada("no_guardada", cargaPedida, responder); return }
-                    self.servidor.pedir("/llenar/ventana/portal", ["accion": "guardada", "host": host, "cuenta": cuenta]) { estado, _ in
-                        guard estado == 200, self.sigueIgual(host, cargaPedida) else {
-                            Portales.borrar(host: host, cuenta: cuenta)
-                            self.terminarEntrada(estado == 200 ? "nada" : "no_guardada", cargaPedida, responder)
-                            return
-                        }
-                        self.correrEntrada(guion, marco, ["modo": "poner", "clave": nueva, "cuenta": cuenta]) { puesta in
-                            if puesta?["resultado"] as? String == "creada" {
-                                self.terminarEntrada("creada", cargaPedida, responder)
-                            } else {
-                                Portales.borrar(host: host, cuenta: cuenta)
-                                self.servidor.pedir("/llenar/ventana/portal", ["accion": "olvidada", "host": host]) { _, _ in }
-                                self.terminarEntrada("no_creada", cargaPedida, responder)
+            // Saved first: if the server no longer says yes, the Keychain refuses, or Hunter cannot note it, nothing is typed.
+            self.reservar(host, cuenta, cargaPedida) { permitido in
+                guard permitido else { self.terminarEntrada("nada", cargaPedida, responder); return }
+                Portales.cola.async {
+                    let cambio = Portales.guardar(host: host, cuenta: cuenta, clave: nueva)
+                    DispatchQueue.main.async {
+                        guard let cambio = cambio else { self.terminarEntrada("no_guardada", cargaPedida, responder); return }
+                        self.servidor.pedir("/llenar/ventana/portal", ["accion": "guardada", "host": host, "cuenta": cuenta]) { estado, _ in
+                            guard estado == 200, self.vigente(host, cargaPedida, marco) else {
+                                Portales.cola.async { _ = Portales.deshacer(cambio) }
+                                self.terminarEntrada(estado == 200 ? "nada" : "no_guardada", cargaPedida, responder)
+                                return
+                            }
+                            self.correrEntrada(guion, marco, ["modo": "poner", "clave": nueva, "cuenta": cuenta]) { puesta in
+                                if puesta?["resultado"] as? String == "creada" {
+                                    self.terminarEntrada("creada", cargaPedida, responder)
+                                } else {
+                                    Portales.cola.async { _ = Portales.deshacer(cambio) }
+                                    self.servidor.pedir("/llenar/ventana/portal", ["accion": "olvidada", "host": host]) { _, _ in }
+                                    self.terminarEntrada("no_creada", cargaPedida, responder)
+                                }
                             }
                         }
                     }

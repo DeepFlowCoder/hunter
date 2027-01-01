@@ -1,5 +1,5 @@
 // Hunter's form window: the application page of one role, in the WebKit of the Mac, filled on load with the same
-// form.js the Chrome extension uses. The person reviews it and presses Enviar, or has given Hunter a permission for that one role (see tratarEnvio); nothing else here submits or clicks.
+// form.js the Chrome extension uses. The person reviews it and presses Enviar, or has given Hunter a permission for that one role (see tratarEnvio); nothing else here submits or clicks, except the one Sign In of a company portal the person saved a password for (FormularioEntrar.swift, once per portal, after Touch ID).
 // The page runs in WebKit's page world. form.js and puente_ventana.js run in a content world of their own, the only
 // one with a message handler, so the page cannot reach it. Each fill is asked of Hunter's server with the credential the
 // launcher handed this window (Servidor), never from the page, and with the address WebKit reports, never one the page gave.
@@ -47,6 +47,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     let web: WKWebView
     /// Which page load of this window is on screen: the server spends one pass per role and load.
     private(set) var carga = UUID().uuidString
+    /// Set when the window closes: no sign-in attempt that was waiting (Touch ID, the Keychain, the server) goes on after it.
+    private(set) var cerrada = false
     var alCerrar: ((VentanaFormulario) -> Void)?
     /// The toolbar's arrows, kept so they can mirror WebKit's history: with nowhere to go they are dim, as in the main window.
     private(set) var botonAtras: NSToolbarItem?
@@ -152,6 +154,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     }
 
     func windowWillClose(_ n: Notification) {
+        cerrada = true
         detenerTurno()
         web.navigationDelegate = nil
         web.uiDelegate = nil

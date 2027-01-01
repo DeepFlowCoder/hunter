@@ -183,7 +183,7 @@ def employer(tmp_path, receiver):
 
 
 def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, page="greenhouse.html", logical=FORM_URL,
-           confirm="si", receiver=None, grant_path=None, rename=False):
+           confirm="si", receiver=None, grant_path=None, rename=False, main_window=False):
     """Run one scenario of the form window; -> (the harness record, the server's fill calls). `confirm` is the person's
     answer when the window asks whether to fill a page off the role's site."""
     calls = []
@@ -223,7 +223,7 @@ def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, pa
     finally:
         subprocess.run(["defaults", "delete", "hunter-harness-" + tmp_path.name], capture_output=True)
         _remove_harness_plist("hunter-harness-" + tmp_path.name)
-    assert got["credencial"] and got["abierta"], got  # the `&v=` of the launcher line reached the window, which opened the form
+    assert got["credencial"] and (main_window or got["abierta"]), got  # the `&v=` of the launcher line reached the window, which opened the form
     return got, calls
 
 
@@ -612,41 +612,58 @@ def test_a_refused_send_says_why_in_the_window_and_clicks_nothing(harness, runni
 
 
 # «Mis portales» and the sign-in (docs/prellenado.md): `security` is the suite's stub over a JSON file, never the real Keychain.
-HOST = "job-boards.greenhouse.io"
+HOST = "acme.wd1.myworkdayjobs.com"
+LOGIN = f"https://{HOST}/en-US/Acme/login"
 SECRET = "Correct Horse 9 Battery!"
 
 
-def seed(stub_credential_store, monkeypatch, tmp_path, host=HOST):
-    monkeypatch.setenv("HUNTER_SEGURIDAD", str(stub_credential_store.bindir / "security"))
-    portales.remember(host, "llavero", "ana@example.com")
-    path = tmp_path / "stub-keychain.json"
-    path.write_text(json.dumps({f"{host}|ana@example.com": base64.b64encode(SECRET.encode()).decode()}))
+def workday_role(monkeypatch, stub, tmp_path, saved=True):
+    """The fixture role applies at a fictional Workday company; the password is in the stub Keychain, as the window's native
+    code keeps it (service of Hunter's own, the base64 of the value), and the host is saved on Hunter's side."""
+    monkeypatch.setattr(prefill, "apply_url", lambda row: LOGIN)
+    monkeypatch.setenv("HUNTER_SEGURIDAD", str(stub.bindir / "security"))
+    if saved:
+        portales.remember(HOST, "ana@example.com")
+        (tmp_path / "stub-keychain.json").write_text(json.dumps({f"hunter.portal.{HOST}|ana@example.com": base64.b64encode(SECRET.encode()).decode()}))
+
+
+def keychain_traffic(stub):
+    """Everything that crossed `security`'s command line or standard input, and every stored value: the value itself and its
+    base64 may be stored, never sit in argv."""
+    return json.dumps(stub.argv())
 
 
 def test_the_window_types_the_saved_password_after_touch_id_and_presses_sign_in_once(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
-    seed(stub_credential_store, monkeypatch, tmp_path)
-    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-guardada", "entrar-base.html")
-    assert got["touchId"], got  # the person was asked once before the value was read
-    assert json.loads(got["campos"])["pw"] == SECRET and got["contadores"] == "1|0", got
-    assert got["claveEnLaPagina"] == "undefined", got  # the page's own world never sees the script
-    assert SECRET not in json.dumps(stub_credential_store.argv()), "the value never rides in argv"
+    workday_role(monkeypatch, stub_credential_store, tmp_path)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-guardada", "entrar-harness.html", logical=LOGIN)
+    assert got["touchId"], got  # the person was asked once, before the value was read
+    assert json.loads(got["campos"])["password"] == SECRET and got["contadores"] == "1|0", got
+    assert got["claveEnLaPagina"] == "undefined" and got["claveEnElMundoDelLlenado"] == "undefined", got  # no other world sees the script
+    assert SECRET not in keychain_traffic(stub_credential_store) and base64.b64encode(SECRET.encode()).decode() not in keychain_traffic(stub_credential_store)
+    assert portales.load()[HOST]["pausado"] is True  # the host was paused before the press: no second try without Reanudar
+    assert [u["host"] for u in portales.uses()] == [HOST]
 
 
-def test_a_refused_touch_id_and_another_host_type_nothing(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
-    seed(stub_credential_store, monkeypatch, tmp_path)
-    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-cancela", "entrar-base.html")
-    assert json.loads(got["campos"])["pw"] == "" and got["contadores"] == "0|0", got
+def test_a_refused_touch_id_and_another_company_type_nothing(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-cancela", "entrar-harness.html", logical=LOGIN)
+    assert json.loads(got["campos"])["password"] == "" and got["contadores"] == "0|0", got
+    assert "pausado" not in portales.load()[HOST]
     other = tmp_path / "otro"
     other.mkdir()
-    got, _ = window(harness, running, role, employer, other, monkeypatch, "entrar-otro-host", "entrar-base.html")
-    assert json.loads(got["campos"])["pw"] == "" and got["contadores"] == "0|0", got
+    got, _ = window(harness, running, role, employer, other, monkeypatch, "entrar-otro-host", "entrar-harness.html",
+                    logical="https://other.wd1.myworkdayjobs.com/en-US/Acme/login")
+    assert json.loads(got["campos"])["password"] == "" and got["contadores"] == "0|0", got  # the page's host is not the role's own
 
 
-def test_mis_portales_hands_the_password_to_the_keychain_and_clears_the_field(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
-    monkeypatch.setenv("HUNTER_SEGURIDAD", str(stub_credential_store.bindir / "security"))
-    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-guardar")
-    assert got["claveTrasGuardar"] == "", got
-    items = stub_credential_store.items()
-    assert base64.b64decode(items[f"{HOST}|ana@example.com"]).decode() == 'Correct Horse "9" Battery!', items
-    assert portales.load()[HOST]["metodo"] == "llavero"
-    assert "Correct Horse" not in json.dumps(stub_credential_store.argv())
+def test_mis_portales_saves_lists_and_forgets_through_the_window_and_the_password_never_reaches_python(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path, saved=False)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-guardar", main_window=True)
+    assert got["claveTrasGuardar"] == "" and "Guardada" in got["estado"] and HOST in got["lista"], got
+    assert HOST not in got["listaTrasOlvidar"], got  # Olvidar deleted the Keychain item, then the entry
+    assert stub_credential_store.items() == {}, stub_credential_store.items()
+    assert portales.load() == {}
+    traffic = keychain_traffic(stub_credential_store)
+    assert "Correct Horse" not in traffic and base64.b64encode('Correct Horse "9" Battery!'.encode()).decode() not in traffic
+    every = "".join(p.read_text(errors="ignore") for p in tmp_path.rglob("*") if p.is_file() and p.name != "stub-keychain.log")
+    assert "Correct Horse" not in every
