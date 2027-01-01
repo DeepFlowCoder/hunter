@@ -26,6 +26,15 @@ def run(page, world, mode, key=None, account=None):
     return page.eval(call, world, wait=True)
 
 
+def unanswered(page, world):
+    """The script's waits in this world end at once, for a page that never answers Sign In.
+
+    The script then reads the page 60 times, 250 ms apart, before it says «sin_respuesta»: 15 s of timers inside the one
+    Runtime.evaluate that Chrome has 20 s to answer, which the macOS runner's late timers overran. The same 60 reads run
+    without the wait."""
+    page.eval("globalThis.setTimeout = (done) => queueMicrotask(done)", world)
+
+
 def open_page(chrome, name, query=""):
     page = chrome.open((FIXTURES / name).as_uri() + query)
     return page, page.isolated()
