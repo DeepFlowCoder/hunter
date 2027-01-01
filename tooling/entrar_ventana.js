@@ -194,14 +194,15 @@ function rules(pws, root) {
   // The required-field marker is dropped only from a label that is nothing but a field name with an optional marker at either end;
   // the text of an instruction is never altered.
   const bare = (text) => text.trim().replace(/^\*\s*/, "").replace(/[\s:*]*$/, "");
-  const nameOnly = (text) => { const core = bare(text); return !/[:*]/.test(core) && !unaccountedLine(core.replace(NAMING, " "), true); };
+  const FIELD = /\b(?:the|your|new|a|an|again|password|su|tu|la|nueva|contrase[ñn]a|otra vez)\b/gi;
+  const nameOnly = (text) => { const core = bare(text); return !/[:*]/.test(core) && /password|contrase[ñn]a/i.test(core) && core.replace(NAMING, " ").replace(FIELD, " ").trim() === ""; };
   const named = labels.map((el) => { const text = String(el.innerText || ""); return (nameOnly(text) ? bare(text) : text).replace(NAMING, " "); });
-  let whole = [String(root.innerText || ""), ...owned.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
+  const whole = [String(root.innerText || ""), ...owned.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
   // Text that belongs to another control (the label or description of an attachment, a checkbox, any field that is not one of the
   // two passwords) is that control's: each such element takes away one occurrence of each of its lines from the form's text, so the
   // same words written again as the password's own rule, or as its own label, stay.
   const foreign = new Map();
-  const kept = [];  // the password's own words that sit inside such an element are added back once
+  let lost = false;  // the password's own words sit inside another control's text in a way that cannot be separated
   const counted = new Set();  // a description two controls share is one element, taken away once; a hidden one never reached the form's text
   for (const el of root.querySelectorAll("input, select, textarea")) {
     if (pws.includes(el)) continue;
@@ -217,10 +218,15 @@ function rules(pws, root) {
   for (const node of counted) {
     if ([...counted].some((other) => other !== node && other.contains(node))) continue;
     // What the password itself points to, inside that element, stays the password's own: it is not taken away.
-    for (const line of String(node.innerText || "").split("\n")) if (line.trim()) foreign.set(line.trim(), (foreign.get(line.trim()) || 0) + 1);
-    for (const own of owned.filter((o) => node.contains(o))) kept.push(String(own.innerText || ""));
+    const lines = String(node.innerText || "").split("\n").map((line) => line.trim()).filter(Boolean);
+    for (const own of owned.filter((o) => node.contains(o))) {
+      for (const line of String(own.innerText || "").split("\n").map((l) => l.trim()).filter(Boolean)) {
+        const i = lines.indexOf(line);
+        if (i < 0) lost = true; else lines.splice(i, 1);  // stays where it is read; a line that merges with other text cannot be told apart
+      }
+    }
+    for (const line of lines) foreign.set(line, (foreign.get(line) || 0) + 1);
   }
-  whole = [whole, ...kept].join("\n");
   const mine = new Set();
   for (const node of owned) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) mine.add(line.trim());
   // Every reader below (lengths, maximum, prohibitions, lists) reads the same lines.
@@ -271,7 +277,7 @@ function rules(pws, root) {
   const continued = after.some((line) => !captions.has(line.toLowerCase()) && !complete(line));
   const tailed = allowed && (!/^[^:]*:\s*\S+\s*[.;]?\s*$/.test(scoped.slice(allowed.index, lineEnd < 0 ? undefined : lineEnd)) || continued);
   const alphabet = mentions > (allowed && !negated ? 1 : 0) || allowed && (negated || tailed || /[A-Za-z0-9]/.test(allowed[2]) || !/special|symbol|s[ií]mbolo|especial|punctuation/i.test(allowed[1]));
-  return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || alphabet || unaccounted(words, captions) || [...described, ...named].some((line) => line.split(/[\n.;]+/).some((part) => unaccountedLine(part, true))), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
+  return { unchecked: lost || whole.length > 6000 || UNCHECKED.test(words) || twice || closed || alphabet || unaccounted(words, captions) || [...described, ...named].some((line) => line.split(/[\n.;]+/).some((part) => unaccountedLine(part, true))), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
 }
 function random(limit) {

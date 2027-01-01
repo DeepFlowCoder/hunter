@@ -853,11 +853,23 @@ def test_a_field_named_for_robots_by_a_linked_label_or_note_is_never_filled_and_
             assert held, (link, field)
     page, world = open_page(chrome, "entrar-crear.html")  # the password's own note sits inside an attachment's label
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
-              "'<label style=display:block>CV <span id=sp>At most 13 characters</span> <input type=file></label>'); "
+              "'<label style=display:block>CV <span id=sp style=display:block>At most 13 characters</span> <input type=file></label>'); "
               "document.getElementById('pw').setAttribute('aria-describedby', 'sp')")
     clave = run(page, world, "proponer").get("clave", "")
     bound = 12 <= len(clave) <= 13
     assert bound
+    page, world = open_page(chrome, "entrar-crear.html")  # the heading the password points to keeps its place before the rule that follows it
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+              "'<label style=display:block>CV <span id=sp style=display:block>Password requirements:</span> <input type=file></label><p>A tilde (~)</p>'); "
+              "document.getElementById('pw').setAttribute('aria-describedby', 'sp')")
+    refused = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert refused
+    page, world = open_page(chrome, "entrar-crear.html")  # words merged inline with the attachment's own text cannot be told apart: manual
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+              "'<label style=display:block>CV <span id=sp>At most 13 characters</span> <input type=file></label>'); "
+              "document.getElementById('pw').setAttribute('aria-describedby', 'sp')")
+    refused = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert refused
     page, world = open_page(chrome, "entrar-crear.html")  # a label that only names an attachment, through aria-labelledby, is not the password's
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
               "'<div id=cvl style=display:block>At most 13 characters</div><input type=file aria-labelledby=cvl>')")
@@ -870,3 +882,10 @@ def test_a_field_named_for_robots_by_a_linked_label_or_note_is_never_filled_and_
     res = run(page, world, "proponer")
     ok = res.get("resultado") == "propuesta" and "*" in res.get("clave", "")
     assert ok
+    page, world = open_page(chrome, "entrar-crear.html")  # a rule that only ends in a required marker is not a field name
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').id = 'pwx'; "
+              "document.getElementById('go').insertAdjacentHTML('beforebegin', '<label for=pwx style=display:block>One uppercase letter and one *</label>')")
+    res = run(page, world, "proponer")
+    clave = res.get("clave", "")
+    fine = res.get("resultado") == "no_creada" or "*" in clave
+    assert fine
