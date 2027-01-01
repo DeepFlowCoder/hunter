@@ -15,8 +15,9 @@ import pytest
 # half again that slowest run, so a run that grows by half fails rather than passing unnoticed.
 PR_BUDGET_SECONDS = 180
 # Tests skipped on the Linux CI runner. Shrink-only: a run that skips more fails; lower it when fewer are skipped.
-# 116 before the five native send cases of tests/test_formulario_ventana.py, which need macOS and swiftc and run in `pruebas-mac`.
-LINUX_SKIP_BASELINE = 121
+# 116 before the five native send cases of tests/test_formulario_ventana.py, which need macOS and swiftc and run in `pruebas-mac`;
+# 121 before the eight native Workday advance cases of the same file (dos-avances and seven abstentions).
+LINUX_SKIP_BASELINE = 129
 MACOS_SKIP_BASELINE = 1
 STARTED = time.monotonic()
 
