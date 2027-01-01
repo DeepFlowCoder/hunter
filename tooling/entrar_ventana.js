@@ -178,10 +178,12 @@ function unaccountedLine(line, inBlock) {
     return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).some((token) => token && !FILLER.test(token));
 }
 function rules(pws, root) {
-  // What either field points to as its description counts as the form's own words, even when it sits outside the form; as the field's own description, every line of it is a condition.
-  const described = pws.flatMap((pw) => String(pw.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean))
-    .map((id) => document.getElementById(id)).filter((el) => el && !root.contains(el) && shown(el)).map((el) => String(el.innerText || ""));
-  const whole = [String(root.innerText || ""), ...described].join("\n");
+  // What either field points to as its description is one of the field's own conditions wherever it sits; each element counts once, and
+  // it is added to the form's words only when the form's own text does not already hold it.
+  const ids = new Set(pws.flatMap((pw) => String(pw.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)));
+  const elements = [...ids].map((id) => document.getElementById(id)).filter((el) => el && shown(el));
+  const described = elements.map((el) => String(el.innerText || ""));
+  const whole = [String(root.innerText || ""), ...elements.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
   const words = whole.slice(0, 6000);
   const number = (rx) => { const m = words.match(rx); return m ? Number(m[1]) : 0; };
   const min = Math.max(...pws.map((pw) => (pw.minLength > 0 ? pw.minLength : 0)),

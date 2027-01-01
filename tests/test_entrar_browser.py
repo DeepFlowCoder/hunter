@@ -563,7 +563,7 @@ def test_a_challenge_notice_already_on_the_panel_survives_a_fill_that_stops_at_t
         page.eval(CHALLENGE)
     page.eval("window.releaseAttach()")  # the pending hand-off ends now, so the fill goes on (or stops) from here
     # The fill is over when the agent is really asked (ordinary page) or when the panel shows this route's summary: nothing filled and
-    # the one pending CV left to the person (a challenge). Bounded at five seconds.
+    # the one pending CV left to the person (a challenge). Bounded by 200 attempts of 25 ms plus the browser's own time per attempt.
     def over():
         if not challenge:
             return "agent" in page.eval("window.types")
@@ -647,13 +647,26 @@ def test_a_button_that_explains_a_rule_or_hides_a_copy_of_it_never_accounts_for_
 def test_a_length_given_outside_any_list_or_outside_the_form_is_never_skipped(chrome):
     for html, outside in [("<p>Use 24 or more characters</p>", ""),
                           ("", "<p id=tip>Use 24 or more characters</p>"),
-                          ("", "<p id=tip>A tilde (~)</p>")]:
+                          ("", "<p id=tip>A tilde (~)</p>"),
+                          ("<p id=tip>A tilde (~)</p>", "")]:
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval("document.querySelector('#f p')?.remove(); document.getElementById('email').value = 'ana@example.com'; "
                   "document.getElementById('pw').setAttribute('aria-describedby', 'tip'); document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(html) + "); "
                   "document.body.insertAdjacentHTML('beforeend', " + json.dumps(outside) + ")")
         refused = run(page, world, "proponer") == {"resultado": "no_creada"}
         assert refused, (html, outside)
+
+
+def test_two_fields_pointing_to_the_same_outside_paragraph_count_its_one_minimum_once(chrome):
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.querySelector('#f p')?.remove(); document.getElementById('email').value = 'ana@example.com'; "
+              "for (const id of ['pw', 'pw2']) document.getElementById(id).setAttribute('aria-describedby', 'tip'); "
+              "document.body.insertAdjacentHTML('beforeend', '<p id=tip>At least 24 characters</p>')")
+    offered = run(page, world, "proponer")
+    long_enough = offered.get("resultado") == "propuesta" and len(offered.get("clave", "")) >= 24
+    assert long_enough
+    untouched = (page.eval("window.created") or 0) == 0
+    assert untouched
 
 
 def test_a_requirements_block_is_read_whole_and_a_zero_maxlength_gives_no_password(chrome):
