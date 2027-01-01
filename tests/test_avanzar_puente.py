@@ -4,7 +4,7 @@ import pytest
 
 from tests.chrome_pipe import needs_chrome
 from tests.support_agente_puente import press_key
-from tests.support_comprobar import nodes, press
+from tests.support_comprobar import nodes, panel_texts, press
 from tests.support_avanzar_workday import (ADVANCE_JS, ASKED, FORM_JS, OTHER, POSTING, journey, load, load_fixture, settle, step)
 
 pytestmark = needs_chrome
@@ -712,12 +712,19 @@ def test_a_real_click_on_one_member_of_an_owed_group_settles_the_whole_group_and
         page.eval("document.querySelector('#contact legend').textContent = 'Preferred language'; document.querySelector('label[for=nick]').textContent = 'Hobby'")
         page.wait(f"posted.filter((m) => m.type === 'fill').length > {count}", timeout=10, context=context)
         settle(page, 1)
-        base = page.eval("MiBusquedaForm.pending()", context)
         assert page.eval("MiBusquedaForm.owedCount()", context) == 2  # the group is one, the reused field another
+        rows = lambda: ["".join(c.get("nodeValue", "") for c in n.get("children", [])) for n in nodes(page) if n.get("nodeName") == "B"]  # the panel's listed questions
+        counted = lambda: next(t for t in panel_texts(page) if t.startswith("✓"))
+        page.eval("MiBusquedaForm.panel({company: 'X', title: 'Y', filled: [], left: MiBusquedaForm.owedRows([]), warnings: [], check: MiBusquedaForm.inspect})", context)  # the panel as the bridge draws it
+        before = counted()
+        base = page.eval("MiBusquedaForm.pending()", context)
+        assert {"Preferred language", "Hobby"} <= set(rows())
         backend = next(n["backendNodeId"] for n in nodes(page) if n.get("nodeName") == "INPUT" and "a" in n.get("attributes", [])[1::2] and "contact" in n.get("attributes", []))
         page.chrome.send("DOM.scrollIntoViewIfNeeded", {"backendNodeId": backend}, page.session)
         press(page, backend)  # the person's own click on the member that was not chosen
         settle(page, 1)
         assert page.eval("MiBusquedaForm.owedCount()", context) == 1 and page.eval("MiBusquedaForm.pending()", context) == base - 1
+        assert "Preferred language" not in rows() and "Hobby" in rows()  # the drawn panel drops only the settled group's row
+        assert counted() != before and counted().endswith("Te tocan 1")
     finally:
         page.close()
