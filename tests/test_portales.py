@@ -127,6 +127,15 @@ def test_a_password_forgotten_replaced_or_added_while_the_window_waits_is_never_
     assert ask(running, role, load="L2", paso="reservar", cuenta="ana@example.com")[0] == 403  # no operation named
 
 
+def test_a_new_password_is_reserved_only_over_an_absent_entry(running, role):
+    portales.remember(HOST, "ana@example.com")
+    portales.pause(HOST)
+    open_role(running, role)
+    assert ask(running, role)[1]["estado"] == "pausada"
+    assert ask(running, role, paso="reservar", op="crear", cuenta="ana@example.com")[0] == 403
+    assert ask(running, role, paso="reservar", op="entrar", cuenta="ana@example.com")[0] == 403
+
+
 def test_a_paused_portal_is_not_absent_and_a_wrong_password_leaves_one_line(running, role):
     portales.remember(HOST, "ana@example.com")
     portales.pause(HOST)

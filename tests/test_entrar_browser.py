@@ -51,6 +51,8 @@ def test_it_types_into_the_visible_field_and_presses_sign_in_once_and_never_touc
 
 
 @pytest.mark.parametrize("change", [
+    "document.getElementById('go').setAttribute('formmethod', 'get')",  # the button overrides the form's POST
+    "document.getElementById('go').setAttribute('formaction', 'https://elsewhere.example/x')",
     "f.method = 'get'",  # a GET sends the password in the address
     "f.setAttribute('action', 'https://elsewhere.example/login')",  # another origin
     "document.head.insertAdjacentHTML('beforeend', '<base href=\"https://elsewhere.example/\">'); f.setAttribute('action', 'login')",  # a base tag moves a relative address
@@ -61,6 +63,16 @@ def test_a_form_that_sends_elsewhere_or_by_get_gets_nothing_typed(chrome, change
     assert run(page, world, "leer")["tipo"] == "sin_boton"
     assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_boton"
     assert values(page)["pw"] == "" and (page.eval("window.pressed") or 0) == 0
+
+
+def test_a_page_with_no_form_has_no_sign_in_and_a_page_that_changes_after_typing_is_pressed_never(chrome):
+    page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
+    page.eval("(() => { const f = document.getElementById('f'); f.replaceWith(...f.childNodes); })()")
+    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_boton" and values(page)["pw"] == ""
+    page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
+    page.eval("document.getElementById('pw').addEventListener('input', () => document.getElementById('go').remove())")
+    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "sin_pulsar"}
+    assert (page.eval("window.pressed") or 0) == 0  # the password reached its field: the line says so
 
 
 def test_the_robot_only_fields_stay_empty_and_the_account_goes_only_into_an_empty_visible_field(chrome):

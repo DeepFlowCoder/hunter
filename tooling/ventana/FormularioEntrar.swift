@@ -53,7 +53,7 @@ extension VentanaFormulario {
         guard !cerrada, carga == cargaPedida, let real = web.url else { return false }
         let mapeada = direccionAlServidor(real)
         let o = marco.securityOrigin
-        let misma = o.protocol == real.scheme && o.host == real.host && (o.port == 0 || o.port == real.port ?? o.port)
+        let misma = o.protocol == real.scheme && o.host == real.host && (o.port != 0 ? o.port : (o.protocol == "https" ? 443 : 80)) == (real.port ?? (real.scheme == "https" ? 443 : 80))
         return marco.isMainFrame && misma && mapeada.scheme == "https" && (mapeada.port == nil || mapeada.port == 443) && mapeada.host?.lowercased() == host
     }
 

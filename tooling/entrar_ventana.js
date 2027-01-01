@@ -75,18 +75,22 @@ function ownTarget(address) {
     return url.protocol === location.protocol && !url.username && !url.password && url.hostname === location.hostname && url.port === location.port;
   } catch { return false; }
 }
-// The one Sign In of the password's own form: a real button of that form (or, on a page with no form, of the password's
-// section), usable, labelled Sign In, and sending only to this portal. Never a button of another form or outside it.
+// Where this control would really send the form: the method and the address the browser resolves (base tag, formaction and
+// formmethod included), each checked on its own: explicit POST, to this page's own origin.
+function sendsHere(el) {
+  const form = el.form || el;
+  const method = el.hasAttribute("formmethod") ? el.getAttribute("formmethod") : form.getAttribute("method");
+  const target = el.hasAttribute("formaction") ? el.getAttribute("formaction") : form.getAttribute("action");
+  return String(method || "get").trim().toLowerCase() === "post" && ownTarget(target || location.href);
+}
+// The one Sign In of the password's own form: a real button of that very form, usable, labelled Sign In, sending by POST only to
+// this portal. A page with no form, or a button of another form or outside it, has none.
 function signInButton(pw) {
   const form = pw.form;
-  if (form && (String(form.method).toLowerCase() !== "post" || !ownTarget(form.getAttribute("action") || location.href))) return null;
-  const root = form || around(pw);
-  const found = [...root.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']:not(a)")]
-    .filter((el) => shown(el) && !el.disabled && SIGN_IN.test(text(el)) && (form ? (!el.form || el.form === form) : !el.closest("form"))
-      && (!el.getAttribute("formaction") || (ownTarget(el.getAttribute("formaction")) && String(el.formMethod || form?.method).toLowerCase() === "post")));
-  const real = found.filter((el) => el.tagName === "BUTTON" || el.tagName === "INPUT");
-  if (real.length === 1) return real[0];
-  return real.length === 0 && found.length === 1 ? found[0] : null;
+  if (!form || !sendsHere(form)) return null;
+  const found = [...form.querySelectorAll("button, input[type='submit'], input[type='button']")]
+    .filter((el) => el.form === form && shown(el) && !el.disabled && SIGN_IN.test(text(el)));
+  return found.length === 1 && sendsHere(found[0]) ? found[0] : null;
 }
 // One create-account form: two new-password fields of the same form or section, the email it is for, no sign of a
 // password change and, unless both fields say they are new passwords, a visible Create Account button.
@@ -97,8 +101,9 @@ function createPair(pws) {
   if (!root.contains(pws[1]) || pws.some((pw) => pw.autocomplete === "current-password") || CHANGING.test(String(document.body.innerText || "").slice(0, 6000))) return null;
   const mail = userField(root);
   const marked = pws.every((pw) => pw.autocomplete === "new-password");
-  const button = [...root.querySelectorAll("button, input[type='submit'], [role='button']")].some((el) => shown(el) && CREATE.test(text(el)));
-  return mail && (marked || button) ? { root, mail } : null;
+  const creates = [...form.querySelectorAll("button, input[type='submit']")].filter((el) => shown(el) && CREATE.test(text(el)));
+  if (creates.some((el) => el.form !== form || !sendsHere(el))) return null;
+  return mail && mail.form === form && (marked || creates.length) ? { root, mail } : null;
 }
 function describe() {
   if (window !== window.top) return { tipo: "ninguno" };
@@ -171,13 +176,15 @@ async function enter(key, account) {
   const pw = passwords()[0];
   const button = signInButton(pw);
   if (!pw || !button || typeof key !== "string" || !key) return { resultado: "sin_campo" };
-  const mail = userField(around(pw));
+  const mail = userField(pw.form);
   // A page that already shows another email, or one the person started typing, is theirs: nothing is typed or pressed.
   if (mail && mail.value.trim() && mail.value.trim().toLowerCase() !== String(account || "").toLowerCase()) return { resultado: "otra_cuenta" };
   if (mail && !mail.value.trim() && account) write(mail, String(account));
   write(pw, key);
   // The page may have reacted to what was typed: the same single Sign In of the same form, or nothing is pressed.
-  if (!usable(pw) || signInButton(pw) !== button || (mail && !usable(mail))) return { resultado: "sin_boton" };
+  if (!usable(pw) || signInButton(pw) !== button || (mail && (!usable(mail) || mail.form !== pw.form || mail.value.trim().toLowerCase() !== String(account || "").toLowerCase()))) {
+    return { resultado: "sin_pulsar" };  // the password already reached its field: it is said so
+  }
   state.pressed = true;
   button.click();
   for (let step = 0; step < 60; step++) {
