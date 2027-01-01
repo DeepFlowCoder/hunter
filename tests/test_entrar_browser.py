@@ -886,6 +886,18 @@ def test_a_field_named_for_robots_by_a_linked_label_or_note_is_never_filled_and_
                   + json.dumps("<div style='white-space:pre-line'>Password requirements:\nOne uppercase letter.\nA tilde (~).</div>" + attachment) + ")")
         refused = run(page, world, "proponer") == {"resultado": "no_creada"}
         assert refused, attachment
+    page, world = open_page(chrome, "entrar-crear.html")  # a rule shown by an open shadow tree beside the fields is read like any other
+    page.eval("document.getElementById('email').value = 'ana@example.com'; const h = document.createElement('div'); "
+              "h.attachShadow({mode: 'open'}).innerHTML = '<p>At most 13 characters</p>'; document.getElementById('go').before(h)")
+    clave = run(page, world, "proponer").get("clave", "")
+    bound = 12 <= len(clave) <= 13
+    assert bound
+    for attachment in ["", "<label style=display:block>CV <input type=file></label>"]:
+        page, world = open_page(chrome, "entrar-crear.html")  # a help button inside an instruction is part of it, not a separate action: «a tilde (~)» is still a condition
+        page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+                  + json.dumps("<p>Password must include <button type=button style=display:inline>a tilde (~)</button></p>" + attachment) + ")")
+        refused = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert refused, attachment
     page, world = open_page(chrome, "entrar-crear.html")  # the same heading written again for another control removes that control's own, never the password's
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
               "'<p>Password requirements:</p><p>A tilde (~)</p><label style=display:block>Password requirements: <input type=file></label>')")

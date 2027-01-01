@@ -185,7 +185,7 @@ function textWithout(root, skip) {
   let out = "";
   const walk = (node) => {
     // A hidden element's own text is not read, but a child may be visible again, so its children are still walked.
-    if (node.nodeType === 3) { if (getComputedStyle(node.parentNode).visibility !== "hidden") { const text = node.nodeValue; out += /^(?:pre|pre-line|pre-wrap|break-spaces)$/.test(getComputedStyle(node.parentNode).whiteSpace) ? text.replace(/[ \t\r\f]+/g, " ") : text.replace(/\s+/g, " "); } return; }
+    if (node.nodeType === 3) { if (getComputedStyle(node.parentElement || node.getRootNode().host).visibility !== "hidden") { const text = node.nodeValue; out += /^(?:pre|pre-line|pre-wrap|break-spaces)$/.test(getComputedStyle(node.parentElement || node.getRootNode().host).whiteSpace) ? text.replace(/[ \t\r\f]+/g, " ") : text.replace(/\s+/g, " "); } return; }
     if (node.nodeType !== 1 || skip.has(node) || /^(?:script|style|noscript|template)$/i.test(node.tagName)) return;
     const style = getComputedStyle(node);
     if (style.display === "none") return;
@@ -193,9 +193,11 @@ function textWithout(root, skip) {
     const block = !/^(?:inline|inline-block|inline-flex|inline-grid|inline-table|contents)$/.test(style.display);
     // A block with a margin is a paragraph of its own: it leaves the blank line the rules' reader tells paragraphs apart by.
     // A button is a paragraph of its own whatever its margins: its caption is told apart from a requirement by its own element.
-    const apart = node.tagName === "BUTTON";
+    const apart = node.tagName === "BUTTON" && CREATE.test(String(node.innerText || node.textContent || "").trim());
     if (block || apart) out += apart || parseFloat(style.marginTop) > 0 ? "\n\n" : "\n";
-    for (const child of node.childNodes) walk(child);
+    // An open shadow tree is what the person sees in place of the host's own children (a slot shows the host's); a closed one cannot be read.
+    const kids = node.shadowRoot ? node.shadowRoot.childNodes : node.tagName === "SLOT" && node.assignedNodes({ flatten: true }).length ? node.assignedNodes({ flatten: true }) : node.childNodes;
+    for (const child of kids) walk(child);
     if (block || apart) out += apart || parseFloat(style.marginBottom) > 0 ? "\n\n" : "\n";
   };
   walk(root);
