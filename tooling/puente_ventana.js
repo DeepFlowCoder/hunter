@@ -356,7 +356,7 @@
     }
     if (only) return { ok: false, quiet: true };
     await knownClick();
-    if (mine !== step || location.href !== page) return { ok: false, quiet: true };
+    if (mine !== step) return { ok: false, quiet: true };  // a page that moved meanwhile still gets its panel: apply() writes nothing of this plan there (`stop`)
     if (!answer.ok) {
       // A click on record is what the panel keeps saying: a failed pass (a later step of a stepped form included) never replaces it with its error.
       if (unknownText) show({});

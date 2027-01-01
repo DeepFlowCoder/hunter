@@ -742,6 +742,7 @@
         const asked = windowOnly && d.action !== "leave" && target ? realControls(target) : [];
         const moved = () => asked.some((el) => askedOf.has(el) && questionOf(el) !== askedOf.get(el));  // the control now asks another question than the one described
         if (moved()) {
+          if (target) unmark(target);  // an earlier reading's mark no longer describes this question
           results.push({ ...d, key, done: false, note: "La pregunta cambió mientras Hunter trabajaba: revísala tú." });
           continue;
         }
@@ -766,6 +767,7 @@
           if (windowOnly && target) of(key).last = stateOf(target);  // the answer after this script's own write, so a person's change back to the earlier state still counts
         }
         if (done && windowOnly && moved()) {  // the question changed while the write was under way: nothing of it is kept as the application's
+          if (target) unmark(target);  // an earlier reading's mark no longer describes this question
           results.push({ ...d, key, done: false, note: "La pregunta cambió mientras Hunter trabajaba: revísala tú." });
           continue;
         }
