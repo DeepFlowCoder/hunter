@@ -191,13 +191,19 @@ function rules(pws, root) {
   const said = number(/(?:no more than|maximum(?: of)?|at most|m[aá]ximo(?: de)?)\s*(\d{1,3})\s*(?:characters?|chars?|caracteres)/i);
   const saidZero = /(?:no more than|maximum(?: of)?|at most|m[aá]ximo(?: de)?)\s*0{1,3}\s*(?:characters?|chars?|caracteres)/i.test(words);  // an explicit zero is no password, never no limit
   const max = Math.min(...pws.map((pw) => (pw.maxLength > 0 ? pw.maxLength : Infinity)), said || Infinity);
-  const allowed = words.match(/\b((?:allowed|permitid[oa]s?|accepted)\b[^\n:]{0,40}):\s*(\S+)/i);
+  // The instructions about the password are the lines that speak of it or of what it is made of; text about anything else
+  // («I accept the terms», «Accepted file types: PDF») is neither read as a rule nor counted against one. Recognising a restriction
+  // and reading its list use these same lines.
+  const about = /password|contrase[ñn]a|charact|symbol|s[ií]mbol|car[aá]cter|special|especial|punctuation|digit|d[ií]gito|letter|letra|number|n[úu]mero|upper|lower|may[uú]scula|min[uú]scula/i;
+  const scopedLines = words.split("\n").filter((line) => about.test(line));
+  const scoped = scopedLines.join("\n");
+  const allowed = scoped.match(/\b((?:allowed|permitid[oa]s?|accepted)\b[^\n:]{0,40}):\s*(\S+)/i);
   // «Not allowed …», «No permitidos …»: what comes before the label on its line and inside it must not negate it.
-  const negated = allowed && /\b(?:not|no|never|nunca|ni|without|sin)\b|n't/i.test(words.slice(words.lastIndexOf("\n", allowed.index) + 1, allowed.index) + allowed[1]);
+  const negated = allowed && /\b(?:not|no|never|nunca|ni|without|sin)\b|n't/i.test(scoped.slice(scoped.lastIndexOf("\n", allowed.index) + 1, allowed.index) + allowed[1]);
   const symbols = allowed ? [...SYMBOLS].filter((c) => allowed[2].includes(c)).join("") : SYMBOLS;
   // rules() reads one minimum, one maximum and one list of symbols: a page that states two of any of them is not fully understood.
   const lower = words.toLowerCase();
-  const twice = [0, 1, 2].some((i) => (lower.match(KNOWN[i]) || []).length > 1);
+  const twice = [0, 1].some((i) => (lower.match(KNOWN[i]) || []).length > 1) || (scoped.toLowerCase().match(KNOWN[2]) || []).length > 1;
   // Only the visible Create Account button, whose text is its own action and never a rule, is left out of the list of requirements, once
   // per such button. Any other text, a button that explains a rule or a hidden one included, is read as a condition or makes it abstain.
   const captions = new Map();
@@ -212,10 +218,11 @@ function rules(pws, root) {
   // Any other wording about what characters are allowed or forbidden («Disallowed», «Prohibited», «No se admiten») is not the one
   // affirmative label read above, so it is not understood either; a line about something else («I accept the terms») is not about them.
   // The label's own line must end with its list: a modifier after it («(at most one)») is a condition nobody checks.
-  const about = /charact|symbol|s[ií]mbol|car[aá]cter|special|especial|punctuation/i;
-  const mentions = words.split("\n").filter((line) => about.test(line)).reduce((n, line) => n + (line.match(/allow|permit|accept|prohib|forbid|admit/gi) || []).length, 0);
-  const lineEnd = allowed ? words.indexOf("\n", allowed.index) : -1;
-  const tailed = allowed && !/^[^:]*:\s*\S+\s*[.;]?\s*$/.test(words.slice(allowed.index, lineEnd < 0 ? undefined : lineEnd));
+  // A line that goes on after the list, on the same paragraph or the next line, is a condition nobody checks either.
+  const mentions = scopedLines.reduce((n, line) => n + (line.match(/allow|permit|accept|prohib|forbid|admit/gi) || []).length, 0);
+  const lineEnd = allowed ? scoped.indexOf("\n", allowed.index) : -1;
+  const followedBy = allowed ? words.slice(words.indexOf(allowed[0]) + allowed[0].length) : "";
+  const tailed = allowed && (!/^[^:]*:\s*\S+\s*[.;]?\s*$/.test(scoped.slice(allowed.index, lineEnd < 0 ? undefined : lineEnd)) || /^[^\S\n]*[.;]?[^\S\n]*\n(?!\n)\s*\S/.test(followedBy));
   const alphabet = mentions > (allowed && !negated ? 1 : 0) || allowed && (negated || tailed || /[A-Za-z0-9]/.test(allowed[2]) || !/special|symbol|s[ií]mbolo|especial|punctuation/i.test(allowed[1]));
   return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || alphabet || unaccounted(words, captions) || described.some((line) => line.split(/[\n.;]+/).some((part) => unaccountedLine(part, true))), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
