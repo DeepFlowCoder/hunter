@@ -146,7 +146,7 @@ const KNOWN = [
   /\b(?:allowed|permitid[oa]s?|accepted)\b[^\n:]{0,40}:\s*\S+/g,
   /(?:at least\s+)?(?:one|1|an?|un|una)\s+(?:uppercase|lowercase|upper|lower|capital)?\s*(?:letter|character|number|digit|numeral|symbol|special(?: character)?|may[uú]scula|min[uú]scula|n[uú]mero|d[ií]gito|s[ií]mbolo|car[aá]cter(?: especial)?)/g,
 ];
-const FILLER = /^(?:a|an|or|of|to|in|at|be|is|it|as|by|on|password|passwords|must|should|need|needs|required?|requires|requirements?|include|includes|contain|contains|have|has|with|and|the|your|for|new|least|most|one|uppercase|lowercase|upper|lower|letters?|numbers?|digits?|special|symbols?|characters?|chars?|contrase[ñn]a|debe|debes|tener|incluir|incluye|contener|contiene|necesita|requiere|requisitos?|una?|con|los|las|del|para|tu|nueva|caracteres?|car[aá]cter|may[uú]sculas?|min[uú]sculas?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|especial(?:es)?|letras?)$/i;
+const FILLER = /^(?:a|an|or|of|to|in|be|is|it|as|by|on|password|passwords|must|should|need|needs|required?|requires|requirements?|include|includes|contain|contains|have|has|with|and|the|your|for|new|one|uppercase|lowercase|upper|lower|letters?|numbers?|digits?|special|symbols?|characters?|chars?|contrase[ñn]a|debe|debes|tener|incluir|incluye|contener|contiene|necesita|requiere|requisitos?|una?|con|los|las|del|para|tu|nueva|caracteres?|car[aá]cter|may[uú]sculas?|min[uú]sculas?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|especial(?:es)?|letras?)$/i;
 // A line that only opens a list of requirements («Password requirements:», «Password must contain:») makes every line after it a
 // requirement too, cue words or not, across paragraph breaks (where the list ends is ambiguous): only the caption of the form's own
 // visible Create Account button, once per button, is left out.
@@ -182,8 +182,14 @@ function rules(pws, root) {
   // it is added to the form's words only when the form's own text does not already hold it.
   const ids = new Set(pws.flatMap((pw) => String(pw.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)));
   const elements = [...ids].map((id) => document.getElementById(id)).filter((el) => el && shown(el));
+  // The visible labels of the two password fields are their own words too, inside the form or outside it; each element counts once.
+  const labels = [...new Set(pws.flatMap((pw) => [...(pw.labels || [])]))].filter((el) => shown(el));
+  const owned = [...new Set([...elements, ...labels])];
   const described = elements.map((el) => String(el.innerText || ""));
-  const whole = [String(root.innerText || ""), ...elements.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
+  // A label that only names the field («Confirm password *») says nothing to check; anything else in it is a condition.
+  const NAMING = /\b(?:confirm\w*|repeat|re-?enter|re-?type|verify|create|choose|enter|current|confirmar|repetir|repite|nueva|crear|elige|escribe|verificar)\b/gi;
+  const named = labels.map((el) => String(el.innerText || "").replace(/[*:]/g, " ").replace(NAMING, " "));
+  const whole = [String(root.innerText || ""), ...owned.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
   // Text that belongs to another control (the label or description of an attachment, a checkbox, any field that is not one of the
   // two passwords) is that control's, whatever words it holds; what the password fields point to as their description is theirs.
   const foreign = new Set();
@@ -195,7 +201,7 @@ function rules(pws, root) {
   }
   // What the two passwords' own labels and descriptions say is theirs, even when another control's text is the same phrase.
   const mine = new Set();
-  for (const node of [...elements, ...pws.flatMap((pw) => [...(pw.labels || [])])]) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) { mine.add(line.trim()); foreign.delete(line.trim()); }
+  for (const node of owned) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) { mine.add(line.trim()); foreign.delete(line.trim()); }
   // Every reader below (lengths, maximum, prohibitions, lists) reads the same lines: the ones no other control owns.
   const words = whole.split("\n").filter((line) => !foreign.has(line.trim())).join("\n").slice(0, 6000);
   const number = (rx) => { const m = words.match(rx); return m ? Number(m[1]) : 0; };
@@ -244,7 +250,7 @@ function rules(pws, root) {
   const continued = after.some((line) => !captions.has(line.toLowerCase()) && !complete(line));
   const tailed = allowed && (!/^[^:]*:\s*\S+\s*[.;]?\s*$/.test(scoped.slice(allowed.index, lineEnd < 0 ? undefined : lineEnd)) || continued);
   const alphabet = mentions > (allowed && !negated ? 1 : 0) || allowed && (negated || tailed || /[A-Za-z0-9]/.test(allowed[2]) || !/special|symbol|s[ií]mbolo|especial|punctuation/i.test(allowed[1]));
-  return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || alphabet || unaccounted(words, captions) || described.some((line) => line.split(/[\n.;]+/).some((part) => unaccountedLine(part, true))), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
+  return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || alphabet || unaccounted(words, captions) || [...described, ...named].some((line) => line.split(/[\n.;]+/).some((part) => unaccountedLine(part, true))), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
 }
 function random(limit) {

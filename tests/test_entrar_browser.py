@@ -702,7 +702,7 @@ def test_a_requirements_block_is_read_whole_and_a_zero_maxlength_gives_no_passwo
 
 
 def test_a_list_of_allowed_characters_that_is_not_symbols_and_a_stated_maximum_of_zero_give_no_password(chrome):
-    for sentence in ["Allowed characters: 0123456789", "Allowed characters: 0123456789!", "Allowed characters: !@#", "Caracteres permitidos: !@#", "Disallowed special characters: !@#", "Not allowed special characters: !@#", "Símbolos no permitidos: !@#", "Prohibited special characters: !@#", "Allowed special characters: !@# (at most one)", "Password: digits are forbidden", "Allowed special characters: !@#<br>(at most one)", "Allowed special characters: !@#</p><p>(at most one)", "Caracteres permitidos: abc!", "Password must have at most 0 characters.", "Máximo de 0 caracteres"]:
+    for sentence in ["Allowed characters: 0123456789", "Allowed characters: 0123456789!", "Allowed characters: !@#", "Caracteres permitidos: !@#", "Disallowed special characters: !@#", "Not allowed special characters: !@#", "Símbolos no permitidos: !@#", "Prohibited special characters: !@#", "Allowed special characters: !@# (at most one)", "Password: digits are forbidden", "Allowed special characters: !@#<br>(at most one)", "Allowed special characters: !@#</p><p>(at most one)", "Allowed special characters: !@#</p><p>At most 20 characters and at most one special character", "At most one special character", "Caracteres permitidos: abc!", "Password must have at most 0 characters.", "Máximo de 0 caracteres"]:
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(f"<p>{sentence}</p>") + ")")
         holds = run(page, world, "proponer") == {"resultado": "no_creada"}
@@ -751,12 +751,26 @@ def test_text_about_something_else_never_counts_as_a_password_rule_and_the_field
 
 
 def test_a_file_label_is_no_password_rule_and_a_second_complete_rule_after_the_symbol_list_is_understood_in_either_order(chrome):
-    for tail in ["<p>Allowed special characters: !@#</p><p>At most 20 characters</p>", "<p>At most 20 characters</p><p>Allowed special characters: !@#</p>"]:
+    for tail in ["<p>Allowed special characters: !@#</p><p>At most 13 characters</p>", "<p>At most 13 characters</p><p>Allowed special characters: !@#</p>"]:
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
                   + json.dumps("<label>Cover letter, PDF only, at most 2 characters of name <input type=file></label>" + tail) + ")")
         offered = run(page, world, "proponer")
         clave = offered.get("clave", "")
-        fine = offered.get("resultado") == "propuesta" and len(clave) <= 20 and any(c in "!@#" for c in clave) and all(c.isalnum() or c in "!@#" for c in clave)
+        fine = offered.get("resultado") == "propuesta" and 12 <= len(clave) <= 13 and any(c in "!@#" for c in clave) and all(c.isalnum() or c in "!@#" for c in clave)
         assert fine, tail
+
+
+def test_labels_of_the_password_fields_are_their_rules_wherever_they_sit(chrome):
+    for where, html in [("outside", "document.body.insertAdjacentHTML('beforeend', '<label for=pwx>Allowed: !@#</label>')"),
+                        ("inside", "document.getElementById('go').insertAdjacentHTML('beforebegin', '<label for=pwx style=display:block>A tilde (~)</label>')")]:
+        page, world = open_page(chrome, "entrar-crear.html")
+        page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').id = 'pwx'; " + html)
+        holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert holds, where
+    page, world = open_page(chrome, "entrar-crear.html")  # a label that only names the field is no condition
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').id = 'pwx'; "
+              "document.getElementById('go').insertAdjacentHTML('beforebegin', '<label for=pwx style=display:block>Confirm password *</label>')")
+    offered = run(page, world, "proponer").get("resultado") == "propuesta"
+    assert offered
 
