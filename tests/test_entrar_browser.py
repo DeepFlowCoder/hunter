@@ -701,12 +701,13 @@ def test_a_requirements_block_is_read_whole_and_a_zero_maxlength_gives_no_passwo
 
 
 def test_a_list_of_allowed_characters_that_is_not_symbols_and_a_stated_maximum_of_zero_give_no_password(chrome):
-    for sentence in ["Allowed characters: 0123456789", "Allowed characters: 0123456789!", "Caracteres permitidos: abc!", "Password must have at most 0 characters.", "Máximo de 0 caracteres"]:
+    for sentence in ["Allowed characters: 0123456789", "Allowed characters: 0123456789!", "Allowed characters: !@#", "Caracteres permitidos: !@#", "Caracteres permitidos: abc!", "Password must have at most 0 characters.", "Máximo de 0 caracteres"]:
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(f"<p>{sentence}</p>") + ")")
         holds = run(page, world, "proponer") == {"resultado": "no_creada"}
         assert holds, sentence
     page, world = open_page(chrome, "entrar-crear.html")  # a list that holds only symbols is still read and offered
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>Allowed special characters: !@#</p>')")
-    holds = run(page, world, "proponer")["resultado"] == "propuesta"
-    assert holds
+    offered = run(page, world, "proponer")
+    only_listed = offered.get("resultado") == "propuesta" and all(c.isalnum() or c in "!@#" for c in offered.get("clave", "")) and any(c in "!@#" for c in offered.get("clave", ""))
+    assert only_listed  # the same list under a label that says «special» limits only the symbols, and the offer keeps to them
