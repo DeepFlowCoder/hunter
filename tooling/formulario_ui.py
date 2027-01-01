@@ -32,6 +32,7 @@ AGENT_TTL = 1800             # seconds a fill's record waits for its one agent t
 MAX_VISITS = 50
 INTENT_TTL = 30             # seconds a press waits for its window to open
 BRIDGE = Path(__file__).resolve().parent / "puente_ventana.js"
+ADVANCE = Path(__file__).resolve().parent / "avanzar_ventana.js"
 
 
 class Views:
@@ -124,7 +125,8 @@ class Views:
             raise ValueError("No sé qué página abre el formulario de esta vacante: ábrelo tú desde su enlace.")
         # form_window.js and form_workday.js go first: form.js reads them while it loads (the extension never has form_window.js).
         scripts = [(prefill.EXTENSION_DIR / name).read_text(encoding="utf-8") for name in ("form_window.js", "form_workday.js", "form.js")]
-        scripts.append(BRIDGE.read_text(encoding="utf-8"))
+        # The advance script goes before the bridge: the bridge starts its first fill while it loads and reads the step from it.
+        scripts += [ADVANCE.read_text(encoding="utf-8"), BRIDGE.read_text(encoding="utf-8")]
         self.app.passes.grant(row["key"])
         # The window names the press it opened for; without a valid one nobody reads the form's receipts.
         with self.lock:

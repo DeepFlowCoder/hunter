@@ -966,7 +966,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         exit(9)  // the way out did not end the app
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
          "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono",
-         "formulario-cv", "formulario-cv-salir", "formulario-cv-ocupado",
+         "formulario-cv", "formulario-cv-salir", "formulario-cv-ocupado", "formulario-cv-avanza",
          "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo", "envio-manual":
         // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
         // so the window's address rule lets loopback through and reports the employer address the server knows the role by.
@@ -980,7 +980,10 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         registro["credencial"] = v.servidorDeFormularios != nil
         v.almacenDeFormularios = .nonPersistent()
         v.colocarFormulario = { $0.setFrameOrigin(fueraDePantalla) }
-        v.urlDelFormulario = { _ in base.appendingPathComponent(escenario == "formulario-enlaces" ? "enlaces.html" : pagina) }
+        v.urlDelFormulario = { _ in
+            if escenario == "formulario-cv-avanza" { return URL(string: entorno["HUNTER_AVANZA_URL"]!)! }  // the Workday address this replica stands for
+            return base.appendingPathComponent(escenario == "formulario-enlaces" ? "enlaces.html" : pagina)
+        }
         // The copies of the PDFs the window hands to a page go to the scenario's folder, never the person's temporary one.
         let temporal = carpeta.appendingPathComponent("temporal")
         try? FileManager.default.createDirectory(at: temporal, withIntermediateDirectories: true)
@@ -994,6 +997,13 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         }
         v.configurarFormulario = { f in
             f.temporal = temporal
+            // formulario-cv-avanza: the window believes it is on a Workday tenant's address; a replica page answers it (no network, no account).
+            // The replica is required: without it nothing is loaded at all, so the tenant's real address is never contacted.
+            if escenario == "formulario-cv-avanza" {
+                let html = (entorno["HUNTER_AVANZA_HTML"].flatMap { try? String(contentsOfFile: $0, encoding: .utf8) })
+                registro["replica"] = html != nil
+                f.cargar = { web, url in if let html { web.loadSimulatedRequest(URLRequest(url: url), responseHTML: html) } }
+            }
             f.elegirArchivos = { _ in anotar("pidioArchivo", "formulario"); return nil }
             if escenario.hasPrefix("formulario-cv") {
                 espia = EspiaDelPanel(f)
@@ -1048,9 +1058,9 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
                 await mirar("trasRecargar")
             }
             if escenario == "formulario-mundos" {
-                let pagina = "[typeof webkit, typeof (window.webkit && webkit.messageHandlers && webkit.messageHandlers.hunter), typeof MiBusquedaForm, typeof HunterPuente].join('|')"
+                let pagina = "[typeof webkit, typeof (window.webkit && webkit.messageHandlers && webkit.messageHandlers.hunter), typeof MiBusquedaForm, typeof HunterPuente, typeof HunterAvanzar].join('|')"
                 registro["mundoDeLaPagina"] = await jsF(pagina)
-                registro["mundoPropio"] = await jsF("[typeof MiBusquedaForm, typeof HunterPuente, typeof webkit.messageHandlers.hunter].join('|')", mundo: VentanaFormulario.mundo)
+                registro["mundoPropio"] = await jsF("[typeof MiBusquedaForm, typeof HunterPuente, typeof HunterAvanzar, typeof webkit.messageHandlers.hunter].join('|')", mundo: VentanaFormulario.mundo)
                 registro["intentoDeLaPagina"] = await jsF("(() => { try { webkit.messageHandlers.hunter.postMessage({type: 'fill', fields: []}); return 'enviado'; } catch (e) { return 'sin-puente'; } })()")
                 registro["avisoDeLaPagina"] = await jsF("typeof window.webkit")
             }
@@ -1176,6 +1186,45 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             }
             registro["copiasDespues"] = copiasEn(raiz)
             registro["carpetaDespues"] = raiz.map { FileManager.default.fileExists(atPath: $0.path) } ?? true
+        case "formulario-cv-avanza":
+            // The replica of a Workday application: CV, a menu, two steps, Review. What it proves is in the record: the file the page
+            // received, the clicks that reached it, how far it got and what was sent. The abstention cases change the page or the person.
+            let caso = entorno["HUNTER_AVANZA_CASO"] ?? "dos-avances"
+            func estado() async -> String {
+                await jsF("JSON.stringify({paso: window.paso, clicks: window.clickLog, enviado: window.submitted, subidas: window.uploads, primero: document.getElementById('first').value, genero: document.getElementById('gender').textContent})")
+            }
+            if caso == "toca" {
+                // A trusted key of the person in the first step, before Hunter's fill can finish and press.
+                let tecla = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: f.window.windowNumber, context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0)!
+                f.web.keyDown(with: tecla)
+            }
+            registro["lleno"] = await esperar(20) { await panel() }
+            if caso == "dos-avances" {
+                registro["llegoARevision"] = await esperar(45, cada: 500_000_000) { await jsF("window.paso") == "3" }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)  // time enough for a press that should not come
+                registro["enRevision"] = await estado()
+                _ = await jsF("window.volverAEditar()")
+                registro["linkedinAntes"] = await jsF("document.getElementById('linkedin').value")
+                _ = await jsF("document.getElementById('linkedin').value = ''")  // a field the journey filled, emptied by the person
+                try? await Task.sleep(nanoseconds: 4_000_000_000)  // the window's follow-up of a changed page, if it were going to write
+                registro["linkedinTrasEditar"] = await jsF("document.getElementById('linkedin').value")
+                registro["trasEditar"] = await estado()
+                registro["apodoTrasEditar"] = await jsF("document.getElementById('nick').value")
+            } else {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                registro["final"] = await estado()
+                // The picture of the notice beside «Comprobar ahora», kept in the scenario's folder for the visual check after the code review.
+                let ajuste = WKSnapshotConfiguration()
+                ajuste.snapshotWidth = NSNumber(value: Double(f.web.bounds.width) * 2)
+                if let foto: NSImage = await withCheckedContinuation({ c in f.web.takeSnapshot(with: ajuste) { i, _ in c.resume(returning: i) } }),
+                   let cg = foto.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                    try? NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?.write(to: carpeta.appendingPathComponent("aviso-\(caso).png"))
+                }
+                if let pdf = try? await f.web.pdf(), let texto = PDFDocument(data: pdf)?.string {
+                    registro["panelFinal"] = texto.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                }
+            }
         case "formulario-cv-ocupado":
             // The panel is drawn once the CV field's hand-off has ended, so the folder of copies is read after it.
             registro["lleno"] = await esperar(15) { await panel() }

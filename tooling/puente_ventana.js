@@ -18,7 +18,27 @@
   for (const type of ["keydown", "pointerdown", "input", "change"]) {
     window.addEventListener(type, (event) => { if (event.isTrusted && !ownDelivery(event)) touched = true; }, true);
   }
+  // A count of the person's own key, pointer, click or edit outside Hunter's panel, for avanzar_ventana.js: it stops the step it began in.
+  // Counted only in the top frame of a Workday tenant's page, the one place that script can press.
+  // Touches are kept by the step they happened in: the step whose title is on screen (`own`) and what happened while no single title was
+  // (`between`: a loading screen, the moment after a step left), which belongs to whichever step opens next. What the person did before
+  // the first titled step (a sign-in, say) belongs to none.
+  let countedFor = null;
+  let own = 0;
+  let between = 0;
+  if (window === window.top && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) {
+    for (const type of ["keydown", "pointerdown", "click", "input", "change"]) {
+      window.addEventListener(type, (event) => {
+        if (!event.isTrusted || ownDelivery(event) || event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) return;
+        const now = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.id() : "";
+        if (countedFor === null && now) countedFor = now;
+        if (now && now === countedFor) own += 1;
+        else between += 1;
+      }, true);
+    }
+  }
   let lastPanel = null;
+  let stopLine = null;  // the line Hunter left when it gave a step back: a redraw of that same step keeps it
   // Once a click is on record the panel keeps saying so: a later redraw (another fill pass of a stepped form) never turns it back into an invitation.
   let unknownText = null;
   // What the panel says about sending (a notice, the line after a click, the sending state) outlives a redraw by a later fill step or the
@@ -38,8 +58,15 @@
   // preselected answer or a custom control, makes the form not verifiable and the click stays the person's.
   globalThis.HunterPuente = Object.freeze({
     touched: () => touched,
+    touches: (id) => {
+      // A title added under the step's own (a subtitle) is the same step: the person's touches stay with it until its own title is gone.
+      const same = countedFor !== null && globalThis.HunterAvanzar && globalThis.HunterAvanzar.has(countedFor);
+      if (id && id !== countedFor && !same) { own = countedFor === null ? 0 : between; between = 0; countedFor = id; }
+      return own + (id === countedFor || same ? between : 0);
+    },
     snapshot: () => wire(form.sentSnapshot()),
     resume: () => trySend().catch(() => null),
+    note: (text) => { stopLine = { id: globalThis.HunterAvanzar ? globalThis.HunterAvanzar.id() : "", text }; show({ ...(lastPanel || {}), notice: text }); },  // one line; the panel keeps «Comprobar ahora»
     result: (text) => {
       if (/No lo repitas/.test(text)) unknownText = text;
       show({ ...(lastPanel || {}), check: undefined, sending: false, notice: undefined, after: text });
@@ -136,7 +163,7 @@
   globalThis.HunterEntrega = (mark) => {
     const input = handing.get(mark);
     handing.delete(mark);
-    if (!(input instanceof HTMLInputElement) || !input.isConnected) return false;
+    if (!(input instanceof HTMLInputElement) || !input.isConnected || endedAtReview()) return false;  // Review ended the journey: nothing more is handed over
     // The person chose a file before the window's call arrived: the picker must not open over their choice.
     if (receiving.has(input) && receiving.get(input).cancelled) return false;
     const state = receiving.get(input);
@@ -274,8 +301,12 @@
     }, true);
   }
 
+  let confirmedAt = "";  // the address of the last fill the server confirmed as the chosen application's step
+  const endedAtReview = () => Boolean(confirmedAt) && Boolean(globalThis.HunterAvanzar) && globalThis.HunterAvanzar.reviewed();
   async function fill(onlyEmpty = false) {
     const page = location.href;
+    const stepAt = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.id() : "";  // the step on screen when this fill began
+    if (stepAt && countedFor === null) countedFor = stepAt;  // a step seen titled owns what follows under a blank title
     epoch += 1;
     step += 1;
     stopWaiting();
@@ -288,9 +319,12 @@
     base = null;
     stopWhy = null;
     const described = form.describe({ windowOnly: true });
+    const read = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.shape() : null;  // the questions this fill reads: a press waits if they change
     const at = form.reading();
     const answer = await native.postMessage({ type: "fill", fields: described });
     if (!answer || answer.quiet) return { ok: false, quiet: true };
+    if (window === window.top && answer.ok && answer.vacancy && typeof answer.vacancy.page === "string") confirmedAt = page;
+    if (endedAtReview()) return { ok: false, quiet: true };  // Review came while this answer waited: what follows is the person's
     await knownClick();
     if (!answer.ok) {
       // A click on record is what the panel keeps saying: a failed pass (a later step of a stepped form included) never replaces it with its error.
@@ -299,7 +333,7 @@
       return { ok: false };
     }
     const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
-      { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at });
+      { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at, stop: endedAtReview });
     if (step !== mine) return { ok: false, quiet: true };  // another step began meanwhile: this one's summary and turn are over
     // "manual": the person put a file in that field themselves; it is neither Hunter's attachment nor a task left for them.
     const chosen = results.filter((r) => r.action === "file" && r.done === "manual");
@@ -314,11 +348,10 @@
                       upload: sent("resume") ? answer.file : null, noteUpload: sent("note") ? answer.note_file : null,
                       warnings: answer.warnings || [], check: window === window.top ? form.check : undefined };
     for (const item of left) if (item.action === "file") item.target = form.targetOf(item.id);
-    show({ ...summary, notice: undefined, after: undefined, sending: undefined });
-    if (answer.agente && window === window.top) {
-      agent(summary, asked, page, mine).catch(() => { if (step === mine && form.panelOpen()) show(summary); });
-    }
-    return { ok: true };
+    show({ ...summary, notice: stopLine && stopLine.id === stepAt ? stopLine.text : undefined, after: undefined, sending: undefined });
+    const settled = answer.agente && window === window.top
+      ? agent(summary, asked, page, mine).catch(() => { if (step === mine && form.panelOpen()) show(summary); }) : null;
+    return { ok: true, vacancy: answer.vacancy, page, done: settled, id: stepAt, read, pending: form.pending };
   }
 
   // The panel shows the step's last state with the files the person chose in pending fields moved from «Te tocan» to what they chose:
@@ -339,6 +372,7 @@
     const redraw = (extra) => { if (step === mine && form.panelOpen()) show({ ...summary, ...extra }); };
     const stopped = (why = "Tomaste el control de la página: el agente se detuvo y no escribió nada.") =>
       redraw({ agent: { filled: [], helps: [why] } });
+    if (endedAtReview()) return stopped("Llegaste a Revisión: el agente no escribió nada.");
     if (epoch !== asked) return stopped(stopWhy || undefined); // the person already touched the page: no turn is started
     redraw({ working: "El agente de Hunter está revisando lo que falta…" });
     const scope = form.scopeIds();
@@ -374,12 +408,13 @@
     // describe() renumbers the controls: each pending question keeps the control it named, never the number it had.
     for (const item of summary.left) item.target = form.targetOf(item.id);
     form.describe({ windowOnly: true });  // the same reading as the fill's: the snapshot compares what both described
+    if (endedAtReview()) return stopped("Llegaste a Revisión: el agente no escribió nada.");
     const map = stale() ? null : form.rebind(snap, answer.fields.map((d) => d.id));
     if (!map) return stopped(changedWords);
     const was = new Map([...map].map(([old, now]) => [now, old]));
     const fields = answer.fields.map((d) => ({ ...d, id: map.get(d.id) }));
     const results = await form.apply(fields, {}, { onlyEmpty: true, track: true, vacancy: summary.vacancy, page, strict: true,
-      stop: (d) => epoch !== asked || stale() });
+      stop: (d) => epoch !== asked || stale() || endedAtReview() });
     const done = results.filter((r) => r.done);
     done.forEach((r) => form.mark(r.id, true, undefined, true));
     const ids = new Set(done.map((r) => was.get(r.id)));  // the summary still lists the first description's numbers
@@ -387,6 +422,15 @@
     if (results.length > done.length || epoch !== asked) helps.push("Hay algo que el agente no pudo escribir: revísalo tú.");
     redraw({ left: summary.left.filter((item) => !ids.has(item.id)), agent: { filled: done, helps } });
   }
+
+  // avanzar_ventana.js presses a step's «Save and Continue» (its own table, Workday only) once the fill left nothing for the person.
+  // It takes the step address the server confirmed for this page, the questions this fill read and the step's pending questions after the agent's one turn.
+  const advance = (result) => {
+    if (result && result.ok && window === window.top && globalThis.HunterAvanzar) {
+      Promise.resolve(result.done).then(() => globalThis.HunterAvanzar.step({ vacancy: result.vacancy, page: result.page, id: result.id, read: result.read, pending: result.pending })).catch(() => null);
+    }
+    return result;
+  };
 
   // A page asking for a password is a sign-in or an account page: the pass waits for the form behind it.
   const ready = () => form.hasForm() && !document.querySelector("input[type=password]");
@@ -398,8 +442,11 @@
     // The state ask never depends on the fill: when the fill is quiet, refused or fails, a click already on record is still answered.
     fill().then((result) => {
       if (!result.ok) trySend().catch(() => null);
-      if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) form.watchSteps(() => fill(true).catch(() => null));
-      if (result.ok) { wasFilled = true; trySend().catch(() => null); }
+      if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) {
+        // A title or a lone question is a step of its own only on the top frame's confirmed page (the latest fill's), for as long as that page is the one showing.
+        form.watchSteps(() => (endedAtReview() ? null : fill(true).then(advance, () => null)), { titled: () => Boolean(confirmedAt) && location.href === confirmedAt });
+      }
+      if (result.ok) { wasFilled = true; advance(result); trySend().catch(() => null); }
     }, () => { trySend().catch(() => null); });
     return true;
   }

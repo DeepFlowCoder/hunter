@@ -69,6 +69,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     /// Where that folder is made: the person's own temporary folder.
     var temporal: URL = FileManager.default.temporaryDirectory
     var permitir: (URL) -> Bool = DestinoFormulario.permite
+    /// How the page is loaded; a test window answers an address from a page of its own instead of the network.
+    var cargar: (WKWebView, URL) -> Void = { web, url in web.load(URLRequest(url: url)) }
     /// The address Hunter's server is told for a page. The app reports what WebKit shows, unchanged; the harness maps its
     /// loopback fixture pages onto the employer addresses they stand for.
     var direccionAlServidor: (URL) -> URL = { $0 }
@@ -137,7 +139,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         colocar(window)
         window.makeKeyAndOrderFront(nil)
         traerAlFrente()
-        web.load(URLRequest(url: url))
+        cargar(web, url)
     }
 
     /// A turn of the form agent waiting for the model when the load it belongs to ends (window closed, page replaced): Hunter

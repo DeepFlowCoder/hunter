@@ -730,11 +730,17 @@
   }
 
   // Multi-step forms (Workday): when the page swaps in another step, call back
-  // so it fills too. Watching never presses Save and Continue; the person does.
-  function watchSteps(callback) {
-    const signature = () => [...document.querySelectorAll("input, select, textarea, button[aria-haspopup=listbox]")]
+  // so it fills too. Watching never presses: in the form window only avanzar_ventana.js presses a Workday step; the extension leaves it to the person.
+  function watchSteps(callback, { titled = () => false } = {}) {
+    const fields = () => [...document.querySelectorAll("input, select, textarea, button[aria-haspopup=listbox]")]
       .filter((el) => el.type !== "hidden" && visible(el) && (!(el instanceof HTMLButtonElement) || wd.isDropdown(el)))
       .map((el) => wd.signature(el) ?? (el.getAttribute("data-automation-id") || el.name || el.id)).join("|");
+    // The window only: a step that reuses the same controls has its own title, compared between two readings made while the confirmed page lasts.
+    const titles = () => (titled() ? [...document.querySelectorAll("h1, h2")].filter(visible).map((n) => n.textContent.trim()).join("/") : null);
+    const signature = () => ({ fields: fields(), titles: titles() });
+    const differs = (a, b) => a.fields !== b.fields || (a.titles !== null && b.titles !== null && a.titles !== b.titles);
+    // The window has already confirmed the role's own Workday page, so a step with a single question is a form too.
+    const present = () => hasForm() || (titled() && [...document.querySelectorAll("input:not([type=hidden]), textarea, select")].some(visible));
     let last = signature();
     let timer = 0;
     let runs = 0;
@@ -742,7 +748,7 @@
       clearTimeout(timer);
       timer = setTimeout(async () => {
         const now = signature();
-        if (now === last || !hasForm() || runs >= 20) return;
+        if (!differs(now, last) || !present() || runs >= 20) return;
         runs += 1;
         last = now;
         try {
@@ -809,13 +815,16 @@
     upload: "No puedo comprobar que el CV salga con la solicitud: revísala tú.",
     "no-send": "No veo el botón que envía la solicitud: revísala tú." };
 
+  const pendingCount = () => (drawn ? drawn.left.length : Infinity);
   function describeReading(r) {
     const list = (items) => items.slice(0, 5).join(", ") + (items.length > 5 ? ` y ${items.length - 5} más` : "");
     if (r.state === "filling") return "Hunter aún está llenando: espera y vuelve a comprobar.";
     if (r.state === "help") return `Necesito tu ayuda. ${REASONS[r.reason] || ""}`;
     if (r.state === "ready") return "Lista para tu clic: todo lo obligatorio está contestado y veo un solo botón que envía. Pulsa Enviar tú.";
     if (r.state === "step") {
-      const todo = [r.missing.length ? `falta: ${list(r.missing)}` : "", r.flagged.length ? `revisa: ${list(r.flagged)}` : ""].filter(Boolean);
+      const waiting = !r.missing.length && !r.flagged.length && pendingCount() > 0 && pendingCount() !== Infinity;
+      const todo = [waiting ? "quedan preguntas en «Te tocan»" : "", r.missing.length ? `falta: ${list(r.missing)}` : "", r.flagged.length ? `revisa: ${list(r.flagged)}` : ""].filter(Boolean);
+      if (advances()) return `Es un paso intermedio${todo.length ? ` y ${todo.join("; ")}` : ""}. ${todo.length ? "Resuélvelo tú; " : ""}Hunter solo pulsa «Save and Continue» si el paso queda completo y no lo has tocado${todo.length ? "" : "; si no lo hace, púlsalo tú"}.`;
       return todo.length ? `Es un paso intermedio y ${todo.join("; ")}. Pulsa Siguiente tú cuando esté listo.`
         : "Es un paso intermedio y no veo nada obligatorio sin contestar. Pulsa Siguiente tú.";
     }
@@ -927,7 +936,8 @@
       box.append(leftList);
     }
     const note = el("p", summary.after || (summary.sending ? "Hunter está enviando esta vacante con el permiso que le diste."
-      : "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. Hunter no envió la solicitud."),
+      : advances() ? "Si «Te tocan» tiene preguntas, resuélvelas tú primero. Si el paso queda completo, Hunter puede pulsar «Save and Continue»; si no lo hace, púlsalo tú. En Revisión, revisa todo y pulsa Enviar tú: Hunter no envió la solicitud."
+        : "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. Hunter no envió la solicitud."),
       "font-weight:600;color:#1f5f8b;margin:8px 0 0");
     // Only the form window passes `check`: a reading on the person's own press, never on a timer, that presses nothing.
     if (typeof summary.check === "function") {
@@ -963,6 +973,9 @@
         && [...c.getClientRects()].some((r) => r.width > 0 && r.height > 0)));
   const usable = (b) => visible(b) && !b.matches(":disabled") && !b.closest("[inert], [aria-disabled=true]") && !faded(b) && reachable(b);
 
+  // The form window on a Workday tenant's own page, where avanzar_ventana.js presses «Save and Continue» for the person.
+  const advances = () => window === window.top && typeof globalThis.HunterAvanzar === "object";
+
   function hasForm() {
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2 || wd.present();
   }
@@ -996,5 +1009,5 @@
     get applicationForm() { return applicationForm; }, get applicationPage() { return applicationPage; }, get vacancy() { return vacancy; }, get pageVacancy() { return pageVacancy; }, get pagePage() { return pagePage; }, wd,
     get decided() { return decided; }, typedIn, digests, labelOf, EDITABLE, IGNORE, PAGE_ERRORS, SKIP, YES_NO, agentSafe, alone, answered, clean, common, nearby, norm, optionLabel, ownLabelText, quietText, seen, usable, visible }) : { expose: {} };
 
-  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, update, targetOf: (id) => controls.get(id) });
+  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, pending: pendingCount, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, update, targetOf: (id) => controls.get(id) });
 })();

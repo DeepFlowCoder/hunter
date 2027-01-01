@@ -97,7 +97,7 @@ globalThis.MiBusquedaWindow = (k) => {
   // A reading on request for the person's «Comprobar»: what is required and still empty, what the page flags, and which
   // buttons send or advance. Labels only, never a value or page text; it writes, presses and renumbers nothing (describe()
   // would renumber the ids the panel links to). state: filling | help | missing | check | step | ready. `onAStep`: the panel's own
-  // «Comprobar» alone may read a Workday step that has no form; the send permit's reading and the press read only the form.
+  // «Comprobar» and the window's automatic advance may read a Workday step that has no form; the send permit's reading reads only the form.
   function inspect(wantSend = false, ownerOnly = false, onAStep = false) {
     const result = (state, extra = {}) => ({ state, missing: [], flagged: [], reason: "", ...extra });
     if (k.guards > 0) return result("filling");
@@ -192,7 +192,10 @@ globalThis.MiBusquedaWindow = (k) => {
     for (const menu of inForm("button[aria-haspopup], [role=combobox]:not(input):not(select)")) {
       if (k.wd.isDropdown(menu)) {
         const label = k.wd.label(menu) || "una pregunta";
-        if ((isRequired([menu], label) || /\brequired$/i.test(clean(menu.getAttribute("aria-label")))) && !k.wd.answered(menu)) missing.push(label);
+        const marked = isRequired([menu], label) || /\brequired$/i.test(clean(menu.getAttribute("aria-label")));
+        // A date picker shows its placeholder (MM, DD) as text: whether a date was chosen is not read, and the date stays the person's.
+        if (marked && (k.wd.isDate(menu, label) || k.wd.isDate(menu, clean(menu.getAttribute("aria-label"))))) return result("help", { reason: "custom" });
+        if (marked && !k.wd.answered(menu)) missing.push(label);
       } else if (isRequired([menu], checkLabel([menu], menu.parentElement))) return result("help", { reason: "custom" });
     }
     // A question the page marks invalid is flagged by its label even when it is optional or already answered.

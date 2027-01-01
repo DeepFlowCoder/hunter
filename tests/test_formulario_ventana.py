@@ -405,8 +405,8 @@ def test_a_question_the_site_renamed_reaches_hunter_through_the_window_as_an_unm
 
 def test_the_page_cannot_reach_the_bridge_or_the_fill_scripts(harness, running, role, employer, tmp_path, monkeypatch):
     got, calls = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-mundos")
-    assert got["mundoDeLaPagina"] == "undefined|undefined|undefined|undefined"  # no handler in the page's world: not even WebKit's `webkit` object
-    assert got["mundoPropio"] == "object|object|object"  # the named world has all three: the fill script, the bridge (an interface) and the native handler
+    assert got["mundoDeLaPagina"] == "undefined|undefined|undefined|undefined|undefined"  # no handler in the page's world: not even WebKit's `webkit` object
+    assert got["mundoPropio"] == "object|object|undefined|object"  # the named world has the fill script, the bridge (an interface) and the native handler; the advance script installs only on a Workday tenant's host, which this page's is not
     assert got["intentoDeLaPagina"] == "sin-puente"
     assert len(calls) == 1  # the page's own attempt asked the server for nothing: only the bridge's one fill happened
 
@@ -608,3 +608,72 @@ def test_a_refused_send_says_why_in_the_window_and_clicks_nothing(harness, runni
     script.write_text("throw new Error('test');")
     monkeypatch.setattr(envio_ui, "ENVIAR_JS", script)
     assert_unknown(panel())
+
+
+POSTING = "https://exampleco.wd5.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Process-Analyst_JR-9"
+OTHER_POSTING = "https://exampleco.wd5.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Other-Role_JR-77"
+
+
+def advance_window(harness, running, role, employer, tmp_path, monkeypatch, case, address=POSTING + "/apply/autofillWithResume"):
+    """The form window on a replica of a Workday application that answers `address` (WebKit's own simulated load: no network, no
+    account), the role saved with the link POSTING and a saved answer to the menu. -> the harness record."""
+    import sqlite3
+    from tests.support_respuestas_ventana import BASE
+    b = running.browser
+    if case != "sin-menu":  # that case leaves the menu with no saved answer
+        assert b.post(BASE, {"csrf": b.csrf(), "demo_gender": "prefer_not"})[0] == 303
+    sqlite3.connect(running.db).execute("UPDATE opportunities SET url=? WHERE key=?", (POSTING, role)).connection.commit()
+    html = tmp_path / "workday-nativo.html"
+    source = (FIXTURES / "workday-nativo.html").read_text(encoding="utf-8")
+    html.write_text(source.replace("@CASO@", case).replace("@HARNESS@", (FIXTURES / "harness.js").read_text(encoding="utf-8")), encoding="utf-8")
+    monkeypatch.setenv("HUNTER_AVANZA_HTML", str(html))
+    monkeypatch.setenv("HUNTER_AVANZA_URL", address)
+    monkeypatch.setenv("HUNTER_AVANZA_CASO", case)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-cv-avanza", logical=address)
+    assert got["replica"], got  # the replica was read: the window never loads the tenant's real address
+    return got
+
+
+def test_the_window_fills_a_workday_replica_and_presses_save_and_continue_twice_up_to_review(harness, running, role, employer, tmp_path, monkeypatch):
+    """From «Llenar en Hunter» on the chosen vacancy's Workday step, Hunter hands over the
+    CV, fills the step, answers the menu from the saved answer and presses «Save and Continue» once per step; on Review it presses
+    nothing, Submit is never pressed and editing from Review is never filled again. The replica is the window's own WebKit answering the
+    Workday address; what this does not show is the real portal."""
+    got = advance_window(harness, running, role, employer, tmp_path, monkeypatch, "dos-avances")
+    assert got["lleno"] and got["llegoARevision"], got
+    state = json.loads(got["enRevision"])
+    assert state["paso"] == 3 and state["enviado"] == 0 and state["primero"] == "Ana" and state["genero"] == "I don't wish to answer", state
+    assert [c for c in state["clicks"] if c == "Save and Continue"] == ["Save and Continue"] * 2 and "Submit" not in state["clicks"], state
+    # The file the replica itself received through the page's own change handler, not inferred from the clicks.
+    assert [(u["field"], u["name"], u["type"], u["head"]) for u in state["subidas"]] == [("file-upload-input-ref", "CV_Ana_Ficticia.pdf", "application/pdf", "%PDF-")], state
+    after = json.loads(got["trasEditar"])
+    # Editing from Review is the person's: a field the journey proved filled (LinkedIn), emptied after Edit, is not filled again, and nothing is pressed.
+    assert after["paso"] == 2 and after["enviado"] == 0 and len(after["clicks"]) == len(state["clicks"]), after
+    assert got["linkedinAntes"] == "https://www.linkedin.com/in/ana-ficticia" and got["linkedinTrasEditar"] == "" and got["apodoTrasEditar"] == "", got
+
+
+@pytest.mark.parametrize("case, address", [
+    ("otra-vacante", OTHER_POSTING + "/apply/autofillWithResume"),
+    ("error", POSTING + "/apply/autofillWithResume"),
+    ("sin-cambio", POSTING + "/apply/autofillWithResume"),
+    ("ambiguo", POSTING + "/apply/autofillWithResume"),
+    ("pregunta-nueva", POSTING + "/apply/autofillWithResume"),
+    ("toca", POSTING + "/apply/autofillWithResume"),
+    ("sin-menu", POSTING + "/apply/autofillWithResume"),
+])
+def test_on_the_workday_replica_hunter_keeps_its_hands_off_another_vacancy_an_error_a_second_action_a_new_question_or_your_key(
+        harness, running, role, employer, tmp_path, monkeypatch, case, address):
+    got = advance_window(harness, running, role, employer, tmp_path, monkeypatch, case, address)
+    state = json.loads(got["final"])
+    assert state["enviado"] == 0 and "Submit" not in state["clicks"], state
+    assert got["lleno"], got  # the fill ran and the abstention was observed, not merely no click
+    if case == "sin-menu":
+        assert state["paso"] == 2 and [c for c in state["clicks"] if c == "Save and Continue"] == ["Save and Continue"], state  # step 2's menu has no saved answer: left to the person
+        assert state["subidas"] and state["genero"] == "Select One", state
+    elif case == "sin-cambio":
+        assert [c for c in state["clicks"] if c == "Save and Continue"] == ["Save and Continue"] and state["paso"] == 1, state  # one press, never retried
+        assert "la página no cambió" in got["panelFinal"] and "Comprobar ahora" in got["panelFinal"], got["panelFinal"]
+    else:
+        assert state["paso"] == 1 and "Save and Continue" not in state["clicks"], state
+        if case != "toca":
+            assert state["primero"] == "Ana", state  # the page was filled, yet nothing was pressed
