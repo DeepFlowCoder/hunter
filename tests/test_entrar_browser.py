@@ -644,6 +644,18 @@ def test_a_button_that_explains_a_rule_or_hides_a_copy_of_it_never_accounts_for_
         assert refused, html
 
 
+def test_a_length_given_outside_any_list_or_outside_the_form_is_never_skipped(chrome):
+    for html, outside in [("<p>Use 24 or more characters</p>", ""),
+                          ("", "<p id=tip>Use 24 or more characters</p>"),
+                          ("", "<p id=tip>A tilde (~)</p>")]:
+        page, world = open_page(chrome, "entrar-crear.html")
+        page.eval("document.querySelector('#f p')?.remove(); document.getElementById('email').value = 'ana@example.com'; "
+                  "document.getElementById('pw').setAttribute('aria-describedby', 'tip'); document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(html) + "); "
+                  "document.body.insertAdjacentHTML('beforeend', " + json.dumps(outside) + ")")
+        refused = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert refused, (html, outside)
+
+
 def test_a_requirements_block_is_read_whole_and_a_zero_maxlength_gives_no_password(chrome):
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>Password requirements:<br>A tilde (~)</p>')")

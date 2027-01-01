@@ -139,7 +139,7 @@ function describe() {
 // Every sentence of the form that states a requirement must be wholly explained by what Hunter checks: a length, a maximum, one
 // of each kind of character and the symbols allowed. What is left of such a sentence once those are taken out (a «tilde», a
 // «vowel», anything else) is a condition Hunter cannot verify, and a page that states one gets no password from Hunter.
-const CUE = /\b(?:must|should|need|needs|required?|requires|requirements?|include|includes|contain|contains|debe|debes|necesita|requiere|requisitos?|incluir|incluye|contener|contiene)\b|at least|at most|minimum|maximum|no more|al menos|m[ií]nimo|m[aá]ximo/i;
+const CUE = /\b(?:must|should|need|needs|required?|requires|requirements?|include|includes|contain|contains|debe|debes|necesita|requiere|requisitos?|incluir|incluye|contener|contiene)\b|at least|at most|minimum|maximum|no more|al menos|m[ií]nimo|m[aá]ximo|\d{1,3}\s*[-+]?\s*(?:or (?:more|fewer|less)\s+)?(?:characters?|chars?|caracteres)/i;
 const KNOWN = [
   /(?:at least|minimum(?: of)?|m[ií]nimo(?: de)?|al menos)\s*\d{1,3}\s*(?:characters?|chars?|caracteres)/g,
   /(?:no more than|maximum(?: of)?|at most|m[aá]ximo(?: de)?)\s*\d{1,3}\s*(?:characters?|chars?|caracteres)/g,
@@ -178,7 +178,10 @@ function unaccountedLine(line, inBlock) {
     return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).some((token) => token && !FILLER.test(token));
 }
 function rules(pws, root) {
-  const whole = String(root.innerText || "");
+  // What either field points to as its description counts as the form's own words, even when it sits outside the form; as the field's own description, every line of it is a condition.
+  const described = pws.flatMap((pw) => String(pw.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean))
+    .map((id) => document.getElementById(id)).filter((el) => el && !root.contains(el) && shown(el)).map((el) => String(el.innerText || ""));
+  const whole = [String(root.innerText || ""), ...described].join("\n");
   const words = whole.slice(0, 6000);
   const number = (rx) => { const m = words.match(rx); return m ? Number(m[1]) : 0; };
   const min = Math.max(...pws.map((pw) => (pw.minLength > 0 ? pw.minLength : 0)),
@@ -198,7 +201,7 @@ function rules(pws, root) {
     if (shown(el) && CREATE.test(caption)) captions.set(caption, (captions.get(caption) || 0) + 1);
   }
   const closed = pws.some((pw) => pw.maxLength === 0);  // maxlength="0" admits no password at all
-  return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || unaccounted(words, captions), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
+  return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || unaccounted(words, captions) || described.some((line) => line.split(/[\n.;]+/).some((part) => unaccountedLine(part, true))), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
 }
 function random(limit) {
