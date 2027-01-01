@@ -64,8 +64,14 @@ function unreadable(el) {
   for (let node = el.parentElement; node; node = node.parentElement) if (node.shadowRoot) return true;
   return false;
 }
-// The purposes an autocomplete attribute declares, whatever section or hint words come with them.
+// The terms an autocomplete attribute holds: enough to stop at a declared code, never to authorize anything.
 function purposes(el) { return String(el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).filter(Boolean); }
+// The one field purpose a valid declaration names (optional section, shipping/billing before it); an invalid or mixed one names none.
+function purpose(el) {
+  const terms = purposes(el).filter((term) => !/^section-/.test(term) && term !== "shipping" && term !== "billing");
+  if (terms.length === 2 && terms[1] === "webauthn") terms.pop();
+  return terms.length === 1 ? terms[0] : "";
+}
 // A field Hunter may write into: visible, awake, readable and not set aside for robots by its name, its label or the words around it.
 function usable(el) {
   if (!visible(el) || el.disabled || el.readOnly || el.tabIndex === -1 || unreadable(el)) return false;
@@ -79,7 +85,7 @@ function passwords() { return [...document.querySelectorAll("input[type='passwor
 // The email field of a form: a field of that form (`form.elements` also holds fields attached from outside the tag through form=, which belong to it).
 function userField(form) {
   const fields = [...form.elements].filter((el) => el.tagName === "INPUT" && el.form === form && ["text", "email", "tel", ""].includes(el.type) && usable(el));
-  return fields.find((el) => /username|email/i.test(el.autocomplete) || /user|email|correo|login/i.test(`${el.name} ${el.id}`)) || null;
+  return fields.find((el) => ["username", "email"].includes(purpose(el)) || /user|email|correo|login/i.test(`${el.name} ${el.id}`)) || null;
 }
 function captchaShown() {
   const found = document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], iframe[src*='arkoselabs'], iframe[src*='funcaptcha'], .g-recaptcha, .h-captcha, .cf-turnstile");
@@ -131,7 +137,7 @@ function createPair(pws) {
   const root = form;
   if (!root.contains(pws[1]) || pws.some((pw) => purposes(pw).includes("current-password")) || CHANGING.test(String(document.body.innerText || "").slice(0, 6000))) return null;
   const mail = userField(form);
-  const marked = pws.every((pw) => purposes(pw).includes("new-password"));
+  const marked = pws.every((pw) => purpose(pw) === "new-password");
   // Every control of the form that could send it (whatever it says) must send to this portal, and at least one must exist.
   // `form.elements` leaves out image buttons, which also send the form: they are added from the document.
   const senders = [...form.elements, ...document.querySelectorAll("input[type=image]")].filter((el) => el.form === form
@@ -147,7 +153,7 @@ function describe() {
   if (codePrompt()) return { tipo: "codigo" };
   // A sign-in field whose words cannot be verified is not an absent field: the whole sign-in is the person's, whichever other field is readable.
   const doubt = [...document.querySelectorAll("input")].some((el) => visible(el) && unreadable(el) && (el.type === "password"
-    || (["text", "email", "tel", ""].includes(el.type) && (/username|email/i.test(el.autocomplete) || /user|email|correo|login/i.test(`${el.name} ${el.id}`)))));
+    || (["text", "email", "tel", ""].includes(el.type) && (["username", "email"].includes(purpose(el)) || /user|email|correo|login/i.test(`${el.name} ${el.id}`)))));
   if ((pws.length || doubt) && errorShown()) return { tipo: "error" };
   if (doubt) return { tipo: "ninguno" };
   // A password field whose form shows no email field is the later step of a sign-in by stages: it is the person's.
@@ -202,10 +208,9 @@ function unaccounted(words, captions = new Map()) {
 // but the sentence's own filler is left once the rules Hunter reads are taken away.
 const NAME_WORD = /^(?:confirm\w*|create|choose|enter|repeat|re-?enter|re-?type|verify|again|otra|vez|confirmar|repetir|repite|escribe|elige|crear|password|passwords|contrase[ñn]a|new|your|the|a|an|nueva|tu|su|la)$/i;
 function isName(line) {
-  // Only the field's required marker (a star before or after, and a colon after) is no part of the name: a star or colon inside is an instruction's.
+  // Only the field's required marker (a star before or after, and a colon after) is no part of the name: any other sign (a comma, a star or colon inside) makes it an instruction.
   const core = line.replace(/^[\s*]+/, "").replace(/[\s:*]+$/, "");
-  const tokens = core.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”;,]+$/g, "")).filter(Boolean);
-  return !/[*:]/.test(core) && tokens.length > 0 && tokens.every((token) => NAME_WORD.test(token));
+  return core.length > 0 && core.split(/\s+/).every((token) => NAME_WORD.test(token));
 }
 function unaccountedLine(line, inBlock) {
     const plain = !inBlock && !CUE.test(line);
