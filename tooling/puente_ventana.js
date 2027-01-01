@@ -411,6 +411,10 @@
     for (let node = form.previousElementSibling, step = 0; node && step < 2 && /^H[1-6]$/.test(node.tagName); node = node.previousElementSibling, step++) text = `${node.innerText || ""} ${text}`;
     return text.slice(0, 1500);
   };
+  // A form whose own submit control or heading says it signs in (a secondary «Already applied? Sign in» link inside an application form is neither).
+  const SIGN_IN = /^\s*(?:sign[ -]?in|log[ -]?in|iniciar sesi)/i;
+  const signInAction = (form) => [...form.elements].some((c) => (c.tagName === "BUTTON" || c.type === "submit") && SIGN_IN.test(c.value || c.textContent || ""))
+    || [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].some((h) => SIGN_IN.test(h.textContent) && h.nextElementSibling === form);
   const signals = () => {
     const box = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const fields = [...document.querySelectorAll("input")].filter(box);
@@ -429,7 +433,8 @@
       .some((el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
         return el.isConnected && s.display !== "none" && s.visibility !== "hidden" && !el.closest(".grecaptcha-badge") && r.width >= 100 && r.height >= 50; });
     const staged = !password && fields.some((el) => /^(email|text)$/.test(el.type) && el.form
-      && (["username", "email"].includes(purposeOf(el)) || (!purposeOf(el) && (el.type === "email" || /user|email|correo|login/i.test(`${el.name} ${el.id}`))))
+      && (["username", "email"].includes(purposeOf(el)) || (!purposeOf(el) && /user|email|correo|login/i.test(`${el.name} ${el.id}`))
+        || (!purposeOf(el) && el.type === "email" && signInAction(el.form)))
       && [...el.form.elements].filter((other) => other.tagName === "INPUT" && box(other)).length <= 3
       && /sign[ -]?in|log[ -]?in|iniciar sesi/i.test(around(el.form)));
     return { fields, password, code, captcha, staged, otp };

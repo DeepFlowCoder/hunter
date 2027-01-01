@@ -61,7 +61,7 @@ def test_a_visible_code_field_is_a_challenge_even_when_it_cannot_be_typed_into(e
     assert holds
 
 
-@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("Contraseña nueva; escribe *", False), ("Password must contain a digit; add a tilde (~)", False), ("Password must contain a digit", True), ("Password must be uppercase", False), ("Password must be uppercase and contain a digit", False), ("Password must contain a digit and be uppercase", False), ("Contraseña en mayúsculas", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
+@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("Contraseña nueva; escribe *", False), ("Password must contain a digit; add a tilde (~)", False), ("Password must contain a digit", True), ("Password must be uppercase", False), ("Password must be uppercase with at least one digit", False), ("Password must be uppercase and contain a digit", False), ("Password must contain a digit and be uppercase", False), ("Contraseña en mayúsculas", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
 def test_a_password_instruction_outside_a_list_is_never_left_unchecked_and_a_plain_field_name_is_no_instruction(entrar_chrome, sentence, offered):
     page, world = open_page(entrar_chrome, "entrar-crear.html")
     page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('afterbegin', '<p>{sentence}</p>')")
@@ -180,12 +180,13 @@ def test_an_autocomplete_preference_is_no_purpose_so_the_account_is_still_found_
 
 def test_a_visible_email_field_without_purpose_or_hint_is_an_account_candidate_so_a_hinted_field_beside_it_does_not_replace_it(entrar_chrome):
     page, world = open_page(entrar_chrome, "entrar-base.html")
-    page.eval("const m = document.getElementById('email'); m.removeAttribute('autocomplete'); m.name = 'f1'; m.id = 'f1'; m.value = 'otra@example.com'; "
+    page.eval("const m = document.getElementById('email'); m.removeAttribute('autocomplete'); m.name = 'f1'; m.id = 'f1'; m.value = 'otra@example.com'; m.readOnly = true; "
               "m.insertAdjacentHTML('beforebegin', '<input id=nombre name=user_name>')")
     got = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"]
     manual = got != "entro" and (page.eval("window.pressed") or 0) == 0
     assert manual
-    untouched = page.eval("document.getElementById('pw').value") == "" and page.eval("document.getElementById('nombre').value") == ""
+    untouched = page.eval("document.getElementById('pw').value") == "" and page.eval("document.getElementById('nombre').value") == "" \
+        and page.eval("document.getElementById('f1').value") == "otra@example.com"
     assert untouched
 
 
@@ -219,4 +220,13 @@ def test_a_reference_to_a_missing_label_on_another_field_breaks_nothing_and_on_t
     got = run(page, world, "entrar", SECRET, "ana@example.com")
     held = "resultado" in got and got["resultado"] != "entro" and (page.eval("window.pressed") or 0) == 0
     assert held  # a candidate account whose words cannot be verified stays the person's
+    assert all(not v for v in values(page).values())
+
+
+def test_an_email_field_whose_words_cannot_be_read_leaves_the_whole_sign_in_manual_even_beside_a_declared_account(entrar_chrome):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("const m = document.getElementById('email'); m.insertAdjacentHTML('beforebegin', '<input id=f1 name=f1 type=email aria-labelledby=falta>')")
+    got = run(page, world, "entrar", SECRET, "ana@example.com")
+    held = got.get("resultado") != "entro" and (page.eval("window.pressed") or 0) == 0
+    assert held
     assert all(not v for v in values(page).values())

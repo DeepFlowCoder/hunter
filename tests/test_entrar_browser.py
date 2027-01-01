@@ -330,6 +330,14 @@ def test_the_window_bridge_asks_for_a_sign_in_a_code_a_captcha_and_a_create_acco
     page, _ = open_page(entrar_chrome, "entrar-dos-pasos.html")  # the same first step whose email says nothing by its name or purpose: the type alone makes it the account
     page.eval("const m = document.getElementById('email'); m.removeAttribute('autocomplete'); m.id = 'f1'; m.name = 'f1'")
     assert looks(page).eval("window.asked") == ["pedir"]
+    page, _ = open_page(entrar_chrome, "entrar-dos-pasos.html")  # an application form with a neutral email and only a secondary «Sign in» link is no sign-in
+    page.eval("document.querySelector('h1').remove(); const m = document.getElementById('email'); m.removeAttribute('autocomplete'); m.id = 'f1'; m.name = 'f1'; "
+              "document.getElementById('f').insertAdjacentHTML('afterbegin', '<a href=#>Already applied? Sign in</a>')")
+    page.eval(NATIVE)
+    page.eval(WINDOW_JS)
+    page.eval(BRIDGE)
+    page.eval("new Promise((done) => setTimeout(done, 700))", wait=True)
+    assert page.eval("window.asked") == []
     page, _ = open_page(entrar_chrome, "entrar-codigo.html")
     assert looks(page).eval("window.asked") == ["pedir"]  # a code prompt without a password still gets one look
     page, _ = open_page(entrar_chrome, "entrar-crear.html")

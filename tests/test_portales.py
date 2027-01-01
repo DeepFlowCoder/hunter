@@ -233,5 +233,10 @@ def test_an_account_that_cannot_be_identified_leaves_its_line_and_never_pauses_t
     open_role(running, role)
     assert ask(running, role)[1]["estado"] == "disponible"
     status, answer = ask(running, role, paso="resultado", outcome="cuenta_incierta")
-    assert status == 200 and answer == {"line": portales.OUTCOMES["cuenta_incierta"]}
-    assert "pausado" not in portales.load()[HOST]  # unlike a two-step page, which pauses it
+    line = answer.get("line", "")
+    assert status == 200 and line.startswith("No pude identificar") and "dos pasos" not in line and "entra tú" in line  # what the person reads, worded here and not taken from the table
+    assert "pausado" not in portales.load()[HOST]
+    open_role(running, role)  # the same word for a real two-step page is the one that pauses it
+    assert ask(running, role, load="L2")[1]["estado"] == "disponible"
+    assert ask(running, role, load="L2", paso="resultado", outcome="dos_pasos")[0] == 200
+    assert portales.load()[HOST]["pausado"] is True

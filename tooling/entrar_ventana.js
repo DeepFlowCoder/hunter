@@ -168,7 +168,7 @@ function describe() {
   if (codePrompt()) return { tipo: "codigo" };
   // A sign-in field whose words cannot be verified is not an absent field: the whole sign-in is the person's, whichever other field is readable.
   const doubt = [...document.querySelectorAll("input")].some((el) => visible(el) && unreadable(el) && (el.type === "password"
-    || (["text", "email", "tel", ""].includes(el.type) && (["username", "email"].includes(purpose(el)) || /user|email|correo|login/i.test(`${el.name} ${el.id}`)))));
+    || (["text", "email", "tel", ""].includes(el.type) && (el.type === "email" || ["username", "email"].includes(purpose(el)) || /user|email|correo|login/i.test(`${el.name} ${el.id}`)))));
   if ((pws.length || doubt) && errorShown()) return { tipo: "error" };
   if (doubt) return { tipo: "ninguno" };
   // A password field whose form shows no email field is the later step of a sign-in by stages: it is the person's.
@@ -198,6 +198,8 @@ const FILLER = /^(?:a|an|or|of|to|in|be|is|it|as|by|on|password|passwords|must|s
 // A line that only opens a list of requirements («Password requirements:», «Password must contain:») makes every line after it a
 // requirement too, cue words or not, across paragraph breaks (where the list ends is ambiguous): only the caption of the form's own
 // visible Create Account button, once per button, is left out.
+// A word of the filler that names what a password holds is a condition, not glue: what no rule of the line consumed stays unaccounted.
+const CONTENT = /^(?:uppercase|lowercase|upper|lower|letters?|numbers?|digits?|special|symbols?|characters?|chars?|may[uú]sculas?|min[uú]sculas?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|especial(?:es)?|letras?|car[aá]cter|caracteres?)$/i;
 const OPENS = /(?:requirements?|requisitos?)\s*:?\s*$|:\s*$/i;
 function unaccounted(words, captions = new Map()) {
   // "waiting": the opener was read and nothing of its list yet, so a blank line between them (a paragraph break) does not end it.
@@ -238,7 +240,7 @@ function unaccountedLine(line, inBlock) {
     for (const known of KNOWN) rest = rest.replace(known, " ");
     const left = rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).filter(Boolean);
     // Whatever is left (a word, a figure, a sign) must be filler of the sentence; anything else is a condition Hunter cannot check.
-    if (left.some((token) => !FILLER.test(token))) return true;
+    if (left.some((token) => !FILLER.test(token) || CONTENT.test(token))) return true;
     // A sentence that states a condition of which no part is one Hunter checks («Password must be uppercase») is not explained by
     // its filler; only a line that opens a list and says nothing else is.
     // Every clause of it that says something needs a rule Hunter checks of its own: one checked clause never explains another.
