@@ -5,7 +5,7 @@
 // except `proponer`'s, which the window saves before `poner` writes it. Hunter's server hands this text out from
 // portales_ui.Views.entrar, but the window runs it only when its SHA-256 is the one pinned in tooling/ventana/Portales.swift
 // (tests/test_enviar_estatico.py ties them), in a content world of its own that no other script shares.
-//   leer     -> what the page is: entrar, crear, codigo, dos_pasos, captcha, error, sin_boton or ninguno. It changes nothing.
+//   leer     -> what the page is: entrar, crear, codigo, dos_pasos, cuenta_incierta, captcha, error, sin_boton or ninguno. It changes nothing.
 //   entrar   -> types the password into the one visible password field (and the account into an empty visible user field),
 //               presses that form's Sign In once per load, then reports how it ended. It never retries.
 //   proponer -> a password that meets the rules the create-account page states; nothing is typed.
@@ -78,27 +78,29 @@ function purpose(el) {
 }
 // A field Hunter may write into: visible, awake, readable and not set aside for robots by its name, its label or the words around it.
 function usable(el) {
-  if (!visible(el) || el.disabled || el.readOnly || el.tabIndex === -1 || unreadable(el)) return false;
+  return visible(el) && !el.disabled && !el.readOnly && el.tabIndex !== -1 && !unreadable(el) && !decoy(el);
+}
+// A field the page itself names as meant for robots (or a trap by its name): never the person's account, never filled.
+function decoy(el) {
   const labels = [...(el.labels || [])].map((l) => l.textContent).join(" ");
   const linked = ["aria-labelledby", "aria-describedby"].flatMap((name) => String(el.getAttribute(name) || "").split(/\s+/).filter(Boolean))
     .map((id) => document.getElementById(id).textContent).join(" ");
   const near = `${labels} ${linked} ${el.getAttribute("aria-label") || ""} ${el.placeholder || ""} ${el.parentElement ? el.parentElement.textContent.slice(0, 200) : ""}`;
-  return !TRAP.test(`${el.name} ${el.id} ${el.className}`) && !ROBOTS.test(near);
+  return TRAP.test(`${el.name} ${el.id} ${el.className}`) || ROBOTS.test(near);
 }
 function passwords() { return [...document.querySelectorAll("input[type='password']")].filter((el) => !purposes(el).includes("one-time-code") && usable(el)); }
 // The email field of a form: a field of that form (`form.elements` also holds fields attached from outside the tag through form=, which belong to it).
-function userField(form) {
+function accountFields(form) {
   // The identity is read from the fields a person sees, editable or not: a visible account that Hunter may not write into is still the
-  // account, and choosing another field beside it is the person's.
-  const fields = [...form.elements].filter((el) => el.tagName === "INPUT" && el.form === form && ["text", "email", "tel", ""].includes(el.type) && visible(el));
-  // The account is the field that declares it (username or email); only when none declares a purpose does the name hint, and only
-  // from fields that declare none: any other choice is the person's.
+  // account, and choosing another field beside it is the person's. A field that declares username or email is the account; only
+  // when none does, the fields that declare no purpose and look like one (a name hint or the email type) are the candidates.
+  const fields = [...form.elements].filter((el) => el.tagName === "INPUT" && el.form === form && ["text", "email", "tel", ""].includes(el.type) && visible(el) && !decoy(el));
   const declared = fields.filter((el) => ["username", "email"].includes(purpose(el)));
-  const found = declared.length ? (declared.length === 1 ? declared[0] : null) : (() => {
-    const hinted = fields.filter((el) => !purpose(el) && /user|email|correo|login/i.test(`${el.name} ${el.id}`));
-    return hinted.length === 1 ? hinted[0] : null;
-  })();
-  return found && usable(found) ? found : null;
+  return declared.length ? declared : fields.filter((el) => !purpose(el) && (el.type === "email" || /user|email|correo|login/i.test(`${el.name} ${el.id}`)));
+}
+function userField(form) {
+  const found = accountFields(form);
+  return found.length === 1 && usable(found[0]) ? found[0] : null;
 }
 function captchaShown() {
   const found = document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], iframe[src*='arkoselabs'], iframe[src*='funcaptcha'], .g-recaptcha, .h-captcha, .cf-turnstile");
@@ -170,13 +172,13 @@ function describe() {
   if ((pws.length || doubt) && errorShown()) return { tipo: "error" };
   if (doubt) return { tipo: "ninguno" };
   // A password field whose form shows no email field is the later step of a sign-in by stages: it is the person's.
-  if (pws.length === 1 && pws[0].form && !userField(pws[0].form)) return { tipo: "dos_pasos" };
+  if (pws.length === 1 && pws[0].form && !userField(pws[0].form)) return { tipo: accountFields(pws[0].form).length ? "cuenta_incierta" : "dos_pasos" };
   if (pws.length === 1) return { tipo: signInButton(pws[0]) ? "entrar" : "sin_boton" };
   if (pws.length === 2) {
     const pair = createPair(pws);
     return pair ? { tipo: "crear", correo: pair.mail.value.trim(), reglas: rules(pws, pair.root) } : { tipo: "ninguno" };
   }
-  if (pws.length === 0 && [...document.forms].some((form) => userField(form))) return { tipo: "dos_pasos" };
+  if (pws.length === 0 && [...document.forms].some((form) => accountFields(form).length)) return { tipo: "dos_pasos" };
   return { tipo: "ninguno" };
 }
 
@@ -231,10 +233,15 @@ function unaccountedLine(line, inBlock) {
     const plain = !inBlock && !CUE.test(line);
     if (plain && !/password|contrase[ñn]a/i.test(line)) return false;
     if (plain && isName(line)) return false;
-    let rest = line.toLowerCase();
+    const original = line.toLowerCase();
+    let rest = original;
     for (const known of KNOWN) rest = rest.replace(known, " ");
+    const left = rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).filter(Boolean);
     // Whatever is left (a word, a figure, a sign) must be filler of the sentence; anything else is a condition Hunter cannot check.
-    return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).some((token) => token && !FILLER.test(token));
+    if (left.some((token) => !FILLER.test(token))) return true;
+    // A sentence that states a condition of which no part is one Hunter checks («Password must be uppercase») is not explained by
+    // its filler; only a line that opens a list and says nothing else is.
+    return left.length > 0 && rest === original && !OPENS.test(line.trim()) && !isName(line);
 }
 // The text of an element as a person reads it, line by line, without the given elements and what they hold: read from the tree, so
 // the page is never written to (its own and Hunter's change observers see nothing).
@@ -400,7 +407,7 @@ function write(el, value) {
   el.dispatchEvent(new Event("input", { bubbles: true }));
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
-const FAILS = { captcha: "captcha", codigo: "codigo", dos_pasos: "dos_pasos", sin_boton: "sin_boton", error: "error" };
+const FAILS = { captcha: "captcha", codigo: "codigo", dos_pasos: "dos_pasos", cuenta_incierta: "cuenta_incierta", sin_boton: "sin_boton", error: "error" };
 
 async function enter(key, account) {
   if (state.pressed) return { resultado: "sin_respuesta" };

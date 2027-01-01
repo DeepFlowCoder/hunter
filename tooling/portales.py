@@ -30,6 +30,7 @@ OUTCOMES = {
     "otra_cuenta": "La página ya muestra otro correo que el de tu portal guardado. Hunter no escribió nada: entra tú.",
     "codigo": "El portal pide un código. Hunter no escribe nada aquí: entra tú.",
     "dos_pasos": "El portal entra en dos pasos. Hunter no escribe nada aquí: entra tú.",
+    "cuenta_incierta": "No pude identificar con certeza el campo del correo de esta página. Hunter no escribió nada: entra tú.",
     "captcha": "Hay un captcha. Hunter no escribe nada aquí: entra tú.",
     "sin_respuesta": "El portal no respondió al Sign In. Hunter no lo intenta de nuevo: mira la página y entra tú.",
     "sin_boton": "No encontré un único botón de Sign In. Hunter no escribió nada: entra tú.",

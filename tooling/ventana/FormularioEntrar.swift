@@ -38,7 +38,7 @@ extension VentanaFormulario {
                     self.entrarConClave(host: host, cuenta: json["cuenta"] as? String ?? "", guion: guion, marco: m.frameInfo, cargaPedida, responder)
                 case "crear" where situacion == "ausente":
                     self.crearCuenta(host: host, leida: leida ?? [:], guion: guion, marco: m.frameInfo, cargaPedida, responder)
-                case "captcha", "codigo", "dos_pasos", "sin_boton", "error":
+                case "captcha", "codigo", "dos_pasos", "cuenta_incierta", "sin_boton", "error":
                     self.terminarEntrada(situacion == "disponible" ? tipo : "nada", cargaPedida, responder)
                 default:
                     self.terminarEntrada("nada", cargaPedida, responder)
