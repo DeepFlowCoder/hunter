@@ -14,10 +14,13 @@
 "use strict";
 const state = globalThis.HunterEntrar || (globalThis.HunterEntrar = { pressed: false });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-// What a control announces: an input's value, any other control's rendered text (never its submit value, never a hidden span). An
-// accessible name that contradicts that text is no label Hunter can trust: nothing.
+// What a control announces, only where it is unambiguous: a button's rendered text, or the explicit value of a submit or plain button
+// input. A control named through aria-labelledby, an image button, an input with no value of its own (the browser's default label) or
+// an aria-label that contradicts the shown words has no label Hunter trusts: nothing, so the action stays the person's.
 const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
 const text = (el) => {
+  if (el.hasAttribute("aria-labelledby")) return "";
+  if (el.tagName === "INPUT" && (!["submit", "button"].includes(el.type) || !el.hasAttribute("value"))) return "";
   const shownText = norm(el.tagName === "INPUT" ? el.value : (el.innerText ?? el.textContent));
   const aria = norm(el.getAttribute("aria-label"));
   return aria && shownText && aria.toLowerCase() !== shownText.toLowerCase() ? "" : aria || shownText;

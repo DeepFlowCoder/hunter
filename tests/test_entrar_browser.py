@@ -361,13 +361,6 @@ def test_the_window_bridge_asks_for_a_sign_in_a_code_a_captcha_and_a_create_acco
     page.eval(BRIDGE)
     page.eval("new Promise((done) => setTimeout(done, 700))", wait=True)
     assert page.eval("window.asked") == []
-    page, _ = open_page(entrar_chrome, "entrar-dos-pasos.html")  # a submit whose value says Sign In but whose shown words say Submit is not the sign-in's action
-    page.eval("document.querySelector('h1').remove(); const g = document.getElementById('go'); g.setAttribute('value', 'Sign In'); g.textContent = 'Submit'")
-    page.eval(NATIVE)
-    page.eval(WINDOW_JS)
-    page.eval(BRIDGE)
-    page.eval("new Promise((done) => setTimeout(done, 700))", wait=True)
-    assert page.eval("window.asked") == []
     for hide in ("document.querySelector('h1').style.visibility = 'hidden'", "document.getElementById('go').style.visibility = 'hidden'"):
         page, _ = open_page(entrar_chrome, "entrar-dos-pasos.html")  # a hidden heading or a hidden submit that keeps its width says nothing
         page.eval("document.getElementById('go').textContent = 'Sign in'" if "'go'" in hide else "void 0")
@@ -477,6 +470,22 @@ def test_an_application_form_with_a_postal_code_and_a_far_sign_in_link_is_filled
               "'<label>Full name <input name=full_name type=text></label><div class=g-recaptcha style=\"width:304px;height:78px\">captcha</div>')")
     types = bridge_on(page)
     assert "enviar" not in types and "entrar" in types, types  # a visible challenge: looked at, never filled
+
+
+@pytest.mark.parametrize("edit,signs_in", [
+    ("go.innerHTML = '<span style=display:none>Sign In </span>Submit'", False),
+    ("go.setAttribute('value', 'Sign In'); go.textContent = 'Submit'", False),
+    ("document.body.insertAdjacentHTML('beforeend', '<span id=nm>Submit</span>'); go.setAttribute('aria-labelledby', 'nm'); go.textContent = 'Sign In'", False),
+    ("go.outerHTML = '<input id=go type=submit>'", False),
+    ("go.textContent = 'Sign In'", True),
+])
+def test_a_submit_is_a_sign_in_action_only_by_the_words_it_shows_so_the_ordinary_fill_starts_or_the_window_looks(entrar_chrome, edit, signs_in):
+    page, _ = open_page(entrar_chrome, "entrar-dos-pasos.html")
+    page.eval("document.querySelector('h1').remove(); document.getElementById('f').insertAdjacentHTML('afterbegin', '<label>Full name <input name=full_name type=text></label>'); "
+              "const go = document.getElementById('go'); " + edit)
+    types = bridge_on(page)
+    holds = ("entrar" in types and "enviar" not in types) if signs_in else ("enviar" in types and "entrar" not in types)  # fill or look, never both
+    assert holds, types
 
 
 def test_two_stated_minimums_or_a_bare_sign_give_no_password(entrar_chrome):
