@@ -19,6 +19,8 @@ pytestmark = needs_chrome
 SCRIPT = (EXTENSION.parent / "tooling" / "entrar_ventana.js").read_text(encoding="utf-8")
 FUNCTION = "Object.getPrototypeOf(async function () {}).constructor"
 SECRET = "Correct-Horse-9!"
+STAR_KEY = "CorrectHorse9*Battery"  # fictitious
+NO_STAR_KEY = "CorrectHorse9Battery!"  # fictitious
 TWO_SYMBOLS = "CorrectHorse!Battery9#Staple"  # fictitious; kept outside the test bodies so a failure report never shows it
 
 
@@ -851,23 +853,21 @@ def test_a_field_named_for_robots_by_a_linked_label_or_note_is_never_filled_and_
             held = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] in ("sin_campo", "dos_pasos")
             held = held and all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
             assert held, (link, field)
-    page, world = open_page(chrome, "entrar-crear.html")  # the password's own note sits inside an attachment's label
+    for inner in ["<span id=sp style=display:block>At most 13 characters</span>", "<span id=sp>At most 13 characters</span>"]:
+        page, world = open_page(chrome, "entrar-crear.html")  # the password's own note sits inside an attachment's label: the block cannot be attributed
+        page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+                  + json.dumps(f"<label style=display:block>CV {inner} <input type=file></label>") + "); "
+                  "document.getElementById('pw').setAttribute('aria-describedby', 'sp')")
+        refused = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert refused
+    page, world = open_page(chrome, "entrar-crear.html")  # the same heading written again for another control removes that control's own, never the password's
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
-              "'<label style=display:block>CV <span id=sp style=display:block>At most 13 characters</span> <input type=file></label>'); "
-              "document.getElementById('pw').setAttribute('aria-describedby', 'sp')")
-    clave = run(page, world, "proponer").get("clave", "")
-    bound = 12 <= len(clave) <= 13
-    assert bound
-    page, world = open_page(chrome, "entrar-crear.html")  # the heading the password points to keeps its place before the rule that follows it
-    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
-              "'<label style=display:block>CV <span id=sp style=display:block>Password requirements:</span> <input type=file></label><p>A tilde (~)</p>'); "
-              "document.getElementById('pw').setAttribute('aria-describedby', 'sp')")
+              "'<p>Password requirements:</p><p>A tilde (~)</p><label style=display:block>Password requirements: <input type=file></label>')")
     refused = run(page, world, "proponer") == {"resultado": "no_creada"}
     assert refused
-    page, world = open_page(chrome, "entrar-crear.html")  # words merged inline with the attachment's own text cannot be told apart: manual
-    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
-              "'<label style=display:block>CV <span id=sp>At most 13 characters</span> <input type=file></label>'); "
-              "document.getElementById('pw').setAttribute('aria-describedby', 'sp')")
+    page, world = open_page(chrome, "entrar-crear.html")  # an instruction keeps its verbs: «Repeat a digit» is not «a digit»
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').id = 'pwx'; "
+              "document.getElementById('go').insertAdjacentHTML('beforebegin', '<label for=pwx style=display:block>Repeat a digit</label>')")
     refused = run(page, world, "proponer") == {"resultado": "no_creada"}
     assert refused
     page, world = open_page(chrome, "entrar-crear.html")  # a label that only names an attachment, through aria-labelledby, is not the password's
@@ -876,16 +876,10 @@ def test_a_field_named_for_robots_by_a_linked_label_or_note_is_never_filled_and_
     clave = run(page, world, "proponer").get("clave", "")
     longer = len(clave) > 13
     assert longer
-    page, world = open_page(chrome, "entrar-crear.html")  # an instruction whose only symbol is an asterisk, after a field name and a colon
-    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').id = 'pwx'; "
-              "document.getElementById('go').insertAdjacentHTML('beforebegin', '<label for=pwx style=display:block>Password: Allowed special characters: *</label>')")
-    res = run(page, world, "proponer")
-    ok = res.get("resultado") == "propuesta" and "*" in res.get("clave", "")
-    assert ok
-    page, world = open_page(chrome, "entrar-crear.html")  # a rule that only ends in a required marker is not a field name
-    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').id = 'pwx'; "
-              "document.getElementById('go').insertAdjacentHTML('beforebegin', '<label for=pwx style=display:block>One uppercase letter and one *</label>')")
-    res = run(page, world, "proponer")
-    clave = res.get("clave", "")
-    fine = res.get("resultado") == "no_creada" or "*" in clave
-    assert fine
+    for label, key, expected in [("Password: Allowed special characters: *", STAR_KEY, "ok"), ("Password: Allowed special characters: *", NO_STAR_KEY, "no_creada"),
+                                 ("One uppercase letter and one *", NO_STAR_KEY, "no_creada")]:
+        page, world = open_page(chrome, "entrar-crear.html")  # an instruction is read as written, its asterisk included; a fixed candidate is judged by it
+        page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').id = 'pwx'; "
+                  "document.getElementById('go').insertAdjacentHTML('beforebegin', " + json.dumps(f"<label for=pwx style=display:block>{label}</label>") + ")")
+        verdict = run(page, world, "comprobar", key, "ana@example.com").get("resultado") == expected
+        assert verdict, label

@@ -196,14 +196,13 @@ function rules(pws, root) {
   const bare = (text) => text.trim().replace(/^\*\s*/, "").replace(/[\s:*]*$/, "");
   const FIELD = /\b(?:the|your|new|a|an|again|password|su|tu|la|nueva|contrase[ñn]a|otra vez)\b/gi;
   const nameOnly = (text) => { const core = bare(text); return !/[:*]/.test(core) && /password|contrase[ñn]a/i.test(core) && core.replace(NAMING, " ").replace(FIELD, " ").trim() === ""; };
-  const named = labels.map((el) => { const text = String(el.innerText || ""); return (nameOnly(text) ? bare(text) : text).replace(NAMING, " "); });
-  const whole = [String(root.innerText || ""), ...owned.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
+  // Only a label that is a complete field name loses its naming words; an instruction is read exactly as written.
+  const named = labels.map((el) => { const text = String(el.innerText || ""); return nameOnly(text) ? bare(text).replace(NAMING, " ") : text; });
   // Text that belongs to another control (the label or description of an attachment, a checkbox, any field that is not one of the
-  // two passwords) is that control's: each such element takes away one occurrence of each of its lines from the form's text, so the
-  // same words written again as the password's own rule, or as its own label, stay.
-  const foreign = new Map();
-  let lost = false;  // the password's own words sit inside another control's text in a way that cannot be separated
-  const counted = new Set();  // a description two controls share is one element, taken away once; a hidden one never reached the form's text
+  // two passwords) is that control's: its element is left out where it stands when the form's text is read, so the same words written
+  // again as the password's own rule, or as its own label, stay. The elements are hidden for the length of one synchronous read.
+  let lost = false;  // the password's own words sit inside another control's element: the block cannot be attributed
+  const counted = new Set();  // a description two controls share is one element; a hidden one never reached the form's text
   for (const el of root.querySelectorAll("input, select, textarea")) {
     if (pws.includes(el)) continue;
     const own = [...(el.labels || [])];
@@ -214,23 +213,21 @@ function rules(pws, root) {
       counted.add(node);
     }
   }
-  // Words seen once are taken away once: an element inside another taken-away element (a label holding the span it also points to) adds nothing.
-  for (const node of counted) {
-    if ([...counted].some((other) => other !== node && other.contains(node))) continue;
-    // What the password itself points to, inside that element, stays the password's own: it is not taken away.
-    const lines = String(node.innerText || "").split("\n").map((line) => line.trim()).filter(Boolean);
-    for (const own of owned.filter((o) => node.contains(o))) {
-      for (const line of String(own.innerText || "").split("\n").map((l) => l.trim()).filter(Boolean)) {
-        const i = lines.indexOf(line);
-        if (i < 0) lost = true; else lines.splice(i, 1);  // stays where it is read; a line that merges with other text cannot be told apart
-      }
-    }
-    for (const line of lines) foreign.set(line, (foreign.get(line) || 0) + 1);
+  const outer = [...counted].filter((node) => ![...counted].some((other) => other !== node && other.contains(node)));
+  if (outer.some((node) => owned.some((o) => node.contains(o)))) lost = true;
+  const saved = outer.map((node) => [node, node.getAttribute("style")]);
+  let formText = "";
+  try {
+    for (const node of outer) node.style.setProperty("display", "none", "important");
+    formText = String(root.innerText || "");
+  } finally {
+    for (const [node, style] of saved) { if (style === null) node.removeAttribute("style"); else node.setAttribute("style", style); }
   }
+  const whole = [formText, ...owned.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
   const mine = new Set();
   for (const node of owned) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) mine.add(line.trim());
   // Every reader below (lengths, maximum, prohibitions, lists) reads the same lines.
-  const words = whole.split("\n").filter((line) => { const n = foreign.get(line.trim()) || 0; if (n > 0) { foreign.set(line.trim(), n - 1); return false; } return true; }).join("\n").slice(0, 6000);
+  const words = whole.slice(0, 6000);
   const number = (rx) => { const m = words.match(rx); return m ? Number(m[1]) : 0; };
   const min = Math.max(...pws.map((pw) => (pw.minLength > 0 ? pw.minLength : 0)),
     number(/(?:at least|minimum(?: of)?|m[ií]nimo(?: de)?|al menos)\s*(\d{1,3})\s*(?:characters?|chars?|caracteres)/i));

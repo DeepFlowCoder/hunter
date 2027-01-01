@@ -15,7 +15,7 @@ enum Portales {
     static var seguridad = "/usr/bin/security"
     /// The SHA-256 of tooling/entrar_ventana.js this window runs with a password: the server hands the text out, but only
     /// this exact text is ever given one (tests/test_enviar_estatico.py keeps it equal to the file).
-    static let huellaDelGuion = "9661c6d5db11b1e425e5d6463d6ac51ed77798c42fa1fe62471dd1245a1aa566"
+    static let huellaDelGuion = "145e2a7489e9f9f7203e1936fcf851757c920910bb6e243657da5cea7c1388b9"
     static func guionFijo(_ texto: String) -> Bool {
         SHA256.hash(data: Data(texto.utf8)).map { String(format: "%02x", $0) }.joined() == huellaDelGuion
     }
