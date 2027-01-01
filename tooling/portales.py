@@ -11,6 +11,7 @@ import datetime
 import ipaddress
 import json
 import re
+import secrets
 import urllib.parse
 from pathlib import Path
 
@@ -108,7 +109,7 @@ def today():
 def remember(host, account):
     """A password was saved or replaced for `host`: one entry, never paused again by an older failure."""
     hosts = state_file.read_for_write(_path(FILE), {}).get("hosts", {})
-    hosts[company_host(host)] = {"cuenta": account_of(account), "guardado": today()}
+    hosts[company_host(host)] = {"cuenta": account_of(account), "guardado": today(), "v": secrets.token_hex(8)}
     _save(hosts)
 
 
@@ -119,6 +120,11 @@ def company_host(text):
     if not any(rx.fullmatch(host) for rx in career_sites.VENDOR_HOSTS.values()):
         raise ValueError("Ese portal lo comparten varias empresas: Hunter no puede saber de cuál es la cuenta. Entra tú.")
     return host
+
+
+def version_of(entry):
+    """What a look at a portal saw: changes whenever the entry is saved, replaced, paused, resumed or forgotten."""
+    return (entry or {}).get("v") or None
 
 
 def state_of(entry):
@@ -136,7 +142,8 @@ def forget(host):
 def pause(host, paused=True):
     hosts = state_file.read_for_write(_path(FILE), {}).get("hosts", {})
     if host in hosts:
-        hosts[host] = {**{k: v for k, v in hosts[host].items() if k != "pausado"}, **({"pausado": True} if paused else {})}
+        hosts[host] = {**{k: v for k, v in hosts[host].items() if k not in ("pausado", "v")}, **({"pausado": True} if paused else {}),
+                       "v": secrets.token_hex(8)}
         _save(hosts)
 
 

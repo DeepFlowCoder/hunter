@@ -47,7 +47,7 @@ function usable(el) {
   return !TRAP.test(`${el.name} ${el.id} ${el.className}`) && !ROBOTS.test(near);
 }
 function passwords() { return [...document.querySelectorAll("input[type='password']")].filter(usable); }
-function around(pw) { return pw.form || pw.closest("[role='form'], main, section") || document.body; }
+function around(pw) { return pw.form || pw.closest("[role='form'], main, section") || pw.parentElement; }
 function userField(root) {
   const fields = [...root.querySelectorAll("input")].filter((el) => ["text", "email", "tel", ""].includes(el.type) && usable(el));
   return fields.find((el) => /username|email/i.test(el.autocomplete) || /user|email|correo|login/i.test(`${el.name} ${el.id}`)) || null;
@@ -71,7 +71,7 @@ function errorShown() {
 // host), with no credentials in the address.
 function ownTarget(address) {
   try {
-    const url = new URL(address, location.href);
+    const url = new URL(address, document.baseURI);
     return url.protocol === location.protocol && !url.username && !url.password && url.hostname === location.hostname && url.port === location.port;
   } catch { return false; }
 }
@@ -79,11 +79,11 @@ function ownTarget(address) {
 // section), usable, labelled Sign In, and sending only to this portal. Never a button of another form or outside it.
 function signInButton(pw) {
   const form = pw.form;
-  if (form && !ownTarget(form.getAttribute("action") || location.href)) return null;
+  if (form && (String(form.method).toLowerCase() !== "post" || !ownTarget(form.getAttribute("action") || location.href))) return null;
   const root = form || around(pw);
-  const found = [...root.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")]
+  const found = [...root.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']:not(a)")]
     .filter((el) => shown(el) && !el.disabled && SIGN_IN.test(text(el)) && (form ? (!el.form || el.form === form) : !el.closest("form"))
-      && (!el.getAttribute("formaction") || ownTarget(el.getAttribute("formaction"))));
+      && (!el.getAttribute("formaction") || (ownTarget(el.getAttribute("formaction")) && String(el.formMethod || form?.method).toLowerCase() === "post")));
   const real = found.filter((el) => el.tagName === "BUTTON" || el.tagName === "INPUT");
   if (real.length === 1) return real[0];
   return real.length === 0 && found.length === 1 ? found[0] : null;
@@ -91,7 +91,8 @@ function signInButton(pw) {
 // One create-account form: two new-password fields of the same form or section, the email it is for, no sign of a
 // password change and, unless both fields say they are new passwords, a visible Create Account button.
 function createPair(pws) {
-  if (pws.length !== 2 || pws[0].form !== pws[1].form) return null;
+  const form = pws[0]?.form;
+  if (pws.length !== 2 || !form || pws[1].form !== form || String(form.method).toLowerCase() !== "post" || !ownTarget(form.getAttribute("action") || location.href)) return null;
   const root = around(pws[0]);
   if (!root.contains(pws[1]) || pws.some((pw) => pw.autocomplete === "current-password") || CHANGING.test(String(document.body.innerText || "").slice(0, 6000))) return null;
   const mail = userField(root);
@@ -175,6 +176,8 @@ async function enter(key, account) {
   if (mail && mail.value.trim() && mail.value.trim().toLowerCase() !== String(account || "").toLowerCase()) return { resultado: "otra_cuenta" };
   if (mail && !mail.value.trim() && account) write(mail, String(account));
   write(pw, key);
+  // The page may have reacted to what was typed: the same single Sign In of the same form, or nothing is pressed.
+  if (!usable(pw) || signInButton(pw) !== button || (mail && !usable(mail))) return { resultado: "sin_boton" };
   state.pressed = true;
   button.click();
   for (let step = 0; step < 60; step++) {

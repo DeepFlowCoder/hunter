@@ -100,16 +100,31 @@ def test_a_press_is_reserved_first_and_no_load_window_or_outcome_makes_a_second_
     portales.remember(HOST, "ana@example.com")
     open_role(running, role)
     assert ask(running, role)[1]["estado"] == "disponible"
-    assert ask(running, role, paso="reservar", cuenta="otra@example.com")[0] == 403  # not the saved account
+    assert ask(running, role, paso="reservar", op="entrar", cuenta="otra@example.com")[0] == 403  # not the saved account
     assert "pausado" not in portales.load()[HOST]
-    assert ask(running, role, paso="reservar", cuenta="ana@example.com")[0] == 200
+    assert ask(running, role, paso="reservar", op="entrar", cuenta="ana@example.com")[0] == 200
     assert portales.load()[HOST]["pausado"] is True  # paused before the press, whatever happens next
-    assert ask(running, role, paso="reservar", cuenta="ana@example.com")[0] == 403  # nothing reserves twice
+    assert ask(running, role, paso="reservar", op="entrar", cuenta="ana@example.com")[0] == 403  # nothing reserves twice
     # no outcome at all (the window died): the next load, another window or a new pass still finds the host paused
     again = ask(running, role, load="L2")[1]
-    assert again["estado"] == "pausada" and again["cuenta"] == "" and ask(running, role, load="L2", paso="reservar", cuenta="ana@example.com")[0] == 403
+    assert again["estado"] == "pausada" and again["cuenta"] == "" and ask(running, role, load="L2", paso="reservar", op="entrar", cuenta="ana@example.com")[0] == 403
     assert win(running.app, "/llenar/ventana/portal", {"accion": "reanudada", "host": HOST}, cred=credential(running))[0] == 200
     assert portales.state_of(portales.load()[HOST]) == "disponible"
+
+
+def test_a_password_forgotten_replaced_or_added_while_the_window_waits_is_never_typed(running, role):
+    portales.remember(HOST, "ana@example.com")
+    open_role(running, role)
+    assert ask(running, role)[1]["estado"] == "disponible"
+    portales.forget(HOST)  # «Olvidar» pressed while the window waits for Touch ID
+    assert ask(running, role, paso="reservar", op="entrar", cuenta="ana@example.com")[0] == 403
+    portales.remember(HOST, "ana@example.com")  # saved again: another entry than the one the look saw
+    assert ask(running, role, paso="reservar", op="entrar", cuenta="ana@example.com")[0] == 403
+    assert "pausado" not in portales.load()[HOST]
+    assert ask(running, role, load="L2")[1]["estado"] == "disponible"
+    portales.remember(HOST, "ana@example.com")  # replaced after the look
+    assert ask(running, role, load="L2", paso="reservar", op="crear", cuenta="ana@example.com")[0] == 403  # a saved host takes no new password
+    assert ask(running, role, load="L2", paso="reservar", cuenta="ana@example.com")[0] == 403  # no operation named
 
 
 def test_a_paused_portal_is_not_absent_and_a_wrong_password_leaves_one_line(running, role):
@@ -132,7 +147,7 @@ def test_a_look_that_finds_nothing_leaves_no_line_and_a_create_account_page_is_o
     assert ask(running, role, paso="resultado", outcome="nada")[1] == {"line": ""}
     assert portales.uses() == []
     assert ask(running, role, load="L1")[0] == 200  # a second view of the same load (create account after sign in)
-    assert ask(running, role, paso="reservar", cuenta="ana@example.com")[0] == 200
+    assert ask(running, role, paso="reservar", op="crear", cuenta="ana@example.com")[0] == 200
     assert ask(running, role, paso="resultado", outcome="creada")[0] == 200
     assert [u["outcome"] for u in portales.uses()] == ["creada"]
 
@@ -142,7 +157,7 @@ def test_the_window_notice_of_a_saved_forgotten_or_resumed_item_keeps_no_passwor
     notice = {"accion": "guardada", "host": HOST, "cuenta": "ana@example.com", "valor": SECRET, "clave": SECRET}
     assert win(running.app, "/llenar/ventana/portal", notice, cred=None)[0] == 401
     assert win(running.app, "/llenar/ventana/portal", notice, cred=cred)[0] == 200
-    assert portales.load()[HOST] == {"cuenta": "ana@example.com", "guardado": portales.today()}
+    assert {k: v for k, v in portales.load()[HOST].items() if k != "v"} == {"cuenta": "ana@example.com", "guardado": portales.today()}
     assert win(running.app, "/llenar/ventana/portal", {**notice, "host": "http://" + HOST}, cred=cred)[0] == 422
     assert win(running.app, "/llenar/ventana/portal", {**notice, "host": "jobs.lever.co"}, cred=cred)[0] == 422  # a shared host
     assert win(running.app, "/llenar/ventana/portal", {"accion": "borrar", "host": HOST}, cred=cred)[0] == 422

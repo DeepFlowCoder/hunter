@@ -22,7 +22,7 @@ extension VentanaFormulario {
         // The host and scheme are those of the address Hunter's server is told (the harness maps its loopback pages onto an employer's).
         guard !cerrada, m.frameInfo.isMainFrame, let real = web.url, permitir(real) else { responder(callar, nil); return }
         let pagina = direccionAlServidor(real)
-        guard pagina.scheme == "https", let host = pagina.host?.lowercased(), Portales.hostValido(host) == host else { responder(callar, nil); return }
+        guard pagina.scheme == "https", pagina.port == nil || pagina.port == 443, let host = pagina.host?.lowercased(), Portales.hostValido(host) == host else { responder(callar, nil); return }
         let cargaPedida = carga
         // Only the portal's identity leaves: never the path or query of a sign-in address, which can carry tokens.
         let pedido: [String: Any] = ["key": clave, "load": cargaPedida, "url": "https://\(host)/", "main": true, "paso": "pedir"]
@@ -54,7 +54,7 @@ extension VentanaFormulario {
         let mapeada = direccionAlServidor(real)
         let o = marco.securityOrigin
         let misma = o.protocol == real.scheme && o.host == real.host && (o.port == 0 || o.port == real.port ?? o.port)
-        return marco.isMainFrame && misma && mapeada.scheme == "https" && mapeada.host?.lowercased() == host
+        return marco.isMainFrame && misma && mapeada.scheme == "https" && (mapeada.port == nil || mapeada.port == 443) && mapeada.host?.lowercased() == host
     }
 
     private func correrEntrada(_ guion: String, _ marco: WKFrameInfo, _ argumentos: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
@@ -72,8 +72,8 @@ extension VentanaFormulario {
     }
 
     /// Asks the server for its last yes before anything is typed or saved; it pauses the host when it says yes.
-    private func reservar(_ host: String, _ cuenta: String, _ cargaPedida: String, _ fin: @escaping (Bool) -> Void) {
-        let pedido: [String: Any] = ["key": clave, "load": cargaPedida, "url": "https://\(host)/", "main": true, "paso": "reservar", "cuenta": cuenta]
+    private func reservar(_ host: String, _ cuenta: String, _ operacion: String, _ cargaPedida: String, _ fin: @escaping (Bool) -> Void) {
+        let pedido: [String: Any] = ["key": clave, "load": cargaPedida, "url": "https://\(host)/", "main": true, "paso": "reservar", "cuenta": cuenta, "op": operacion]
         servidor.pedir("/llenar/ventana/entrar", pedido) { estado, _ in fin(estado == 200) }
     }
 
@@ -89,7 +89,7 @@ extension VentanaFormulario {
                 DispatchQueue.main.async {
                     guard let clave = clave else { self.terminarEntrada("llavero", cargaPedida, responder); return }
                     guard self.vigente(host, cargaPedida, marco) else { self.terminarEntrada("nada", cargaPedida, responder); return }
-                    self.reservar(host, cuenta, cargaPedida) { permitido in
+                    self.reservar(host, cuenta, "entrar", cargaPedida) { permitido in
                         guard permitido, self.vigente(host, cargaPedida, marco) else { self.terminarEntrada("nada", cargaPedida, responder); return }
                         self.correrEntrada(guion, marco, ["modo": "entrar", "clave": clave, "cuenta": cuenta]) { respuesta in
                             // A page that left by itself after the press ended the script: that is a page that went on, not a failure.
@@ -116,7 +116,7 @@ extension VentanaFormulario {
                 return
             }
             // Saved first: if the server no longer says yes, the Keychain refuses, or Hunter cannot note it, nothing is typed.
-            self.reservar(host, cuenta, cargaPedida) { permitido in
+            self.reservar(host, cuenta, "crear", cargaPedida) { permitido in
                 guard permitido else { self.terminarEntrada("nada", cargaPedida, responder); return }
                 Portales.cola.async {
                     let cambio = Portales.guardar(host: host, cuenta: cuenta, clave: nueva)

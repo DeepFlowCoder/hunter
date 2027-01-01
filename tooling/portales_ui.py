@@ -116,32 +116,39 @@ class Views:
             raise PermissionError("Hunter no entra a esta página.")
         host, entry = found
         if paso == "reservar":
-            return self._reserve(key, load, host, entry, str(body.get("cuenta") or ""))
+            return self._reserve(key, load, host, entry, str(body.get("cuenta") or ""), str(body.get("op") or ""))
         with self.lock:
             held = self.asked.get((key, load))
             # A page load may show a sign-in view, then its create-account view: up to MAX_ASKS looks, one at a time, and
             # none once a use of this load has ended (typed, refused or failed).
             if held and (held["closed"] or held["waiting"] or held["n"] >= MAX_ASKS):
                 raise PermissionError("Hunter ya miró esta página: no lo intenta de nuevo.")
-            held = {"host": host, "n": held["n"] + 1 if held else 1, "waiting": True, "closed": False}
+            held = {"host": host, "n": held["n"] + 1 if held else 1, "waiting": True, "closed": False,
+                    "v": portales.version_of(entry), "spent": False}
             self.asked = dict(list(self.asked.items())[-MAX_ASKED:]) | {(key, load): held}
         state = portales.state_of(entry)
         ready = state == "disponible"
         return {"host": host, "estado": state, "cuenta": (entry or {}).get("cuenta", "") if ready else "",
                 "script": ENTRAR_JS.read_text(encoding="utf-8")}
 
-    def _reserve(self, key, load, host, entry, account):
+    def _reserve(self, key, load, host, entry, account, op):
         """The last check before a press or a generated password: the look is still this load's, the host is still saved
         and awake for the same email (or still absent, for a new password). Then the host is paused until Reanudar."""
+        if op not in ("entrar", "crear"):
+            raise PermissionError("Operación desconocida.")
+        state = portales.state_of(entry)
         with self.lock:
             held = self.asked.get((key, load))
-            if held is None or not held["waiting"] or held["host"] != host:
+            if held is None or not held["waiting"] or held["host"] != host or held["spent"]:
                 raise PermissionError("Esta página no está esperando un acceso.")
-        state = portales.state_of(entry)
-        if state == "pausada" or (state == "disponible" and entry.get("cuenta") != account):
-            raise PermissionError("Hunter ya no entra a este portal con esa cuenta.")
-        if state == "disponible":
-            portales.pause(host)
+            # The look and the press must be about the very same saved entry: a password forgotten, replaced, paused or
+            # added since the look is a different entry, and nothing is typed with it.
+            if portales.version_of(entry) != held["v"] or (op == "entrar") != (state == "disponible") \
+                    or (op == "entrar" and entry.get("cuenta") != account):
+                raise PermissionError("Hunter ya no entra a este portal con esa cuenta.")
+            held["spent"] = True
+            if state == "disponible":
+                portales.pause(host)
         return {"ok": True}
 
     def _outcome(self, key, load, outcome):

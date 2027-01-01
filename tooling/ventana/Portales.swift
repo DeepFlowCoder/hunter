@@ -15,7 +15,7 @@ enum Portales {
     static var seguridad = "/usr/bin/security"
     /// The SHA-256 of tooling/entrar_ventana.js this window runs with a password: the server hands the text out, but only
     /// this exact text is ever given one (tests/test_portales.py keeps it equal to the file).
-    static let huellaDelGuion = "cc5541391be94a91fd1d256a170a0573680414b4d342c73e20518d8da5f71869"
+    static let huellaDelGuion = "b250409bf623a001fbb5f26111358cc9d545f4ab1af179ba4422f2d98f24db34"
     static func guionFijo(_ texto: String) -> Bool {
         SHA256.hash(data: Data(texto.utf8)).map { String(format: "%02x", $0) }.joined() == huellaDelGuion
     }
@@ -109,11 +109,15 @@ enum Portales {
         return leer(host: h, cuenta: c) == clave
     }
 
-    /// Whether Hunter's item for this portal and email exists; its value is not read.
-    static func existe(host: String, cuenta: String) -> Bool {
+    enum Presencia { case presente, ausente, incierta }
+
+    /// Whether Hunter's item for this portal and email exists; its value is not read. Only the tool's «not found» (44) is
+    /// absence: a locked Keychain, a timeout or any other answer is «incierta».
+    static func existe(host: String, cuenta: String) -> Presencia {
         guard let (h, c) = clean(host, cuenta), desbloqueado(),
-              let r = correr(seguridad, ["find-generic-password", "-s", servicio(h), "-a", c]) else { return false }
-        return r.estado == 0
+              let r = correr(seguridad, ["find-generic-password", "-s", servicio(h), "-a", c]) else { return .incierta }
+        if r.estado == 0 { return .presente }
+        return r.estado == 44 ? .ausente : .incierta
     }
 
     static func leer(host: String, cuenta: String) -> String? {
@@ -124,13 +128,18 @@ enum Portales {
         return clave
     }
 
-    /// True when the item is gone afterwards (one that was never there counts); false when it is still there or the Keychain is locked.
+    /// True only when the Keychain confirmed the item is absent afterwards (one that was never there counts); false when it is
+    /// still there or the Keychain could not answer.
     @discardableResult
     static func borrar(host: String, cuenta: String) -> Bool {
         guard let (h, c) = clean(host, cuenta), desbloqueado() else { return false }
-        if !existe(host: h, cuenta: c) { return true }
+        switch existe(host: h, cuenta: c) {
+        case .ausente: return true
+        case .incierta: return false
+        case .presente: break
+        }
         guard let r = correr(seguridad, ["delete-generic-password", "-s", servicio(h), "-a", c]), r.estado == 0 else { return false }
-        return !existe(host: h, cuenta: c)
+        return existe(host: h, cuenta: c) == .ausente
     }
 
     /// What a save changed, so that it can be confirmed or undone until Hunter's list has noted it.
@@ -146,7 +155,7 @@ enum Portales {
     static func guardar(host: String, cuenta: String, clave: String, anterior: String? = nil) -> Cambio? {
         guard let (h, c) = clean(host, cuenta), !clave.isEmpty, clave.utf8.count <= 1000, desbloqueado() else { return nil }
         let antes = leer(host: h, cuenta: c)
-        if antes == nil && existe(host: h, cuenta: c) { return nil }
+        if antes == nil && existe(host: h, cuenta: c) != .ausente { return nil }
         var otra: String? = nil, otraClave: String? = nil
         if let a = anterior, a != c, let valida = cuentaValida(a), valida == a, let v = leer(host: h, cuenta: a) { otra = a; otraClave = v }
         guard escribir(h, c, clave) else {
