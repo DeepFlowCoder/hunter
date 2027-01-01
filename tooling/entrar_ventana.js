@@ -143,7 +143,7 @@ const CUE = /\b(?:must|should|need|needs|required?|requires|requirements?|includ
 const KNOWN = [
   /(?:at least|minimum(?: of)?|m[ií]nimo(?: de)?|al menos)\s*\d{1,3}\s*(?:characters?|chars?|caracteres)/g,
   /(?:no more than|maximum(?: of)?|at most|m[aá]ximo(?: de)?)\s*\d{1,3}\s*(?:characters?|chars?|caracteres)/g,
-  /(?:allowed|permitid[oa]s?|accepted)[^\n:]{0,40}:\s*\S+/g,
+  /\b(?:allowed|permitid[oa]s?|accepted)\b[^\n:]{0,40}:\s*\S+/g,
   /(?:at least\s+)?(?:one|1|an?|un|una)\s+(?:uppercase|lowercase|upper|lower|capital)?\s*(?:letter|character|number|digit|numeral|symbol|special(?: character)?|may[uú]scula|min[uú]scula|n[uú]mero|d[ií]gito|s[ií]mbolo|car[aá]cter(?: especial)?)/g,
 ];
 const FILLER = /^(?:a|an|or|of|to|in|at|be|is|it|as|by|on|password|passwords|must|should|need|needs|required?|requires|requirements?|include|includes|contain|contains|have|has|with|and|the|your|for|new|least|most|one|uppercase|lowercase|upper|lower|letters?|numbers?|digits?|special|symbols?|characters?|chars?|contrase[ñn]a|debe|debes|tener|incluir|incluye|contener|contiene|necesita|requiere|requisitos?|una?|con|los|las|del|para|tu|nueva|caracteres?|car[aá]cter|may[uú]sculas?|min[uú]sculas?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|especial(?:es)?|letras?)$/i;
@@ -191,7 +191,9 @@ function rules(pws, root) {
   const said = number(/(?:no more than|maximum(?: of)?|at most|m[aá]ximo(?: de)?)\s*(\d{1,3})\s*(?:characters?|chars?|caracteres)/i);
   const saidZero = /(?:no more than|maximum(?: of)?|at most|m[aá]ximo(?: de)?)\s*0{1,3}\s*(?:characters?|chars?|caracteres)/i.test(words);  // an explicit zero is no password, never no limit
   const max = Math.min(...pws.map((pw) => (pw.maxLength > 0 ? pw.maxLength : Infinity)), said || Infinity);
-  const allowed = words.match(/((?:allowed|permitid[oa]s?|accepted)[^\n:]{0,40}):\s*(\S+)/i);
+  const allowed = words.match(/\b((?:allowed|permitid[oa]s?|accepted)\b[^\n:]{0,40}):\s*(\S+)/i);
+  // «Not allowed …», «No permitidos …»: what comes before the label on its line and inside it must not negate it.
+  const negated = allowed && /\b(?:not|no|never|nunca|ni|without|sin)\b|n't/i.test(words.slice(words.lastIndexOf("\n", allowed.index) + 1, allowed.index) + allowed[1]);
   const symbols = allowed ? [...SYMBOLS].filter((c) => allowed[2].includes(c)).join("") : SYMBOLS;
   // rules() reads one minimum, one maximum and one list of symbols: a page that states two of any of them is not fully understood.
   const lower = words.toLowerCase();
@@ -207,7 +209,10 @@ function rules(pws, root) {
   // A list of allowed characters is read as symbols only when its own label says so («Allowed special characters: !@#»); a bare
   // «Allowed characters: !@#» limits the whole password, which the generator does not honour, so it abstains, as it does when the
   // list holds letters or digits.
-  const alphabet = allowed && (/[A-Za-z0-9]/.test(allowed[2]) || !/special|symbol|s[ií]mbolo|especial|punctuation/i.test(allowed[1]));
+  // Any other wording about what is allowed or forbidden («Disallowed», «Prohibited», «No se admiten») is not the one affirmative
+  // label read above, so it is not understood either.
+  const mentions = (words.match(/allow|permit|accept|prohib|forbid|admit|admiten|proh[ií]b/gi) || []).length;
+  const alphabet = mentions > (allowed && !negated ? 1 : 0) || allowed && (negated || /[A-Za-z0-9]/.test(allowed[2]) || !/special|symbol|s[ií]mbolo|especial|punctuation/i.test(allowed[1]));
   return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || alphabet || unaccounted(words, captions) || described.some((line) => line.split(/[\n.;]+/).some((part) => unaccountedLine(part, true))), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
 }
