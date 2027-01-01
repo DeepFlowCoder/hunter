@@ -73,7 +73,7 @@ function usable(el) {
   const near = `${labels} ${linked} ${el.getAttribute("aria-label") || ""} ${el.placeholder || ""} ${el.parentElement ? el.parentElement.textContent.slice(0, 200) : ""}`;
   return !TRAP.test(`${el.name} ${el.id} ${el.className}`) && !ROBOTS.test(near);
 }
-function passwords() { return [...document.querySelectorAll("input[type='password']")].filter(usable); }
+function passwords() { return [...document.querySelectorAll("input[type='password']")].filter((el) => el.autocomplete !== "one-time-code" && usable(el)); }
 // The email field of a form: a field of that form (`form.elements` also holds fields attached from outside the tag through form=, which belong to it).
 function userField(form) {
   const fields = [...form.elements].filter((el) => el.tagName === "INPUT" && el.form === form && ["text", "email", "tel", ""].includes(el.type) && usable(el));
@@ -87,8 +87,8 @@ function captchaShown() {
   });
 }
 function codePrompt() {
-  return [...document.querySelectorAll("input")].some((el) => visible(el) && el.type !== "password"
-    && (el.autocomplete === "one-time-code" || authCode(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
+  return [...document.querySelectorAll("input")].some((el) => visible(el) && (el.autocomplete === "one-time-code"
+    || (el.type !== "password" && authCode(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`))));
 }
 function errorShown() {
   const boxes = document.querySelectorAll("[role='alert'], [aria-live='assertive'], [data-automation-id='errorMessage'], [data-automation-id='errorBanner']");
@@ -146,8 +146,8 @@ function describe() {
   // A sign-in field whose words cannot be verified is not an absent field: the whole sign-in is the person's, whichever other field is readable.
   const doubt = [...document.querySelectorAll("input")].some((el) => visible(el) && unreadable(el) && (el.type === "password"
     || (["text", "email", "tel", ""].includes(el.type) && (/username|email/i.test(el.autocomplete) || /user|email|correo|login/i.test(`${el.name} ${el.id}`)))));
+  if ((pws.length || doubt) && errorShown()) return { tipo: "error" };
   if (doubt) return { tipo: "ninguno" };
-  if (pws.length && errorShown()) return { tipo: "error" };
   // A password field whose form shows no email field is the later step of a sign-in by stages: it is the person's.
   if (pws.length === 1 && pws[0].form && !userField(pws[0].form)) return { tipo: "dos_pasos" };
   if (pws.length === 1) return { tipo: signInButton(pws[0]) ? "entrar" : "sin_boton" };
@@ -196,18 +196,21 @@ function unaccounted(words, captions = new Map()) {
   });
 }
 // A line outside a list that speaks of the password is an instruction about it even without a cue word («New password: add a tilde
-// (~).»): it is explained only if nothing but the field's own name is left; the generator knows nothing else.
-const NAMING_WORD = /^(?:confirm\w*|create|choose|enter|repeat|re-?enter|re-?type|verify|again|otra|vez|confirmar|repetir|repite|escribe|elige|crear)$/i;
+// (~).»): it is explained only when it is a field's whole name (nothing but naming words, and a required marker) or when nothing
+// but the sentence's own filler is left once the rules Hunter reads are taken away.
+const NAME_WORD = /^(?:confirm\w*|create|choose|enter|repeat|re-?enter|re-?type|verify|again|otra|vez|confirmar|repetir|repite|escribe|elige|crear|password|passwords|contrase[ñn]a|new|your|the|a|an|nueva|tu|su|la)$/i;
+function isName(line) {
+  const tokens = line.replace(/[*:]/g, " ").split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”;,]+$/g, "")).filter(Boolean);
+  return tokens.length > 0 && tokens.every((token) => NAME_WORD.test(token));
+}
 function unaccountedLine(line, inBlock) {
     const plain = !inBlock && !CUE.test(line);
     if (plain && !/password|contrase[ñn]a/i.test(line)) return false;
-    // A field's name is the whole line: a line that holds a requirement Hunter reads is an instruction, and its words stay its own.
-    const naming = plain && !KNOWN.some((rx) => line.toLowerCase().search(rx) >= 0);
-    // A required-field marker on a bare field name is no condition (a line already in a list keeps every sign).
-    let rest = naming && /^[\s*]*[^:*]*[\s:*]*$/.test(line) ? line.toLowerCase().replace(/\*/g, " ") : line.toLowerCase();
+    if (plain && isName(line)) return false;
+    let rest = line.toLowerCase();
     for (const known of KNOWN) rest = rest.replace(known, " ");
     // Whatever is left (a word, a figure, a sign) must be filler of the sentence; anything else is a condition Hunter cannot check.
-    return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).some((token) => token && !FILLER.test(token) && !(naming && NAMING_WORD.test(token)));
+    return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).some((token) => token && !FILLER.test(token));
 }
 // The text of an element as a person reads it, line by line, without the given elements and what they hold: read from the tree, so
 // the page is never written to (its own and Hunter's change observers see nothing).

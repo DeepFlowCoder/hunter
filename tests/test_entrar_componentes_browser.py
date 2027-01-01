@@ -1,0 +1,109 @@
+"""The sign-in script in real headless Chrome when a component's words cannot be read, a code field cannot be typed into or a name is no instruction.
+
+Intent (the approved plan for Mis portales): a sign-in whose fields' words Hunter cannot verify is left whole to the person, a visible
+code field is always a challenge, and only a field's whole name is no instruction for the new password.
+"""
+
+import pytest
+
+from tests.chrome_pipe import needs_chrome
+from tests.support_entrar import SECRET, open_page, run, values
+
+pytestmark = needs_chrome
+
+
+def test_a_sign_in_field_named_for_robots_by_words_a_component_shows_is_never_filled(entrar_chrome):
+    page, world = open_page(entrar_chrome, "entrar-base.html")  # the label is linked from inside a component: its words cannot be verified, so nothing is typed or pressed
+    page.eval("const h = document.createElement('div'); h.id = 'rb'; h.attachShadow({mode: 'open'}).innerHTML = 'This field is for robots only'; "
+              "document.body.append(h); document.getElementById('pw').setAttribute('aria-labelledby', 'rb')")
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] in ("sin_campo", "dos_pasos")
+    assert holds
+    holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
+    assert holds
+
+
+def test_a_visible_code_field_whose_label_a_component_shows_is_still_a_challenge_and_stops_the_sign_in(entrar_chrome):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("const h = document.createElement('div'); h.id = 'lb'; h.attachShadow({mode: 'open'}).innerHTML = 'Code'; document.body.append(h); "
+              "document.getElementById('f').insertAdjacentHTML('beforeend', '<input id=otp name=otp autocomplete=one-time-code aria-labelledby=lb>')")
+    holds = run(page, world, "leer")["tipo"] == "codigo"
+    assert holds
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "codigo"}
+    assert holds
+    holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
+    assert holds
+
+
+@pytest.mark.parametrize("how", ["slotted", "reference", "host"])
+def test_a_sign_in_field_whose_notice_a_component_may_show_or_a_reference_cannot_resolve_leaves_the_whole_sign_in_manual(entrar_chrome, how):
+    page, world = open_page(entrar_chrome, "entrar-base.html")  # the form, its fields and its button stay together; only the words of one field cannot be read
+    if how == "reference":
+        page.eval("document.getElementById('pw').setAttribute('aria-describedby', 'missing')")
+    elif how == "slotted":
+        page.eval("const h = document.createElement('div'); h.attachShadow({mode: 'open'}).innerHTML = '<slot></slot><p>This field is for robots only</p>'; "
+                  "document.getElementById('f').append(h); h.append(document.getElementById('pw'))")
+    else:
+        page.eval("const h = document.createElement('div'); h.attachShadow({mode: 'open'}).innerHTML = '<slot></slot>'; "
+                  "document.getElementById('f').append(h); h.append(document.getElementById('email'))")
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] in ("sin_campo", "dos_pasos")
+    assert holds
+    holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
+    assert holds
+
+
+@pytest.mark.parametrize("attribute", ["disabled", "readonly", "tabindex=-1"])
+def test_a_visible_code_field_is_a_challenge_even_when_it_cannot_be_typed_into(entrar_chrome, attribute):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("document.getElementById('f').insertAdjacentHTML('beforeend', '<input name=otp autocomplete=one-time-code aria-label=Code " + attribute + ">')")
+    holds = run(page, world, "leer")["tipo"] == "codigo"
+    assert holds
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "codigo"} and (page.eval("window.pressed") or 0) == 0
+    assert holds
+
+
+@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("Confirm password", True), ("New password", True)])
+def test_a_password_instruction_outside_a_list_is_never_left_unchecked_and_a_plain_field_name_is_no_instruction(entrar_chrome, sentence, offered):
+    page, world = open_page(entrar_chrome, "entrar-crear.html")
+    page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('afterbegin', '<p>{sentence}</p>')")
+    got = run(page, world, "proponer")
+    holds = (got["resultado"] == "propuesta") == offered
+    assert holds
+
+
+def test_an_unreadable_password_field_beside_a_readable_one_of_the_same_form_is_never_replaced_by_the_readable_one(entrar_chrome):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("const h = document.createElement('div'); h.attachShadow({mode: 'open'}).innerHTML = '<slot></slot>'; "
+              "document.getElementById('f').append(h); h.insertAdjacentHTML('beforeend', '<input id=pw2 type=password name=pw2>')")
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] in ("sin_campo", "dos_pasos")
+    assert holds
+    holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0 and page.eval("document.getElementById('pw2').value") == ""
+    assert holds
+
+
+@pytest.mark.parametrize("kind", ["password", "text"])
+def test_a_field_that_declares_a_one_time_code_is_a_challenge_even_when_it_masks_its_content_and_is_never_taken_for_the_password(entrar_chrome, kind):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("document.getElementById('f').insertAdjacentHTML('beforeend', '<input id=otp name=otp type=" + kind + " autocomplete=one-time-code>')")
+    holds = run(page, world, "leer")["tipo"] == "codigo"
+    assert holds
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "codigo"} and (page.eval("window.pressed") or 0) == 0
+    assert holds
+    holds = all(not v for v in values(page).values())
+    assert holds
+
+
+def test_a_masked_one_time_code_field_alone_is_no_password_field_of_the_page(entrar_chrome):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("document.getElementById('pw').remove(); document.getElementById('f').insertAdjacentHTML('beforeend', '<input id=otp type=password autocomplete=one-time-code>')")
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "codigo"} and page.eval("document.getElementById('otp').value") == ""
+    assert holds
+
+
+def test_a_credentials_rejection_already_shown_stops_the_sign_in_as_an_error_even_beside_a_field_that_cannot_be_read(entrar_chrome):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("document.getElementById('f').insertAdjacentHTML('beforeend', '<div role=alert>Invalid password</div>'); "
+              "document.getElementById('email').setAttribute('aria-describedby', 'missing')")
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "error"}
+    assert holds
+    holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
+    assert holds

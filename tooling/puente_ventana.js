@@ -414,9 +414,9 @@
   const signals = () => {
     const box = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const fields = [...document.querySelectorAll("input")].filter(box);
-    const password = fields.some((el) => el.type === "password");
-    const code = fields.some((el) => el.type !== "password" && (el.autocomplete === "one-time-code"
-      || authCode(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
+    const password = fields.some((el) => el.type === "password" && el.autocomplete !== "one-time-code");
+    const code = fields.some((el) => el.autocomplete === "one-time-code"
+      || (el.type !== "password" && authCode(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
     // A challenge a person can see (an invisible badge is none).
     // The same kinds and the same test as the sign-in script's (tooling/entrar_ventana.js captchaShown).
     const captcha = [...document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], iframe[src*='arkoselabs'], iframe[src*='funcaptcha'], .g-recaptcha, .h-captcha, .cf-turnstile")]
