@@ -12,6 +12,7 @@ import datetime
 import json
 import time
 import urllib.parse
+from typing import Any
 
 from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui,
                      documents, failures, funnel_metrics, grouping, interviews, mail_recruiters, mail_replies,
@@ -23,7 +24,7 @@ from tooling.cards_html import verdict_html, verdict_summary_html
 from tooling.decision import applied_companies
 from tooling.flow_html import interview_when, next_step, week_sentence
 from tooling.profile_edit import private_profiles
-from tooling.ui_base import _e, _hidden, empty_html, is_new
+from tooling.ui_base import FILL_SCRIPT, _e, _hidden, empty_html, is_new
 
 from tooling import rutas
 
@@ -74,6 +75,8 @@ def _role_name(row):
 
 
 class Views:
+    por_enviar: Any = None  # set by app.make_handler: the Preparando list reads Por enviar's own readiness
+
     def routes(self):
         return [
             rutas.Route("GET", "/", self.inicio),
@@ -536,11 +539,17 @@ class Views:
         warning = "" if fresh and "data-card=bring" in above else h._example_warning()
         gmail, asks = h._gmail_reconnect(), self._mail_asks(h.sess["csrf"], cards, today)
         top = self._head(rows, hist, today, fresh, foot=pano)
+        stage = panorama_ui.stage_of(h.q) if lane == "panorama" else None
+        walking = lane == "panorama" and stage == 1 and h.q.get("llenar") == "1" and bool(h.sess.get("elegidas"))
+        prep = (self.por_enviar.panel(h, [p["key"] for p in points if p["stage"] == 1])
+                if lane == "panorama" and stage == 1 and not walking and self.por_enviar else None)
         drawn = {"notice": notice, "head": top, "notices": self._notices(gmail, warning, (title_above, above), asks, cards)} if pano else {}
         if left is not None:
             body = left
+        elif walking:
+            body = self._walk_in_panorama(h, points, kinds, drawn)
         elif lane == "panorama":
-            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds, **drawn)
+            body = panorama_ui.lane(points, h.q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds, prep=prep, **drawn)
         elif lane == "decidir":
             body = self._decide_lane(h, deck, moving, held, profiles)
         elif lane == "curso":
@@ -555,7 +564,19 @@ class Views:
         # Panorama draws the top, the notices (folded into one line) and the week (at the foot) itself.
         page = body + self._head(rows, hist, today, fresh, foot="week") if pano else gmail + warning + top + above + asks + body
         h.page(lane_href(view), "Oportunidades", page + self._offer(h, fresh),
-               script=(SEARCH_SCRIPT if st["running"] else "") + (panorama_ui.SCRIPT if pano else ""))
+               script=(SEARCH_SCRIPT if st["running"] else "") + (panorama_ui.SCRIPT if pano else "")
+               + (FILL_SCRIPT if prep and prep["mac"] else ""))
+
+    def _walk_in_panorama(self, h, points, kinds, drawn):
+        """«Llenar las que elegí» over the roles ticked in Preparando, drawn in Panorama's own column in place of the list
+        (as a case is): the funnel stays still and the point of the role on screen is lit."""
+        back = panorama_ui.lane_url(h.q, etapa="1")
+        scope = list(h.sess["elegidas"])
+        ready = self.por_enviar.walk_split(h, self.por_enviar.roles(), scope)[0]
+        q = {**h.q, "k": ready[0]["key"] if ready else ""}
+        case = "".join(self.por_enviar.walk_parts(h, scope, back))
+        return panorama_ui.lane(points, q, h.sess["csrf"], vistas.panorama_ver(), vistas.panorama_cometa(), kinds,
+                                case=f"<section class=case id=caso tabindex=-1>{case}</section>", **drawn)
 
     def _said(self, h):
         """Hunter's answer to the decision the address names (`dijo`, a deck send id of this session), said once: the

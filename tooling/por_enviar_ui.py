@@ -92,6 +92,7 @@ class Views:
             rutas.Route("POST", "/por-enviar/saltar", self.skip),
             rutas.Route("POST", "/por-enviar/adelantar", self.ahead, mac_only="Solo desde la Mac."),
             rutas.Route("POST", "/por-enviar/revisar", self.review),
+            rutas.Route("POST", "/por-enviar/elegidas", self.choose_in_panorama),
             rutas.Route("POST", "/por-enviar/redactar", self.create),
             rutas.Route("POST", "/por-enviar/postular", self.apply_chosen),
             rutas.Route("POST", "/por-enviar/cerrar-tanda", self.close_batch),
@@ -466,7 +467,7 @@ class Views:
                    ' <span class=hint>Las vacantes siguen en Por enviar; solo deja de agruparlas.</span></form></section>')
         return ''.join(out)
 
-    def next_form_html(self, h, row, mac, walk=False, ahead=''):
+    def next_form_html(self, h, row, mac, walk=False, ahead='', back=None, scoped=False):
         """Step 5, one role at a time: its form opens in Hunter's window on the Mac (one pass per role) and the screen
         moves on only when the person says they sent it (or, in the walk, skips it). On the phone, the copy panel of
         its Borrador."""
@@ -475,8 +476,8 @@ class Views:
                    if self.cv_state(h, row)[1] == 'review' else '')
         saved = drafting.drafts(row, 'application')
         edited = drafting.BASE_NAMES[saved[-1].get('base', drafting.VARIANT_BASE) if saved else drafting.VARIANT_BASE]
-        back = '/por-enviar/recorrido' if walk else '/por-enviar'
-        skip = (f'<form method=post action=/por-enviar/saltar class=row>{hidden(h, k=row["key"])}'
+        where = back or ('/por-enviar/recorrido' if walk else '/por-enviar')
+        skip = (f'<form method=post action=/por-enviar/saltar class=row>{hidden(h, k=row["key"], **({"volver": back} if back else {}), **({"elegidas": "1"} if scoped else {}))}'
                 '<button class=t>Saltar esta</button> <span class=hint>La dejas en Por enviar y pasa la siguiente.</span></form>'
                 if walk else '')
         return (f'<div class=box><h3>Siguiente formulario: {e(row.get("company"))} · {e(row.get("title"))}</h3>'
@@ -484,7 +485,7 @@ class Views:
                 'Hunter nunca la envía.</p>'
                 + (f'<p><b>{e(ahead or self.walk_line(row))}</b></p>' if walk else '')
                 + f'{opens}<p><a href="/borrador?k={_key(row)}">Abrir su borrador para copiar la nota</a></p>'
-                f'<form method=post action=/etapa class=row>{hidden(h, k=row["key"], etapa="Applied", actual=row["status"], volver=back)}'
+                f'<form method=post action=/etapa class=row>{hidden(h, k=row["key"], etapa="Applied", actual=row["status"], volver=where)}'
                 f'<b>¿Ya la enviaste?</b> <button class=t>Sí, la envié</button></form>{skip}</div>')
 
     # ---------- the walk: «Llenar las que elegí» ----------
@@ -504,40 +505,107 @@ class Views:
                     'Cuando termines, Submit es tuyo.')
         return 'Lista para tu Submit.'
 
-    def walk_split(self, h, rows):
-        """(ready, to_approve, no_page): the roles the walk opens, in Por enviar's order; the ones whose note or CV
-        changes still wait for the person, with why; and the approved ones with no verified official page, which
-        Hunter never guesses nor looks up on linkedin.com."""
-        skipped = set((h.sess.get('recorrido') or {}).get('saltadas') or [])
-        ready, to_approve, no_page = [], [], []
+    def split(self, h, rows):
+        """[(row, kind, label)] by Por enviar's own rules, the one reading the walk and Panorama share: 'ready' (note and CV
+        changes approved and a verified official page; the label says the system), 'draft' (they still wait for the
+        person; the label says why, as `drafts_state` does) or 'nopage' (approved, but no verified official page, which Hunter never guesses nor
+        looks up on linkedin.com)."""
+        out = []
         for row in rows:
             label, kind = self.drafts_state(h, row)
             if kind != 'approved':
-                to_approve.append((row, label))
+                out.append((row, 'draft', label))
                 continue
             try:
                 page = prefill.apply_url(row)
             except (ValueError, OSError):
                 page = None
             if not page:
+                out.append((row, 'nopage', 'Sin página oficial'))
+                continue
+            systems = self.form_systems(row)
+            system = SYSTEMS.get(systems[0], systems[0].capitalize()) if systems else ''
+            out.append((row, 'ready', 'Lista · ' + system if system else 'Lista'))
+        return out
+
+    @staticmethod
+    def scope(h, form=None):
+        """The roles the person ticked in Panorama, in list order, when this request asks for them (`elegidas=1`);
+        None otherwise, and Por enviar works over all its roles as before."""
+        if ((form or {}).get('elegidas') or h.q.get('elegidas')) != '1':
+            return None
+        return list(h.sess.get('elegidas') or [])
+
+    def panel(self, h, keys):
+        """What Panorama's Preparando list needs for the roles `keys` (its points in the stage), computed once per page:
+        {'rows': {key: {'kind', 'chip', 'line', 'sent'}}, 'chosen': [keys], 'mac': bool}. A role no longer in Preparando
+        gets no entry. `kind` is split's; the chip words are Por enviar's own, plus the work-ahead run's line."""
+        rows = [r for r in (self.find_row(k) for k in keys) if r and r.get('status') in prefill.PREPARING]
+        chip = {'ready': None, 'draft': 'Falta tu nota y tu CV', 'nopage': 'Sin página oficial'}
+        chosen = [k for k in h.sess.get('elegidas') or [] if k in {r['key'] for r in rows}]
+        out = {}
+        for row, kind, label in self.split(h, rows):
+            try:
+                opened = bool(prefill.receipts(row))
+            except (ValueError, OSError):
+                opened = False
+            out[row['key']] = {'kind': kind, 'chip': chip[kind] or label, 'line': self.ahead_line(row) if kind == 'ready' else '',
+                               'sent': opened and row['key'] in chosen, 'status': row['status']}
+        return {'rows': out, 'chosen': chosen, 'mac': h.sess.get('via') != 'phone'}
+
+    def walk_split(self, h, rows, scope=None):
+        """(ready, to_approve, no_page): the roles the walk opens, in Por enviar's order (the chosen order under `scope`);
+        the ones whose note or CV changes still wait for the person, with why; and the approved ones with no verified
+        official page."""
+        skipped = set((h.sess.get('recorrido') or {}).get('saltadas') or [])
+        if scope is not None:
+            rows = [r for k in scope for r in rows if r['key'] == k]
+        ready, to_approve, no_page = [], [], []
+        for row, kind, label in self.split(h, rows):
+            if kind == 'draft':
+                to_approve.append((row, label))
+            elif kind == 'nopage':
                 no_page.append(row)
             elif row['key'] not in skipped:
                 ready.append(row)
         return ready, to_approve, no_page
 
+    def choose_in_panorama(self, h, form):
+        """Panorama's Preparando list: keep the ticked roles still in Preparando, in the list's order, as the session's
+        `elegidas`. «Abrir y llenar» then shows the walk over them in Panorama; «Preparar con Claude» shows the review."""
+        ticked = {v for n, v in form.items() if re.fullmatch(r'k\d{1,4}', n) and v}
+        chosen = [r['key'] for r in self.roles() if r['key'] in ticked]
+        back = h._back(form, '/?carril=panorama&etapa=1')
+        h.sess['elegidas'] = chosen
+        if not chosen:
+            h._flash('err', 'Marca al menos una vacante.')
+            return h._redirect(back)
+        if form.get('accion') == 'preparar':
+            return self.review(h, {'elegidas': '1'})
+        if h.sess.get('via') == 'phone':
+            h._flash('err', 'Los formularios se abren en la ventana de Hunter en la Mac.')
+            return h._redirect(back)
+        h.sess.pop('recorrido', None)
+        h._redirect('/?carril=panorama&etapa=1&llenar=1')
+
     def walk(self, h):
+        h.page('/en-curso', 'Llenar las que elegí', ''.join(self.walk_parts(h, self.scope(h))))
+
+    def walk_parts(self, h, scope=None, back=None):
+        """The walk's page body as parts. Under `scope` (Panorama's choice) it takes the chosen roles only and every form
+        returns to `back`, Panorama's own address, where its column draws it."""
         rows = self.roles()
         mac = h.sess.get('via') != 'phone'
-        ready, to_approve, no_page = self.walk_split(h, rows)
+        ready, to_approve, no_page = self.walk_split(h, rows, scope)
         skipped = len((h.sess.get('recorrido') or {}).get('saltadas') or [])
         out = [head_html('Llenar las que elegí', 'Hunter abre la página de cada vacante que elegiste, una tras otra, la llena '
                          'y se detiene en «Lista para tu Submit». Submit lo presionas tú; la siguiente se abre solo cuando '
                          'dices «Sí, la envié» o «Saltar esta».')]
         if ready:
             out.append(f'<p class=hint>Quedan {len(ready)}{f" · saltadas: {skipped}" if skipped else ""}.</p>'
-                       + self.next_form_html(h, ready[0], mac, walk=True, ahead=self.ahead_line(ready[0])))
+                       + self.next_form_html(h, ready[0], mac, walk=True, ahead=self.ahead_line(ready[0]), back=back, scoped=scope is not None))
             if mac:
-                out.append(self.ahead_html(h, ready))
+                out.append(self.ahead_html(h, ready, back=back, scoped=scope is not None))
         else:
             out.append('<div class=box>No queda ninguna lista para abrir.</div>')
         if to_approve:
@@ -548,10 +616,10 @@ class Views:
             items = ''.join(f'<li>{e(r.get("company"))} · {e(r.get("title"))}</li>' for r in no_page)
             out.append('<section class=box><h3>Sin página oficial verificada</h3><p>Hunter no adivina direcciones ni abre '
                        f'linkedin.com: estas las abres tú.</p><ul>{items}</ul></section>')
-        out.append('<p><a href="/por-enviar">Volver a Por enviar</a></p>')
+        out.append(f'<p><a href="{e(back) if back else "/por-enviar"}">{"Volver a Panorama" if back else "Volver a Por enviar"}</a></p>')
         if mac and self.app.adelanto.waiting():  # Hunter's window opens the next one; it asks its server which, and the page names none
             out.append(f'<script nonce="{h.nonce}">{AHEAD_SCRIPT}</script>')
-        h.page('/en-curso', 'Llenar las que elegí', ''.join(out))
+        return out
 
     # ---------- working ahead: «Adelantar sin ti hasta Revisión» ----------
     def ahead_line(self, row):
@@ -564,7 +632,7 @@ class Views:
         application's steps in the person's account, so a window can leave it on Review for later."""
         return [r for r in ready[1:] if paso_workday.first_step(r)][:adelanto.MAX]
 
-    def ahead_html(self, h, ready):
+    def ahead_html(self, h, ready, back=None, scoped=False):
         """Inside Hunter's window only: the roles a second window can take to Review while the person works on this one,
         how far each got, and the press that sends the ones no window holds."""
         rows = self.ahead_rows(ready)
@@ -576,7 +644,7 @@ class Views:
             free += state is None or state[0] in adelanto.GONE
             line = self.ahead_line(row)
             items.append(f'<li>{e(row.get("company"))} · {e(row.get("title"))}{f": {e(line)}" if line else ""}</li>')
-        press = (f'<form method=post action=/por-enviar/adelantar class=row>{hidden(h)}'
+        press = (f'<form method=post action=/por-enviar/adelantar class=row>{hidden(h, **({"volver": back} if back else {}), **({"elegidas": "1"} if scoped else {}))}'
                  f'<button class=t>Adelantar {ui_text.n(free, "vacante", "vacantes")}</button></form>' if free else '')
         return ('<section class=box data-solo-ventana><h3>Adelantar sin ti hasta Revisión</h3>'
                 '<p class=hint>Workday guarda tu avance entre pasos, así que Hunter abre estas una a la vez en una ventana detrás '
@@ -585,9 +653,9 @@ class Views:
                 f'<ul>{"".join(items)}</ul>{press}</section>')
 
     def ahead(self, h, form):
-        rows = self.ahead_rows(self.walk_split(h, self.roles())[0])
+        rows = self.ahead_rows(self.walk_split(h, self.roles(), self.scope(h, form))[0])
         self.app.adelanto.start([r['key'] for r in rows], h.sid)
-        h._redirect('/por-enviar/recorrido')
+        h._redirect(h._back(form, '/por-enviar/recorrido'))
 
     def skip(self, h, form):
         key = form.get('k', '')
@@ -595,7 +663,7 @@ class Views:
             walked = h.sess.setdefault('recorrido', {'saltadas': []})
             if key not in walked['saltadas']:
                 walked['saltadas'].append(key)
-        h._redirect('/por-enviar/recorrido')
+        h._redirect(h._back(form, '/por-enviar/recorrido'))
 
     # ---------- review and confirm ----------
     def companies(self):
@@ -607,7 +675,9 @@ class Views:
         if not drafting.master_path().is_file():  # the page says so once, in place of the form
             return h._redirect('/por-enviar')
         plans, shown, skipped = {}, [], []
-        for row in self.batch(h) if form.get('tanda') == '1' else self.roles():
+        scope = self.scope(h, form)
+        wanted = self.batch(h) if form.get('tanda') == '1' else self.roles()
+        for row in wanted if scope is None else [r for r in wanted if r['key'] in scope]:
             steps = caso.needed(row)
             if not steps:
                 continue

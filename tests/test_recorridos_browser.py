@@ -809,3 +809,19 @@ def test_the_independent_deck_leaves_for_panorama_with_no_receipt_in_the_address
     person.page.wait("!document.querySelector('[data-undo]').hidden")
     person.navigated(lambda: person.page.eval("document.querySelector('a[href=\"/?carril=panorama\"]').click()"))
     assert "carril=panorama" in person.where() and "dijo" not in person.where()
+
+
+def test_preparando_ticks_two_rows_reads_the_bar_and_reaches_the_review_with_no_window_buttons_in_chrome(fresh_panorama, person):
+    """Protects: Preparando's list in Panorama is one form. In Chrome (not Hunter's window) two ticked rows move the
+    bar's count, «Llenar en Hunter» and «Abrir y llenar» stay out of sight, a line says forms open in Hunter's window,
+    and «Preparar 2 con Claude» leaves for the review (or, without a master CV, Por enviar) and never sends anything."""
+    person.go(fresh_panorama, "/?carril=panorama&etapa=1")
+    person.page.wait("document.querySelectorAll('.pn-prep-form input[type=checkbox]').length >= 2")
+    person.page.eval("for (const box of [...document.querySelectorAll('.pn-prep-form input[type=checkbox]')].slice(0, 2)) box.click()")
+    person.page.wait("document.querySelector('.pn-bar [data-n]').textContent === '2'")
+    shown = lambda sel: person.page.eval(f"[...document.querySelectorAll('{sel}')].some(e => e.offsetParent !== null)")  # noqa: E731
+    assert not shown("[data-llenar-hunter]") and not shown("button[value=abrir]")
+    assert "Los formularios se abren en la ventana de Hunter" in person.page.eval("document.querySelector('.pn-bar').textContent")
+    assert "Elegir las listas" in person.page.eval("document.querySelector('.pn-bar').textContent")
+    person.navigated(lambda: person.page.eval("document.querySelector('.pn-bar button[value=preparar]').click()"))
+    assert "/por-enviar" in person.where()

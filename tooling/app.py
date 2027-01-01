@@ -407,6 +407,7 @@ def make_handler(app):
     agent_views = agente_tarjeta_ui.Views(app)
     form_agent_views = agente_formulario_ui.Views(app)
     home_lanes = inicio_ui.Views(app, copilot_views, vacante_views.move_stage)
+    home_lanes.por_enviar = por_enviar_views
     documents_views = documents_ui.Views(app)
     settings_views = settings_ui.Views(app)
     datos_views = datos_ui.Views(app)

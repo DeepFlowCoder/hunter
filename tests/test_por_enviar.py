@@ -240,3 +240,25 @@ def test_a_missing_key_is_one_read_for_the_whole_batch(batch, monkeypatch):
     assert len(calls) == 1, "each role read the Keychain again"
     assert len(lote["results"]) == 3
     assert all("Llavero" in s["error"] for r in lote["results"].values() for s in r["steps"].values())
+
+
+def test_panorama_preparando_chooses_roles_and_scopes_the_walk_and_the_review(batch):
+    """Preparando's list in Panorama is one form over Por enviar's own readiness; ticking two roles scopes the review and
+    the walk to them, a key no longer in Preparando is dropped, and Por enviar without the choice still takes all three."""
+    running, keys = batch
+    b = running.browser
+    page = b.get("/?carril=panorama&etapa=1")[2]
+    side = page[page.index("<section class=pano-side"):page.index("</section>", page.index("<section class=pano-side"))]
+    assert "action=/por-enviar/elegidas" in side and side.count("Falta tu nota y tu CV") >= 2
+    assert len(re.findall(r'name="k\d+"', side)) == 3
+    assert side.count("<button class=p") == 1 and "Elegir las listas" in side
+    boxes = dict(re.findall(r'name="(k\d+)" value="([^"]+)"', side))
+    status, _, body = b.post("/por-enviar/elegidas", dict(csrf=b.csrf(), accion="preparar", k0=boxes["k0"], k1=boxes["k1"], k2="https://nope.invalid/x"))
+    assert status == 200 and "Revisar antes de preparar 2 vacantes" in body
+    assert "Revisar antes de preparar 3 vacantes" in b.post("/por-enviar/revisar", dict(csrf=b.csrf()))[2]
+    status, hdrs, _ = b.post("/por-enviar/elegidas", dict(csrf=b.csrf(), accion="abrir", k0=boxes["k0"]))
+    assert status == 303 and hdrs["Location"] == "/?carril=panorama&etapa=1&llenar=1"
+    walk = b.get(hdrs["Location"])[2]
+    assert "Llenar las que elegí" in walk and "Volver a Panorama" in walk and "Por aprobar primero" in walk
+    assert "Por aprobar primero" in b.get("/por-enviar/recorrido")[2]
+    assert b.post("/por-enviar/elegidas", dict(csrf=b.csrf(), accion="abrir"))[0] == 303

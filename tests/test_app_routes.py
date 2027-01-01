@@ -226,6 +226,8 @@ POST_EXPECTED = {
     '/envio/tope?k': (303, '/envio?k=https%3A%2F%2Fjob-boards.greenhouse.io%2Fexampleco%2Fjobs%2F4001001'),
     '/por-enviar/adelantar': (303, '/por-enviar/recorrido'),
     '/por-enviar/adelantar?k': (303, '/por-enviar/recorrido'),
+    '/por-enviar/elegidas': (303, '/?carril=panorama&etapa=1'),
+    '/por-enviar/elegidas?k': (303, '/?carril=panorama&etapa=1'),
     '/por-enviar/enviado': (303, '/por-enviar/conocidos?k='),
     '/por-enviar/enviado?k': (303, '/por-enviar/conocidos?k=https%3A%2F%2Fjob-boards.greenhouse.io%2Fexampleco%2Fjobs%2F4001001'),
     '/por-enviar/cerrar-tanda': (303, '/por-enviar'),
