@@ -147,17 +147,21 @@ const KNOWN = [
   /(?:at least\s+)?(?:one|1|an?|un|una)\s+(?:uppercase|lowercase|upper|lower|capital)?\s*(?:letter|character|number|digit|numeral|symbol|special(?: character)?|may[uú]scula|min[uú]scula|n[uú]mero|d[ií]gito|s[ií]mbolo|car[aá]cter(?: especial)?)/g,
 ];
 const FILLER = /^(?:a|an|or|of|to|in|at|be|is|it|as|by|on|password|passwords|must|should|need|needs|required?|requires|requirements?|include|includes|contain|contains|have|has|with|and|the|your|for|new|least|most|one|uppercase|lowercase|upper|lower|letters?|numbers?|digits?|special|symbols?|characters?|chars?|contrase[ñn]a|debe|debes|tener|incluir|incluye|contener|contiene|necesita|requiere|requisitos?|una?|con|los|las|del|para|tu|nueva|caracteres?|car[aá]cter|may[uú]sculas?|min[uú]sculas?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|especial(?:es)?|letras?)$/i;
-// A line that only opens a list of requirements («Password requirements:», «Password must contain:») makes every line after it
-// up to the next blank one a requirement too, cue words or not.
+// A line that only opens a list of requirements («Password requirements:», «Password must contain:») makes every line after it a
+// requirement too, cue words or not, across paragraph breaks (where the list ends is ambiguous): only the caption of one of the
+// form's own inputs or buttons, once per control, is left out.
 const OPENS = /(?:requirements?|requisitos?)\s*:?\s*$|:\s*$/i;
-function unaccounted(words, labels = new Set()) {
+function unaccounted(words, captions = new Map()) {
   // "waiting": the opener was read and nothing of its list yet, so a blank line between them (a paragraph break) does not end it.
   // "after": the list's body ended at a paragraph break; another paragraph break can sit inside a list, so what follows is read as
   // part of it unless it is the text of one of the form's own controls. Where the list ends is then ambiguous: what is not explained abstains.
   let block = false;
   return words.split("\n").some((whole) => {
     const wasBlock = block !== false;
-    const own = labels.has(whole.trim().toLowerCase());
+    // A line that is the caption of one of the form's own inputs or buttons is that control's, once per such control; any other
+    // line (a heading, a legend, a label that names no input, a second copy of the same text) is read as part of the list.
+    const caption = whole.trim().toLowerCase();
+    const own = block === "after" && (captions.get(caption) || 0) > 0 && (captions.set(caption, captions.get(caption) - 1), true);
     if (whole.trim()) {
       if (block === "waiting") block = "body";
       else if (block === false && CUE.test(whole) && OPENS.test(whole.trim())) block = "waiting";
@@ -186,11 +190,15 @@ function rules(pws, root) {
   // rules() reads one minimum, one maximum and one list of symbols: a page that states two of any of them is not fully understood.
   const lower = words.toLowerCase();
   const twice = [0, 1, 2].some((i) => (lower.match(KNOWN[i]) || []).length > 1);
-  // The text of the form's own controls is not part of a list of requirements.
-  const labels = new Set([...root.querySelectorAll("label, button, a, legend, h1, h2, h3, h4, h5, h6, option, input[type=submit], input[type=button]")]
-    .flatMap((el) => String(el.innerText || el.value || "").split("\n")).map((line) => line.trim().toLowerCase()).filter(Boolean));
+  // The captions of the form's own inputs and buttons are not part of a list of requirements: one entry per control.
+  const captions = new Map();
+  for (const el of root.querySelectorAll("button, a, input[type=submit], input[type=button], label")) {
+    if (el.tagName === "LABEL" && !el.control) continue;
+    const text = String(el.innerText || el.value || "").trim().toLowerCase();
+    if (text && !text.includes("\n")) captions.set(text, (captions.get(text) || 0) + 1);
+  }
   const closed = pws.some((pw) => pw.maxLength === 0);  // maxlength="0" admits no password at all
-  return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || unaccounted(words, labels), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
+  return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || unaccounted(words, captions), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
 }
 function random(limit) {
@@ -251,7 +259,7 @@ async function enter(key, account) {
   // The form is the one the look saw and the page's only password field is still this one: a page that swapped the form or added a
   // second password field after the email was typed is read again as what it is now, and stays the person's.
   const origin = pw.form;
-  const still = () => { const now = passwords(); return now.length === 1 && now[0] === pw && origin !== null && pw.form === origin && pw.type === "password"
+  const still = (typed = false) => { const now = passwords(); return (!typed || pw.value === key) && now.length === 1 && now[0] === pw && origin !== null && pw.form === origin && pw.type === "password"
     && button.form === origin && signInButton(pw) === button && userField(origin) === mail && same() && describe().tipo === "entrar"
     && !captchaShown() && !codePrompt() && !errorShown(); };
   // A page that already shows another email, or one the person started typing, is theirs: nothing is typed or pressed.
@@ -262,7 +270,7 @@ async function enter(key, account) {
   }
   write(pw, key);
   // The page may have reacted to what was typed: the same single Sign In of the same form, or nothing is pressed.
-  if (!still()) return { resultado: "sin_pulsar" };  // the password already reached its field: it is said so
+  if (!still(true)) return { resultado: "sin_pulsar" };  // the password already reached its field: it is said so
   state.pressed = true;
   button.click();
   for (let step = 0; step < 60; step++) {

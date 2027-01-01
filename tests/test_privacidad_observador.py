@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 import pytest
 
-from tests.support_privacidad import assert_files_clean, assert_no_leak, carries, leaks
+from tests.support_privacidad import assert_files_clean, assert_no_leak, assert_quiet, carries, leaks
 
 TYPED = 'Correct Horse "9" Battery!'
 
@@ -37,11 +37,12 @@ def test_a_failing_check_prints_neither_the_value_nor_its_encodings():
         with pytest.raises(AssertionError) as caught:
             call()
         shown = str(caught.value)
-        assert not carries(shown, TYPED) and "Correct Horse" not in shown
+        quiet = not carries(shown, TYPED) and "Correct Horse" not in shown
+        assert quiet
 
 
 SYNTHETIC = """
-from tests.support_privacidad import assert_files_clean, assert_no_leak
+from tests.support_privacidad import assert_files_clean, assert_no_leak, assert_quiet
 
 TYPED = 'Correct Horse "9" Battery!'
 got = {"claveTrasGuardar": TYPED, "estado": "x"}
@@ -61,11 +62,8 @@ def test_plain_facts():
     assert cleared
 
 
-def test_outer(tmp_path):
-    from tests.support_privacidad import carries
-    report = "a report holding " + TYPED
-    clean = not carries(report, TYPED)
-    assert clean
+def test_outer():
+    assert_quiet("a report holding " + TYPED, TYPED)
 
 
 def test_files(tmp_path):
@@ -86,8 +84,7 @@ def test_the_formatted_report_of_a_failing_check_never_carries_the_value(tmp_pat
     naive, rest = report.split("test_bodies", 1)
     rest = rest.split("short test summary info")[0]  # the summary line repeats the naive assertion's first words
     naive_shows = carries(naive, TYPED)  # the direct comparison does show its operands: that is what the tests must never do
-    others_quiet = not carries(rest, TYPED)
     # Facts only, so that this very test's own failure shows `assert False` and never the report it examined.
     assert failed_all  # every synthetic check failed, so each report was printed
     assert naive_shows
-    assert others_quiet
+    assert_quiet(rest, TYPED)  # the same checker the tests use: when it fails it shows no report

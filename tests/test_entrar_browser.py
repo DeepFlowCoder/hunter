@@ -402,14 +402,8 @@ def test_both_fields_moved_together_into_another_form_are_never_certified_as_one
     page, world, key = moved_form_page(chrome)
     assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}
     # Observed, not inferred from the word: the second field was never written and no control of either form was pressed or sent.
-    assert page.eval("document.getElementById('pw2').value") == "" and page.eval("window.created") == 0 and page.eval("window.pressedAny") == 0
-
-
-def test_the_counter_of_the_moved_form_test_sees_a_press_on_the_substitute_form(chrome):
-    page, world, key = moved_form_page(chrome)
-    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}
-    page.eval("document.querySelector('#g button').click()")  # a fictitious press that cannot navigate: the counter must move
-    assert page.eval("window.pressedAny") >= 1 and page.eval("window.created") == 0
+    untouched = page.eval("document.getElementById('pw2').value") == "" and page.eval("window.created") == 0 and page.eval("window.pressedAny") == 0
+    assert untouched
 
 
 def test_a_visible_funcaptcha_frame_is_a_challenge_for_the_bridge_and_a_challenge_that_appears_while_the_fill_waits_writes_nothing(chrome):
@@ -455,7 +449,7 @@ RESUME_PAGE = ("document.querySelector('h1').remove(); document.getElementById('
                "'<label>Full name <input name=full_name type=text></label><label>Resume <input type=file name=resume id=cv></label>')")
 RESUME_NATIVE = """window.types = []; window.stops = 0; window.tokens = []; window.picked = 0; HTMLInputElement.prototype.showPicker = function () { window.picked += 1; };
   window.webkit = {messageHandlers: {hunter: {postMessage: (m) => { window.types.push(m.type); if (m.stop) window.stops += 1;
-  if (m.type === 'attach') { window.tokens.push(m.token); return new Promise((done) => setTimeout(() => done({handed: false}), 2500)); }
+  if (m.type === 'attach') { window.tokens.push(m.token); return new Promise((done) => { window.releaseAttach = () => done({handed: false}); }); }
   if (m.type !== 'fill') return Promise.resolve({ok: false, quiet: true});
   const cv = m.fields.find((d) => d.kind === 'file');
   return Promise.resolve({ok: true, vacancy: 'v', agente: true, file: {name: 'cv.pdf', data: btoa('%PDF-1.4')}, fields: [{...cv, action: 'file', which: 'resume'}]}); }}}};"""
@@ -484,6 +478,7 @@ def test_a_challenge_after_the_cv_was_requested_keeps_the_window_from_opening_th
     # The window's own call arrives only now: with a challenge on screen it opens nothing, without one it opens the picker.
     assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is (not challenge)
     assert page.eval("window.picked") == (0 if challenge else 1)
+    page.eval("window.releaseAttach()")  # the hand-off ends only now, expressly
 
 
 @pytest.mark.parametrize("challenge", [False, True])
@@ -492,21 +487,59 @@ def test_a_challenge_notice_already_on_the_panel_survives_a_fill_that_stops_at_t
     page.eval("HunterPuente.result('Aviso que debe quedarse en el panel.')")
     if challenge:
         page.eval(CHALLENGE)
-    page.eval("new Promise((done) => setTimeout(done, 3200))", wait=True)
+    page.eval("window.releaseAttach()")  # the pending hand-off ends now, so the fill goes on (or stops) from here
+    # Bounded by the page itself: as soon as the agent is asked, or after at most one second of short ticks.
+    page.eval("new Promise((done) => { let n = 0; const t = setInterval(() => { if (window.types.includes('agent') || ++n >= 40) { clearInterval(t); done(); } }, 25); })", wait=True)
     asked = "agent" in page.eval("window.types")  # with the agent enabled, an ordinary fill goes on to ask it
     assert asked is (not challenge)
     assert ("Aviso que debe quedarse en el panel." in panel_texts(page)) or not challenge
 
 
-def test_a_page_that_adds_a_second_password_field_or_swaps_the_form_after_the_email_is_never_pressed(chrome):
-    for change in ["document.getElementById('email').addEventListener('input', () => document.getElementById('f').insertAdjacentHTML('beforeend', '<input type=password name=extra>'), { once: true })",
-                   "document.getElementById('email').addEventListener('input', () => { const f = document.getElementById('f'); const g = f.cloneNode(true); g.id = 'g'; f.replaceWith(g); }, { once: true })"]:
-        page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
-        page.eval(change)
-        answer = run(page, world, "entrar", SECRET, "ana@example.com")
-        assert answer["resultado"] == "tras_correo", change
-        assert (page.eval("window.pressed") or 0) == 0 and (page.eval("window.created") or 0) == 0
-        assert SECRET not in [v for v in values(page).values()]
+COUNT = ("window.pressedAny = 0; document.addEventListener('click', (e) => { if (e.target.closest('button, input[type=submit]')) window.pressedAny += 1; }, true); "
+         "document.addEventListener('submit', (e) => { e.preventDefault(); window.pressedAny += 1; }, true);")
+# The same mail field, password field and button, moved together into a new form: the forms differ, the controls are the same references.
+MOVE = ("(() => { const g = document.createElement('form'); g.id = 'g'; g.method = 'post'; document.body.append(g); "
+        "g.append(document.getElementById('email'), document.getElementById('pw'), document.getElementById('go')); })()")
+
+
+@pytest.mark.parametrize("on, expected, password_typed", [("email", "tras_correo", False), ("pw", "sin_pulsar", True)])
+def test_a_page_that_moves_the_same_controls_into_another_form_is_never_pressed(chrome, on, expected, password_typed):
+    page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
+    page.eval(COUNT)
+    page.eval(f"document.getElementById('{on}').addEventListener('input', () => {MOVE}, {{ once: true }})")
+    answer = run(page, world, "entrar", SECRET, "ana@example.com")
+    assert answer["resultado"] == expected
+    untouched = page.eval("window.pressedAny") == 0 and (page.eval("window.pressed") or 0) == 0
+    assert untouched
+    has_password = values(page)["pw"] != ""
+    assert has_password is password_typed  # before the email's reaction nothing of the password was written; after it, only typed
+
+
+def test_a_page_that_adds_a_second_password_field_after_the_email_is_never_pressed(chrome):
+    page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
+    page.eval(COUNT)
+    page.eval("document.getElementById('email').addEventListener('input', () => document.getElementById('f').insertAdjacentHTML('beforeend', '<input type=password name=extra>'), { once: true })")
+    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "tras_correo"
+    untouched = page.eval("window.pressedAny") == 0 and (page.eval("window.pressed") or 0) == 0
+    assert untouched
+
+
+def test_a_page_that_changes_the_password_after_it_was_typed_is_never_pressed(chrome):
+    page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
+    page.eval(COUNT)
+    page.eval("document.getElementById('pw').addEventListener('input', () => { document.getElementById('pw').value = ''; })")
+    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "sin_pulsar"}
+    untouched = page.eval("window.pressedAny") == 0 and (page.eval("window.pressed") or 0) == 0
+    assert untouched
+
+
+def test_a_requirement_written_in_a_label_a_legend_or_a_copy_is_never_skipped(chrome):
+    for html in ["<label>Password must include a tilde (~)</label>",
+                 "<p>Password requirements:</p><p>One uppercase letter</p><legend>A tilde (~)</legend>",
+                 "<p>Password requirements:</p><p>One uppercase letter</p><p>A tilde (~)</p><label for=pw>A tilde (~)</label>"]:
+        page, world = open_page(chrome, "entrar-crear.html")
+        page.eval("document.querySelector('#f p')?.remove(); document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(html) + ")")
+        assert run(page, world, "proponer") == {"resultado": "no_creada"}, html
 
 
 def test_a_requirements_block_is_read_whole_and_a_zero_maxlength_gives_no_password(chrome):

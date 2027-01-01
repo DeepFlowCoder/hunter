@@ -56,6 +56,13 @@ def assert_no_leak(things, value, seen=True):
     assert clean
 
 
+def assert_quiet(report, value):
+    """A report (what a failing check printed) that holds no form of the value; a failure shows `assert False` and not the report."""
+    __tracebackhide__ = True
+    quiet = not carries(report, value)
+    assert quiet
+
+
 def assert_files_clean(paths, value):
     __tracebackhide__ = True
     clean = not files_leak(paths, value)
