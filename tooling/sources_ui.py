@@ -18,6 +18,32 @@ SPOOL_CONEXIONES = uploads.MAX_UPLOAD
 SPOOL_BODY = uploads.MAX_BODY
 SPOOL_KEY = apns.MAX_KEY
 
+# Google sends its answer to «Conectar Gmail» to 127.0.0.1 (a Desktop-app credential allows no other address), which on
+# a phone is the phone itself: a phone is told where to connect instead of being sent to a page it cannot reach.
+FROM_THE_MAC = "Gmail se conecta desde Hunter en tu Mac: al terminar, Google regresa a tu Mac, no a tu teléfono."
+
+# Hunter's window hands Google's page to the person's browser and keeps its own page, so after a press on a connect link
+# that page asks every two seconds, and whenever the person comes back to it, whether Google answered
+# (`/gmail/estado`), and reloads once the sign-in it saw waiting is over: the result is a message on its session.
+GMAIL_RETURN_SCRIPT = """
+(function(){var links=document.querySelectorAll('a[href="/gmail/conectar"]');if(!links.length)return;
+var seen=false,timer=0,until=0;
+function look(){if(!timer)return;if(Date.now()>until){clearInterval(timer);timer=0;return}
+fetch('/gmail/estado',{credentials:'same-origin',headers:{Accept:'application/json'}})
+.then(function(r){return r.ok?r.json():null})
+.then(function(d){if(!d)return;if(d.waiting)seen=true;else if(seen||d.connected){clearInterval(timer);timer=0;location.reload()}})
+.catch(function(){})}
+links.forEach(function(a){a.addEventListener('click',function(){until=Date.now()+%d;if(!timer)timer=setInterval(look,2000)})});
+addEventListener('focus',look);document.addEventListener('visibilitychange',function(){if(!document.hidden)look()})})();
+""" % (OAUTH_TTL * 1000)
+
+
+def connect_link(h, label, cls="p"):
+    """The button that starts Google's sign-in, or on a phone the sentence that says where it is done."""
+    if h.sess.get("via") == "phone":
+        return f"<span class=hint>{_e(FROM_THE_MAC)}</span>"
+    return f"<a class=\"btn {cls}\" href=/gmail/conectar>{_e(label)}</a>"
+
 
 class Views:
     def routes(self):
@@ -26,6 +52,7 @@ class Views:
             rutas.Route("GET", "/fuentes/nueva", self.fuentes_nueva),
             rutas.Route("GET", "/fuentes/empresa", self.fuentes_empresa),
             rutas.Route("GET", "/gmail/conectar", self.gmail_conectar),
+            rutas.Route("GET", "/gmail/estado", self.gmail_estado, lock="own"),
             rutas.Route("GET", "/ajustes/telefono", self.telefono_ajustes),
             rutas.Route("POST", "/fuentes/conexiones", self.conexiones, upload=SPOOL_CONEXIONES),
             rutas.Route("POST", "/gmail/cliente/subir", self.gmail_cliente_subir, upload=SPOOL_BODY),
@@ -151,6 +178,13 @@ class Views:
     def _more_sources(self, csrf, entries, h):
         """The sources beside the companies: (id, name, line, chip, connected, body) each, in the order of the list."""
         gm = gmail_alerts.shown_state(self.app.gmail_state)
+        client_form = (uploads.zone(csrf, "/gmail/cliente/subir", "Elegir el archivo de Google…",
+                                    "client_secret….json, de la consola de Google. Queda en tu Llavero; después bórralo de Descargas.", ".json")
+                       + f"<details><summary>¿No puedes elegir el archivo?</summary><form method=post action=/gmail/cliente>{_hidden(csrf)}"
+                         f"<label for=ct>Pega aquí su contenido</label><textarea name=texto id=ct></textarea>"
+                         f"<div class=row><button>Guardar credencial</button><span class=hint>Queda en tu Llavero.</span></div></form></details>")
+        # A credential made in Google's Personal mode keeps its access past the 7 days of a project left in Testing.
+        change = f"<details><summary>Cambiar la credencial</summary>{client_form}</details>"
         if gm.get("connected"):
             g = (f"<div class=kv><span>Estado</span><span>Conectado · {_e(gm.get('email') or '')}</span>"
                  f"<span>Última lectura</span><span>{_e(ui_text.date(gm.get('last_sync')) if gm.get('last_sync') else 'todavía no')}"
@@ -164,23 +198,18 @@ class Views:
                  + self._recruiter_mail(csrf, mail_recruiters.reads(gm))
                  + self._model_mail(csrf)
                  + f"<form method=post action=/gmail/desconectar class=row>{_hidden(csrf)}"
-                 f"<button>Desconectar Gmail</button></form>")
+                 f"<button>Desconectar Gmail</button></form>" + change)
         elif gm.get("needs_reconnect"):
             g = (h._gmail_reconnect()
                  + (f"<div class=kv><span>Cuenta</span><span>{_e(gm['email'])}</span></div>" if gm.get("email") else "")
                  + f"<form method=post action=/gmail/desconectar class=row>{_hidden(csrf)}"
-                 f"<button>Desconectar Gmail</button></form>")
+                 f"<button>Desconectar Gmail</button></form>" + change)
         else:
-            client_form = (uploads.zone(csrf, "/gmail/cliente/subir", "Elegir el archivo de Google…",
-                                        "client_secret….json, de la consola de Google. Queda en tu Llavero; después bórralo de Descargas.", ".json")
-                           + f"<details><summary>¿No puedes elegir el archivo?</summary><form method=post action=/gmail/cliente>{_hidden(csrf)}"
-                             f"<label for=ct>Pega aquí su contenido</label><textarea name=texto id=ct></textarea>"
-                             f"<div class=row><button>Guardar credencial</button><span class=hint>Queda en tu Llavero.</span></div></form></details>")
             g = ((f"<p class=\"flash err\">{_e(gm['error'])}</p>" if gm.get("error") else "")
                  + "<p>Lee tus alertas de LinkedIn, los mensajes de reclutadores que LinkedIn copia a Gmail y los correos de las empresas de tu embudo, solo lectura; de estos guarda solo el estado, nunca el texto del correo, salvo una oferta que tú decidas guardar: solo con tu sí, cifrada en este Mac.</p>"
-                 + ("<p><a class=\"btn p\" href=/gmail/conectar>Conectar Gmail</a></p>" if gm.get("client_saved")
+                 + (f"<p>{connect_link(h, 'Conectar Gmail')}</p>" if gm.get("client_saved")
                     else "<p><a class=\"btn p\" href=/gmail/guia>Guía paso a paso: crea tu proyecto de Google</a></p>")
-                 + (f"<details><summary>Cambiar la credencial</summary>{client_form}</details>" if gm.get("client_saved") else client_form))
+                 + (change if gm.get("client_saved") else client_form))
         gmail_state = ("Conectado" if gm.get("connected") else "Por reconectar" if gm.get("needs_reconnect") else "Sin conectar")
         gob_on = any(t.get("ats") == "getonboard" for t in entries)
         connections = linkedin_connections.load(targets_path=self.app.targets_path)
@@ -531,34 +560,49 @@ if (bridge && box) {
         uploads.answer(h, work)
 
     def gmail_conectar(self, h):
+        if h.sess.get("via") == "phone":
+            h._flash("err", FROM_THE_MAC)
+            return h._redirect(sources_rows_ui.url("gmail"))
         try:
             url, pending = gmail_alerts.begin_auth(self.app.keychain, self.app.redirect_uri)
         except gmail_alerts.GmailError as e:
             h._flash("err", str(e))
             return h._redirect(sources_rows_ui.url("gmail"))
-        self.app.oauth[pending["state"]] = (pending, datetime.datetime.now().timestamp() + OAUTH_TTL)
+        self.app.oauth[pending["state"]] = (pending, datetime.datetime.now().timestamp() + OAUTH_TTL, h.sid)
         h._send(303, "", headers=[("Location", url)])
 
+    def gmail_estado(self, h):
+        """What the page that started a sign-in asks (GMAIL_RETURN_SCRIPT): whether Gmail is connected, and whether a
+        sign-in this session started still waits for Google's answer."""
+        now = datetime.datetime.now().timestamp()
+        waiting = any(sid == h.sid and expires > now for _, expires, sid in list(self.app.oauth.values()))
+        connected = gmail_alerts.shown_state(self.app.gmail_state).get("connected") is True
+        h._send(200, json.dumps({"connected": connected, "waiting": waiting}), "application/json; charset=utf-8")
+
     def gmail_callback(self, h, q):
-        pending, expires = self.app.oauth.pop(q["state"])
+        pending, expires, sid = self.app.oauth.pop(q["state"])
+        ok = False
         if datetime.datetime.now().timestamp() > expires:
             msg = "La conexión tardó demasiado. Vuelve a intentarlo desde Fuentes."
         else:
             try:
                 address = gmail_alerts.finish_auth(self.app.keychain, pending, q, http=self.app.gmail_http,
                                                    state_path=self.app.gmail_state)
-                msg = f"Gmail conectado ({address or 'solo lectura'})."
+                msg, ok = f"Gmail conectado ({address or 'solo lectura'}).", True
             except gmail_alerts.GmailError as e:
                 msg = f"No se conectó: {e}"
             except gmail_alerts.state_file.Unreadable as e:
                 msg = f"No se conectó: {e}"
-        # A page, not a redirect: Google's redirect back is a cross-site navigation, so the
-        # SameSite=Strict cookie is not sent here even from a signed-in browser; the click on this
-        # link is same-site and sends it. A browser without a session (Hunter's own window opens
-        # Google's page in the person's browser) lands on the 403 page, so the window is the way back.
-        back = ("<p><a class=\"btn p\" href=/fuentes?fuente=gmail>Volver a la app</a></p>"
-                "<p class=hint>Si Hunter está abierto en su ventana, vuelve ahí; Fuentes se actualiza con "
-                "<kbd>⌘R</kbd>.</p>")
+        started = self.app.sessions.get(sid)
+        if started is not None:  # the page that started it reloads itself and shows this (GMAIL_RETURN_SCRIPT)
+            started["flash"] = ("ok" if ok else "err", msg)
+        # A page, not a redirect: Google's redirect back is a cross-site navigation, so the SameSite=Strict cookie is
+        # not sent here even from a signed-in browser; the click on this link is same-site and sends it. Hunter's own
+        # window opens Google's page in the person's browser, which has no session: there the window is the way back,
+        # and no page can close a browser tab that a script of its own did not open.
+        back = ("<p>Ya puedes cerrar esta pestaña: la ventana de Hunter se actualiza sola y lo muestra.</p>"
+                "<p class=hint>Si usas Hunter en este navegador: "
+                "<a class=\"btn t\" href=/fuentes?fuente=gmail>Volver a la app</a></p>")
         h._send(200, f"<!doctype html><meta charset=utf-8><title>Gmail — Hunter</title><style>{CSS}</style>"
                         f"<main><h1>Gmail</h1><p>{_e(msg)}</p>{back}</main>")
 

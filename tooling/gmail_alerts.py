@@ -198,11 +198,18 @@ def read_client_json(text):
 
 
 def store_client(keychain, client_json_text, state_path=None):
+    """Keep the Desktop-app credential. Google ties a refresh token to the client that got it, so a different client
+    (a Personal-mode one replacing a project left in Testing) also forgets the old token: Gmail waits to be connected."""
     cid, csecret = read_client_json(client_json_text)
+    other = keychain.get("client_id") not in (None, cid)
     keychain.set("client_id", cid)
     keychain.set("client_secret", csecret)
+    if other:
+        keychain.delete("refresh_token")
     state = load_state_for_write(state_path)
     state["client_saved"] = True  # lets the app show the next step without reading the Keychain
+    if other:
+        state.update({"connected": False, "needs_reconnect": False, "history_id": "", "error": ""})
     save_state(state, state_path)
     return cid
 

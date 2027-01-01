@@ -1,18 +1,37 @@
-"""Conectar Gmail, paso a paso: the guide to making one's own Google project, inside the app.
+"""Conectar Gmail, paso a paso: the guide to making one's own Google credential, inside the app.
 
-Each person connects with a Google Cloud project of their own: a shared one would need Google's
-verification of a restricted Gmail scope. The steps mirror docs/gmail.md; `Views` is built and
-routed in app.make_handler.
+Each person connects with a Google Cloud project of their own: a shared one would need Google's verification of a
+restricted Gmail scope. Google's Personal mode makes that project and its Desktop-app credential in one step and, unlike
+an External project left in Testing, does not end the access every 7 days; the Testing steps stay folded for a console
+that does not offer it. The steps mirror docs/gmail.md; `Views` is built and routed in app.make_handler.
 """
-from tooling import gmail_alerts
+from tooling import gmail_alerts, sources_ui
 from tooling.ui_base import _e
 
 from tooling import rutas
 
 PROJECT, APP_NAME, CLIENT = "hunter-local", "Hunter", "hunter"
+PERSONAL = "https://console.cloud.google.com/auth/overview/personal"
 
 # (title, link or None, what to do). The console may be in English: labels carry both languages.
 STEPS = (
+    ("Crea tu credencial en modo Personal", PERSONAL,
+     ["Entra con la cuenta de Gmail que recibe tus alertas: solo la cuenta que crea la credencial puede conectarla.",
+      "Elige un proyecto, o deja que Google cree uno (<code>personal-mode-app</code>).",
+      "<i>Tipo de aplicación</i> (<i>Application type</i>): <b>App de escritorio</b> (<i>Desktop app</i>). Deja sin "
+      "marcar la casilla del agente de IA. Acepta las condiciones → <b>Continuar</b> (<i>Continue</i>).",
+      "En <i>Cliente de OAuth creado</i> (<i>OAuth client created</i>): <b>Descargar JSON</b> (<i>Download JSON</i>) "
+      "antes de cerrar, porque después Google ya no lo deja descargar. Queda en Descargas como "
+      "<code>client_secret_….json</code>.",
+      "En modo Personal, Google no cierra el acceso cada 7 días ni muestra el aviso de app no verificada."]),
+    ("Activa la API de Gmail", "https://console.cloud.google.com/apis/library/gmail.googleapis.com",
+     ["Arriba a la izquierda, revisa que esté elegido el proyecto del paso 1.",
+      "Pulsa <b>Habilitar</b> (<i>Enable</i>)."]),
+)
+
+# The way for a console that does not offer Personal mode: an External project left in Testing, whose access Google
+# ends every 7 days (Hunter then asks to reconnect).
+TESTING_STEPS = (
     ("Crea tu proyecto de Google", "https://console.cloud.google.com/projectcreate",
      ["Entra con la cuenta de Gmail que recibe tus alertas.",
       f"<i>Nombre del proyecto</i>: <code>{PROJECT}</code> → <b>Crear</b> (<i>Create</i>).",
@@ -27,18 +46,23 @@ STEPS = (
       "<code>https://www.googleapis.com/auth/gmail.readonly</code> → <b>Actualizar</b> → <b>Guardar</b>. "
       "Es solo lectura: Hunter no puede enviar, borrar ni mover correo."]),
     ("Agrégate como usuario de prueba", "https://console.cloud.google.com/auth/audience",
-     ["<b>Deja la app <i>En prueba</i> (<i>Testing</i>); no la publiques.</b> Para uso personal no hace falta.",
+     ["Deja la app <i>En prueba</i> (<i>Testing</i>).",
       "<i>Usuarios de prueba</i> (<i>Test users</i>) → <b>Agregar usuarios</b>: escribe <b>exactamente</b> tu "
       "dirección, con sus puntos si los tiene (<code>nombre.apellido@gmail.com</code>, no "
       "<code>nombreapellido@gmail.com</code>) → <b>Guardar</b>. Si no coincide, Google responde "
-      "<i>Acceso bloqueado</i> (<code>access_denied</code>).",
-      "Estando <i>En prueba</i>, Google revoca el permiso cada 7 días. Hunter lo detecta y muestra "
-      "<b>Reconecta Gmail</b>: un clic y listo."]),
+      "<i>Acceso bloqueado</i> (<code>access_denied</code>)."]),
     ("Crea la credencial de escritorio", "https://console.cloud.google.com/auth/clients",
      ["<b>Crear cliente</b> (<i>Create client</i>) → <i>Tipo de aplicación</i>: <b>App de escritorio</b> "
       f"(<i>Desktop app</i>) → <i>Nombre</i>: <code>{CLIENT}</code> → <b>Crear</b>.",
       "<b>Descargar JSON</b> (<i>Download JSON</i>): queda en Descargas como <code>client_secret_….json</code>."]),
 )
+
+
+def _steps(steps):
+    return "".join(
+        f"<li><b>{_e(title)}</b> — <a href=\"{url}\" target=_blank rel=noopener>abrir en Google ↗</a>"
+        f"<ul>{''.join(f'<li>{line}</li>' for line in lines)}</ul></li>"
+        for title, url, lines in steps)
 
 
 class Views:
@@ -55,25 +79,31 @@ class Views:
         if gm.get("connected"):
             top = f"<p class=\"flash ok\">Gmail ya está conectado{' · ' + _e(gm['email']) if gm.get('email') else ''}.</p>"
         elif gm.get("client_saved"):
-            top = ("<p class=\"flash ok\">Tu credencial ya está guardada. Salta al paso 6: "
-                   "<a class=\"btn t\" href=/gmail/conectar>Conectar Gmail</a></p>")
+            top = (f"<p class=\"flash ok\">Tu credencial ya está guardada. Salta al paso {len(STEPS) + 1}: "
+                   f"{sources_ui.connect_link(h, 'Conectar Gmail', 't')}</p>")
         else:
             top = ""
-        steps = "".join(
-            f"<li><b>{_e(title)}</b> — <a href=\"{url}\" target=_blank rel=noopener>abrir en Google ↗</a>"
-            f"<ul>{''.join(f'<li>{line}</li>' for line in lines)}</ul></li>"
-            for title, url, lines in STEPS)
+        if gm.get("client_saved"):  # a credential of a project left in Testing: the one change that ends the weekly cut
+            top += ("<p>¿Google te desconecta cada 7 días? Tu proyecto sigue <i>En prueba</i>. Haz los pasos 1 y 2, y en "
+                    "<a href=/fuentes?fuente=gmail>Fuentes → Gmail</a> → <b>Cambiar la credencial</b> elige el JSON "
+                    "nuevo; luego conecta una vez más.</p>")
         body = (f"<h1>Conectar Gmail, paso a paso</h1>"
-                f"<p class=sub>Hunter lee tu Gmail con un proyecto de Google que es tuyo: gratis, unos 10 minutos "
+                f"<p class=sub>Hunter lee tu Gmail con una credencial de Google que es tuya: gratis, unos 5 minutos "
                 f"y se hace una sola vez. Así tus permisos nunca pasan por el proyecto de otra persona.</p>{top}"
-                f"<div class=box><ol>{steps}"
+                f"<div class=box><ol>{_steps(STEPS)}"
                 f"<li><b>Dale la credencial a Hunter</b> — en <a href=/fuentes?fuente=gmail>Fuentes → Gmail</a>"
                 f"<ul><li>Elige el archivo JSON (o pega su contenido) → <b>Guardar credencial</b>. Queda en tu Llavero.</li>"
-                f"<li><b>Conectar Gmail</b>: se abre Google; elige tu cuenta.</li>"
-                f"<li>Aparece <i>«Google no verificó esta app»</i>: es la tuya. <b>Configuración avanzada</b> "
-                f"(<i>Advanced</i>) → <b>Ir a {APP_NAME} (no seguro)</b>.</li>"
-                f"<li>Marca el permiso de ver tus mensajes → <b>Continuar</b>. Google regresa a una página de Hunter: pulsa <b>Volver a la app</b> (o vuelve a la ventana de Hunter y recarga con ⌘R) y Fuentes muestra <i>Conectado</i>.</li>"
+                f"<li><b>Conectar Gmail</b>, desde Hunter en tu Mac: Google se abre en tu navegador; elige tu cuenta.</li>"
+                f"<li>Marca el permiso de ver tus mensajes → <b>Continuar</b>. Google regresa a una página de Hunter en tu "
+                f"navegador: ciérrala. La ventana de Hunter se actualiza sola y Fuentes muestra <i>Conectado</i>.</li>"
                 f"<li><b>Borra el JSON de Descargas</b>: Hunter ya lo guardó en el Llavero.</li></ul></li></ol></div>"
+                f"<details><summary>¿Tu consola no ofrece el modo Personal?</summary>"
+                f"<p>Haz un proyecto <i>Externo</i> y déjalo <i>En prueba</i> (<i>Testing</i>). Funciona igual, pero Google "
+                f"cierra el acceso cada 7 días y Hunter te pide <b>Reconecta Gmail</b>.</p>"
+                f"<ol>{_steps(TESTING_STEPS)}</ol>"
+                f"<p>Luego sigue con el paso {len(STEPS) + 1} de arriba. Al conectar aparece <i>«Google no verificó esta "
+                f"app»</i>: es la tuya. <b>Configuración avanzada</b> (<i>Advanced</i>) → <b>Ir a {APP_NAME} (no "
+                f"seguro)</b>.</p></details>"
                 f"<p class=hint>Qué lee Hunter: alertas de LinkedIn, correos tuyos con asunto «Vacante», mensajes de "
                 f"reclutadores que LinkedIn copia a Gmail (solo remitente, asunto y fecha) y, de los correos de las "
                 f"empresas de tu embudo que hablan de una postulación, el estado (respuesta, rechazo, invitación) y la "

@@ -1549,13 +1549,13 @@ def test_the_gmail_guide_walks_through_a_google_project_of_ones_own(running):
     assert 'href=/gmail/guia' in b.get("/fuentes?fuente=gmail")[2]
     page = b.get("/gmail/guia")[2]
     assert page.count("href=/fuentes?fuente=gmail") == 2 and "/fuentes#gmail" not in page
-    for step in ("projectcreate", "gmail.googleapis.com", "auth/overview", "auth/audience", "auth/clients"):
+    for step in ("auth/overview/personal", "gmail.googleapis.com", "projectcreate", "auth/audience", "auth/clients"):
         assert "https://console.cloud.google.com/" in page and step in page
     assert page.count('target=_blank rel=noopener') >= 6 and "gmail.readonly" in page
-    assert "<i>En prueba</i>" in page and "Reconecta Gmail" in page and "Salta al paso 6" not in page
+    assert "<i>En prueba</i>" in page and "Reconecta Gmail" in page and "Salta al paso 3" not in page
     # Once a credential is stored the guide points at the step that is left.
     gm.save_state({"client_saved": True}, running.app.gmail_state)
-    assert "Salta al paso 6" in b.get("/gmail/guia")[2] and 'href=/gmail/guia' not in b.get("/fuentes?fuente=gmail")[2]
+    assert "Salta al paso 3" in b.get("/gmail/guia")[2] and 'href=/gmail/guia' not in b.get("/fuentes?fuente=gmail")[2]
 
 
 def test_lo_que_busco_changes_where_the_person_searches(running):

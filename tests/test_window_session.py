@@ -67,9 +67,9 @@ def test_the_log_line_of_gmails_return_masks_its_state_and_code(running, capsys)
 def test_gmails_return_page_always_offers_the_way_back(running):
     # Google's redirect is cross-site, so the Strict cookie is absent even in a signed-in browser.
     for browser in (running.browser, Browser(running.app.port)):
-        running.app.oauth["S"] = ({}, 0)  # expired: the page says so without calling Google
+        running.app.oauth["S"] = ({}, 0, None)  # expired: the page says so without calling Google
         page = browser.req("GET", "/?state=S", cookie=False)[2]
-        assert "Volver a la app" in page and "en su ventana" in page
+        assert "Volver a la app" in page and "la ventana de Hunter se actualiza sola" in page
 
 
 PHONE = "mac-ejemplo.colas-alfa.ts.net"

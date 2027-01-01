@@ -71,8 +71,11 @@ página no abre, empareja de nuevo desde Ajustes → Teléfono.
    Ajustes → Teléfono, which lists the paired phone.
 
 A paired phone gets the same screens and buttons as the browser, with five
-tabs at the bottom (no Apagar: Hunter shuts down only from the Mac). The app
-accepts only the exact name you configured; any other `Host` header is refused.
+tabs at the bottom (no Apagar: Hunter shuts down only from the Mac). Gmail too
+connects only from the Mac: Google sends its answer to `127.0.0.1`, which on the
+phone is the phone itself, so the phone says so instead of offering «Conectar
+Gmail» (`docs/gmail.md`). The app accepts only the exact name you configured;
+any other `Host` header is refused.
 
 ## Staying paired, and pairing inside the home-screen app
 

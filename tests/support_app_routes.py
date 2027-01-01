@@ -79,6 +79,8 @@ GET_EXPECTED = {
     '/fuentes/nueva?k': (303, '/fuentes'),
     '/gmail/conectar': (303, '/fuentes?fuente=gmail'),
     '/gmail/conectar?k': (303, '/fuentes?fuente=gmail'),
+    '/gmail/estado': (200, None),
+    '/gmail/estado?k': (200, None),
     '/gmail/guia': (200, 'Conectar Gmail, paso a paso'),
     '/gmail/guia?k': (200, 'Conectar Gmail, paso a paso'),
     '/telefono/guia': (200, 'Abrir Hunter en tu teléfono, paso a paso'),

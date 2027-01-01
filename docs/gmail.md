@@ -62,81 +62,88 @@ marca, mueve, borra ni etiqueta un mensaje. La etiqueta opcional de abajo
 limita las alertas de LinkedIn; la captura de correos a ti mismo usa su propia
 búsqueda estrecha de los últimos 30 días.
 
-La app trae esta misma guía en **Fuentes → Gmail → Guía paso a paso**. Necesitas un
-proyecto propio en Google Cloud (un proyecto compartido exigiría que Google
-verificara la app y los permisos de todos pasarían por él). Es gratis y toma unos 10
-minutos. Las etiquetas de la consola pueden estar en español o en inglés; aquí
-van las dos.
+The app carries this same guide in **Fuentes → Gmail → Guía paso a paso** (`tooling/gmail_guide_ui.py`). You need a
+Google Cloud project of your own: a shared one would need Google to verify the app, and everyone's permissions would go
+through it. It is free and takes about 5 minutes. The console may show its labels in Spanish or in English; both are
+given here.
 
-## 1. Crear el proyecto
+## 1. Create the credential in Personal mode
 
-1. Abre <https://console.cloud.google.com/projectcreate> con la cuenta de Gmail
-   que recibe las alertas.
-2. *Nombre del proyecto*: `job-search-local` → **Crear** (*Create*).
-3. Arriba a la izquierda, comprueba que ese proyecto quedó seleccionado.
+Google's Personal mode makes the project and its OAuth client in one step. Only the Google account that creates it can
+connect with it; it needs no verification, shows no unverified-app screen and is not subject to the 7-day expiry of a
+project left in Testing (Google's help: [Get started with the Google Auth
+Platform](https://support.google.com/cloud/answer/15544987), [Manage App
+Audience](https://support.google.com/cloud/answer/15549945)).
 
-## 2. Activar la API de Gmail
+1. Open <https://console.cloud.google.com/auth/overview/personal> with the Gmail account that receives the alerts.
+2. Pick a project, or let Google create one (`personal-mode-app`).
+3. *Tipo de aplicación* (*Application type*): **App de escritorio** (*Desktop app*). Leave the AI-agent box unticked.
+   Accept the terms → **Continuar** (*Continue*).
+4. In *Cliente de OAuth creado* (*OAuth client created*): **Descargar JSON** (*Download JSON*) before closing it;
+   Google does not offer the secret again. It lands in Downloads as `client_secret_….json`.
 
-1. Abre <https://console.cloud.google.com/apis/library/gmail.googleapis.com>.
+## 2. Enable the Gmail API
+
+1. Open <https://console.cloud.google.com/apis/library/gmail.googleapis.com> and check, top left, that the project of
+   step 1 is selected.
 2. **Habilitar** (*Enable*).
 
-## 3. Pantalla de consentimiento
+## 3. Connect from the app, on the Mac
 
-1. Abre <https://console.cloud.google.com/auth/overview> → **Comenzar** (*Get started*).
-2. *Nombre de la app*: `Job search local`. *Correo de asistencia*: el tuyo → **Siguiente**.
-3. *Público* (*Audience*): **Externo** (*External*) → **Siguiente**.
-4. *Información de contacto*: tu correo → **Siguiente** → acepta la política → **Crear**.
-5. Menú izquierdo **Acceso a los datos** (*Data access*) → **Agregar o quitar permisos**
-   (*Add or remove scopes*). Busca `gmail.readonly`, marca
+1. Open the app → **Fuentes** → *Gmail* → pick the JSON file (or paste its content) → **Guardar credencial**.
+2. **Conectar Gmail** → Google opens in your browser → pick your account.
+3. Tick *Ver tus mensajes de correo electrónico y la configuración* (*View your email messages and settings*) →
+   **Continuar**.
+4. Google comes back to a Hunter page in the browser that says whether it connected: close that tab. Hunter's window,
+   which handed Google's page to the browser, asks `GET /gmail/estado` after the press and whenever you come back to
+   it, and reloads itself with the result once Google answered; **Fuentes** shows *Conectado*. **Delete the JSON from
+   Downloads**: the app keeps it in the Keychain.
+
+Google sends its answer to `127.0.0.1`, the Mac Hunter runs on: a Desktop-app credential allows no other address. On
+the phone, Hunter says to connect from the Mac instead of starting a sign-in that would end on an address the phone
+cannot reach.
+
+### Already connected with a project in Testing
+
+If Google disconnects you every 7 days, your project is *En prueba* (*Testing*). Do steps 1 and 2, then in **Fuentes →
+Gmail → Cambiar la credencial** pick the new JSON and connect once more. Google ties a refresh token to the client that
+got it, so saving a different credential also forgets the old token, and Gmail waits to be connected.
+
+### If the console does not offer Personal mode: a project in Testing
+
+1. Create a project at <https://console.cloud.google.com/projectcreate> (*Nombre del proyecto*: `job-search-local`)
+   and check, top left, that it is selected.
+2. Enable the Gmail API (step 2 above).
+3. <https://console.cloud.google.com/auth/overview> → **Comenzar** (*Get started*): *Nombre de la app* `Job search
+   local`, your support and contact email, *Público* (*Audience*) **Externo** (*External*) → **Crear**. Then **Acceso a
+   los datos** (*Data access*) → **Agregar o quitar permisos** (*Add or remove scopes*): tick
    `https://www.googleapis.com/auth/gmail.readonly` → **Actualizar** → **Guardar**.
-6. **Deja la app *En prueba* (*Testing*); no la publiques.** Google ya no deja
-   publicar sin una página de inicio y una política de privacidad en un dominio
-   propio, y para uso personal no hace falta. Menú izquierdo **Público**
-   (*Audience*) → *Usuarios de prueba* (*Test users*) → **Agregar usuarios**
-   (*Add users*) → escribe **exactamente** la dirección de la cuenta con la que
-   vas a entrar, tal como aparece arriba a la derecha en Gmail, con sus puntos
-   si los tiene (`nombre.apellido@gmail.com`, no `nombreapellido@gmail.com`) →
-   **Guardar**. Si la dirección no coincide, Google responde *Acceso bloqueado*
-   (*Access blocked*, `access_denied`) al conectar.
+4. Leave the app *En prueba* (*Testing*). **Público** (*Audience*) → *Usuarios de prueba* (*Test users*) → **Agregar
+   usuarios** (*Add users*): type **exactly** the address you will sign in with, as Gmail shows it top right, dots
+   included (`nombre.apellido@gmail.com`, not `nombreapellido@gmail.com`) → **Guardar**. If it does not match, Google
+   answers *Acceso bloqueado* (*Access blocked*, `access_denied`) when connecting.
+5. **Clientes** (*Clients*) → **Crear cliente** (*Create client*) → **App de escritorio** (*Desktop app*), *Nombre*
+   `job-search` → **Crear** → **Descargar JSON** (*Download JSON*).
+6. Connect as in step 3 above. Google shows *"Google no verificó esta app"*: it is your own app. **Configuración
+   avanzada** (*Advanced*) → **Ir a Job search local (no seguro)**.
 
-   Consecuencia de quedarse *En prueba*: Google revoca el permiso cada 7 días.
-   La app lo detecta y muestra **Reconecta Gmail** en *Oportunidades* y en
-   **Fuentes**; un clic y repites los pasos 5.2 a 5.4 (la credencial sigue en
-   el Llavero, no hay que volver a subir el JSON). Mientras tanto la búsqueda
-   diaria sigue con las demás fuentes y anota que falta reconectar.
+While the project stays in Testing, Google revokes the permission every 7 days. The app detects it and shows
+**Reconecta Gmail** in *Oportunidades* and in **Fuentes**; one click and you repeat the sign-in (the credential stays in
+the Keychain, there is no JSON to upload again). Meanwhile the daily search goes on with the other sources and notes
+that Gmail needs reconnecting.
 
-## 4. Crear la credencial de escritorio
+### If the app does not connect: from the terminal
 
-1. Menú izquierdo **Clientes** (*Clients*) → **Crear cliente** (*Create client*).
-2. *Tipo de aplicación*: **App de escritorio** (*Desktop app*). *Nombre*: `job-search` → **Crear**.
-3. En la ventana que aparece: **Descargar JSON** (*Download JSON*). Queda en
-   Descargas como `client_secret_….json`.
-
-## 5. Conectar desde la app
-
-1. Abre la app → **Fuentes** → *Gmail* → elige el archivo JSON (o pega su
-   contenido) → **Guardar credencial**.
-2. **Conectar Gmail** → se abre Google → elige tu cuenta.
-3. Aparece *"Google no verificó esta app"*: es tu propia app. Toca
-   **Configuración avanzada** (*Advanced*) → **Ir a Job search local (no seguro)**.
-4. Marca la casilla de *Ver tus mensajes de correo electrónico y la configuración* → **Continuar**.
-5. Google regresa a una página de Hunter que dice si conectó; pulsa **Volver a la app** (o vuelve a la ventana de Hunter y recarga con ⌘R) y **Fuentes** muestra *Conectado*. **Borra el JSON de
-   Descargas**: la app ya lo guardó en el Llavero.
-
-### Si la app no conecta: desde la terminal
-
-Mismo resultado, sin pasar por el formulario de la app:
+Same result, without the app's form:
 
 ```sh
 python3 -m tooling.gmail_alerts connect --client-json ~/Downloads/client_secret_….json
 ```
 
-Guarda la credencial en el Llavero, abre Google en el navegador (pasos 5.2 a
-5.4) y escucha la respuesta en `127.0.0.1`. Al terminar imprime
-`connected: …`; la app lo ve en **Fuentes** sin reiniciarse. Para reconectar
-cada semana basta `python3 -m tooling.gmail_alerts connect` (sin
-`--client-json`: la credencial ya está guardada). `gmail_alerts.py status`
-muestra el estado, incluido `needs_reconnect`.
+It keeps the credential in the Keychain, opens Google in the browser (steps 3.2 and 3.3) and listens for the answer on
+`127.0.0.1`. When done it prints `connected: …`; the app shows it in **Fuentes** without a restart. To reconnect later,
+`python3 -m tooling.gmail_alerts connect` is enough (no `--client-json`: the credential is already kept).
+`gmail_alerts.py status` shows the state, `needs_reconnect` included.
 
 ## Opcional: una etiqueta para las alertas
 
@@ -174,6 +181,6 @@ termina sin error; las demás fuentes corren igual.
 token del Llavero. Para revocarlo también del lado de Google:
 <https://myaccount.google.com/connections> → *Job search local* → **Eliminar acceso**.
 
-Si Google revoca el acceso (cada 7 días mientras la app está *En prueba*),
-*Oportunidades* y **Fuentes** muestran **Reconecta Gmail**: un clic, eliges tu
-cuenta y das permiso otra vez.
+If Google revokes the access (every 7 days while a project stays in Testing), *Oportunidades* and **Fuentes** show
+**Reconecta Gmail**: one click, pick your account and grant the permission again. From the phone, reconnect from the
+Mac.
