@@ -4,7 +4,7 @@ Hunter is the product's name, and the name of the repository that builds it.
 
 ## Vision
 
-<!-- vision: author-approved 2026-12-26 -->
+<!-- vision: author-approved 2027-01-01 -->
 
 Hunter exists so that a person looking for work has a private copilot that finds the right jobs, prepares them for every step, and shows how the search is going.
 It serves one job seeker at a time, with their own data on a computer they trust, and anyone they share it with gets the same deal.
@@ -36,7 +36,7 @@ The home screen and the copilot's own tab show cards drawn from the rules the to
 ### Nothing goes out unless the person sends it or permits that one send
 
 The tool never sends a message, follow-up, thank-you note or reply for the person.
-It writes the draft, copies it, opens the company's official page, fills in the company's own form in a browser it drives and leaves it ready, and the person can take control with one click at any moment.
+It writes the draft, copies it, opens the company's official page, fills in the company's own form in a browser it drives and leaves it ready, on a system that keeps its progress between steps it presses only a step's own continue button and never the last one, and the person can take control with one click at any moment.
 An application leaves in one of two ways: the person presses Submit on the company's page, or the person gives a permission for that one role and Hunter presses it.
 After every send, by the person or by Hunter, the tool keeps the exact receipt, and when the person pressed Submit it asks whether they sent it.
 A permission is given only after the person has seen the role's finished case, on a screen that shows that case, never from a notification alone.
@@ -45,18 +45,21 @@ Hunter sends under a permission only when code checks that every condition holds
 If one condition fails, Hunter sends nothing, leaves the application ready for the person's click and says why in one line.
 A system earns sending only after 20 of the person's real applications, at least 10 on that system, in which they corrected no field; the code computes it from the receipts and it is not a setting.
 No standing rule, quota, batch or schedule sends an application: each send traces to one permission for one role.
-Hunter never evades a site's checks or hides that it is automated: it does not solve captchas, rotate emails or fake a human, it never types or stores a company site's password, and it adds no line saying it sent the application.
+Hunter never evades a site's checks or hides that it is automated: it does not solve captchas, rotate emails or fake a human, and it adds no line saying it sent the application.
+Hunter types a company site's password only on that site's own sign-in page, from the Mac's secure storage or the person's password manager, after the person saved it once for that site; it never shows it to a model, a file or a log, never creates an account or accepts a site's terms without the person's click, and never retries a failed sign-in.
 Where the application system's own page forbids automated submission, Hunter fills the form, leaves it ready and does not send; the click is the person's.
 Hunter fills the answers it used to leave to the person, such as consents, work authorization, eligibility and demographic questions, only from text the person saved once by type, shown in its own color for review; salary is saved per role, and a "did you use AI" question is always answered by the person.
 Everything a tailored CV or note claims must come from the master CV.
 The model may suggest something the master CV implies but does not say; it is marked as a guess, and it goes into a CV only after the person confirms it and adds it to the master CV.
 The tool never opens linkedin.com and never automates anything inside LinkedIn; LinkedIn comes in only through the emails LinkedIn sends the person, which are job alerts and recruiter messages, and the person's official contacts export.
 Every other source is read from public job boards, official APIs or the company's own site, never by logging in and never through scraping services.
+Signing in belongs only to filling the person's own application on that company's page, never to finding or reading jobs.
 
 ### Private by default
 
 Personal data stays on the computer where the person's copy runs, encrypted, and never goes into git.
 Passwords and keys stay in the computer's secure storage (the Keychain on a Mac) and are never written into a file, a command or a log.
+A company site's password is kept for that exact site, is read only by the window's own code after the person unlocks it on the computer, and never reaches the server, a model, a log or a receipt.
 Gmail is read-only and limited to job alerts, notes the person emails to themselves, and mail about the person's own hiring processes, including a recruiter's first message.
 A model the person chooses per use may read a hiring-process mail to name its company, role, stage and date; the code keeps only what a quote found in that mail proves, and the mail is never saved.
 Emails are never saved, except offer emails, which are kept on the computer, encrypted, for the negotiation coach.
