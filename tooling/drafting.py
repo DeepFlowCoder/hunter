@@ -327,13 +327,16 @@ def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=N
     key = key or coach.providers.api_key(sel["provider"], keychain)
     passages, allowed, jd_names = _tracer(row, m["master"], m["stories"], m["jd"])
     courteous = lambda text: not any(c["status"] == "flag" for c in claims.check(text, passages, allowed, jd_names))
-    output = coach.logged_call(text, key, via=via, lock=lock, api=api, system=SYSTEM, max_tokens=MAX_OUTPUT,
+    effort = coach.providers.effort("borradores")
+    output = coach.logged_call(text, key, via=via, lock=lock, api=api, system=SYSTEM,
+                               max_tokens=coach.providers.output_ceiling("borradores", sel["model"]),
                                schema=schema(kind), timeout=240, cache=m["cache"], budget_day=budget_day,
                                provider=sel["provider"], model=sel["model"],
-                               validate=lambda answer: _validate(kind, answer, tuple(m.get("questions", ())), courteous))
+                               validate=lambda answer: _validate(kind, answer, tuple(m.get("questions", ())), courteous),
+                               **({"effort": effort} if effort else {}))
     saved = {"id": f"{today}_{kind}_{secrets.token_hex(3)}", "key": row["key"], "kind": kind, "created": today,
              "created_at": dt.datetime.now(dt.timezone.utc).isoformat(), "model": sel["model"],
-             "provider": sel["provider"],
+             "effort": effort, "provider": sel["provider"],
              "variant": m["variant_name"], "base": m["base"], "profile": m["profile"], "lane": m["lane"],
              "stories": {s["label"]: s["id"] for s in m["stories"]}, "context_hash": rec.digest(text),
              "output": output, "edited": {}, "approved": {}}

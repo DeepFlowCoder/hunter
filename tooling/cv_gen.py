@@ -351,13 +351,17 @@ def draft(row, result, snapshot, confirmed, today, *, keychain=None, api=None, l
         text, m = validate_preview(row, result, snapshot, confirmed)
     sel = sel or sr.strict_selection(USE)
     key = key or providers.api_key(sel["provider"], keychain)
-    output = coach.logged_call(text, key, via=via, lock=lock, api=api, system=SYSTEM, max_tokens=MAX_OUTPUT,
+    effort = providers.effort(USE)
+    output = coach.logged_call(text, key, via=via, lock=lock, api=api, system=SYSTEM,
+                               max_tokens=providers.output_ceiling(USE, sel["model"]),
                                schema=SCHEMA, timeout=240, cache=m["cache"], budget_day=budget_day,
-                               provider=sel["provider"], model=sel["model"], validate=_validate)
+                               provider=sel["provider"], model=sel["model"], validate=_validate,
+                               **({"effort": effort} if effort else {}))
     head = header(_masked(m["master"], datos.current()))
     saved = {"id": f"{today}_cv_completo_{secrets.token_hex(3)}", "key": row["key"] if row else MASTER_KEY,
              "kind": KIND, "created": today, "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-             "model": sel["model"], "provider": sel["provider"], "variant": m["variant"], "pages": m["pages"],
+             "model": sel["model"], "effort": effort, "provider": sel["provider"], "variant": m["variant"],
+             "pages": m["pages"],
              "budget": m["budget"], "parent": snapshot.get("source") or "", "context_hash": rec.digest(text),
              "output": output, "edited": {}, "layout": measure(markdown(output, head), m["pages"]), "approved": ""}
     with lock:

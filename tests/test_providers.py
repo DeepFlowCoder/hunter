@@ -253,10 +253,11 @@ def test_catalog_names_and_prices_every_selectable_model_and_older_ones_have_a_c
     priced = {m for p, i in providers.PROVIDERS.items() if providers.uses_key(p) for m in i["models"]}  # the plan has no price
     assert set(providers.CATALOG) == selectable and priced <= set(providers.PRICES)  # PRICES may keep retired models
     assert ui_text.MODELS["deepseek-v4-pro"] == "DeepSeek V4 Pro" and ui_text.MODELS["claude-sonnet-4-6"] == "Sonnet 4.6"
-    assert {m for m, i in providers.CATALOG.items() if "successor" in i} == {"claude-haiku-4-5", "claude-sonnet-4-6"}
+    assert {m for m, i in providers.CATALOG.items() if "successor" in i} == {
+        "claude-haiku-4-5", "claude-sonnet-4-6", "claude-sonnet-5-5", "claude-opus-5-5"}
     for model, info in providers.CATALOG.items():
         if "successor" in info:
-            assert providers.estimate("borradores", "anthropic", info["successor"]) < providers.estimate("borradores", "anthropic", model)
+            assert providers.estimate("borradores", "anthropic", info["successor"]) <= providers.estimate("borradores", "anthropic", model)
 
 
 def test_ajustes_lists_one_row_per_use_with_name_tag_and_cents(running):
@@ -320,7 +321,7 @@ def test_older_models_stay_folded_unless_the_chosen_one_is_older(running):
     summary = _summary(drafts)
     assert "<details class=older open>" in drafts and "Sonnet 4.6" in summary and "Anterior" in summary
     assert _checked(drafts) == "anthropic|claude-sonnet-4-6" and _factory(drafts) == "anthropic|claude-sonnet-5-5"
-    assert "Sonnet 5.5, más nuevo, cuesta 7 ¢ por borrador." in drafts
+    assert "Sonnet 5.6, más nuevo, cuesta 7 ¢ por borrador." in drafts
     assert drafts.count("De fábrica") == 1
 
 
@@ -332,9 +333,9 @@ def test_drafts_and_interviews_ship_with_the_newest_sonnet_the_screen_recommends
         row = _row(page, name)
         summary = _summary(row)
         assert "<b>Sonnet 5.5</b>" in summary and "Equilibrado" in summary and cents in summary
-        assert "Anterior" not in summary and "<details class=older>" in row
+        assert "Anterior" not in summary and "<details class=older open>" in row  # 5.5 has a successor now: the chosen model opens its group
         assert _checked(row) == _factory(row) == "anthropic|claude-sonnet-5-5"
-    assert "más nuevo" not in page.split("Modelos de IA</h3>")[1].split("Claves de Anthropic")[0]
+    assert "Sonnet 5.6, más nuevo, cuesta 7 ¢ por borrador." in _row(page, "Borradores")  # 5.5 → 5.6, same price
 
 
 def test_ajustes_shows_a_deepseek_choice_with_its_warning(running):

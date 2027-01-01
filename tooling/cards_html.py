@@ -635,20 +635,35 @@ def _cost(use, provider, model):
     return "en tu plan" if provider == "claude_plan" else ui_text.cents(providers.estimate(use, provider, model))
 
 
+def _fine_print(use, model):
+    """What a model's row must say before it can be chosen: a 30-day retention requirement and, for the dearest, what a
+    case reserves against the daily budget."""
+    parts = []
+    if model in providers.RETENTION_30_DAYS:
+        parts.append("Anthropic guarda 30 días lo que envías.")
+    if "uses" in providers.CATALOG[model]:
+        reserve = providers.case_reserve(model)
+        if reserve is not None:
+            daily = second_reader.DEFAULT_DAILY_USD
+            parts.append(f"Un caso reserva cerca de US${reserve:.2f} frente al presupuesto diario de US${daily:.2f}; "
+                         "nunca es modelo de fábrica.")
+    return " ".join(parts)
+
+
 def _option(use, provider, model, chosen):
     info = providers.CATALOG[model]
     factory = " " + _chip("De fábrica") if second_reader.factory_model(use) == model and provider == "anthropic" else ""
     return (f"<label class=opt><input type=radio name=opcion value=\"{_e(provider)}|{_e(model)}\""
             f"{' checked' if chosen else ''}><span class=opt-t><b>{_e(info['name'])}</b> · {_e(info['tag'])}{factory}</span>"
             f"<span class=opt-c>{_e(_cost(use, provider, model))}</span>"
-            f"<span class='opt-l hint'>{_e(info['line'])}</span></label>")
+            f"<span class='opt-l hint'>{_e((info['line'] + ' ' + _fine_print(use, model)).strip())}</span></label>")
 
 
 def _options(use, sel):
     out = []
     for group, title, warn, owner in GROUPS:
         models = [(p, m) for p, i in providers.PROVIDERS.items() if providers.accepts(p, use)
-                  for m in i["models"] if _group(m) == group]
+                  for m in i["models"] if _group(m) == group and providers.offers(p, m, use)]
         if not models:
             continue
         body = "".join(_option(use, p, m, (p, m) == (sel["provider"], sel["model"])) for p, m in models)
