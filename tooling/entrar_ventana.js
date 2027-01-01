@@ -194,7 +194,9 @@ function describe() {
     const pair = createPair(pws);
     return pair ? { tipo: "crear", correo: pair.mail.value.trim(), reglas: rules(pws, pair.root) } : { tipo: "ninguno" };
   }
-  if (pws.length === 0 && [...document.forms].some((form) => accountFields(form).length)) return { tipo: "dos_pasos" };
+  // A password field that is on show but cannot be typed into is no proof of a first step: only a page with no password field at all is one.
+  const passwordShown = [...document.querySelectorAll("input")].some((el) => el.type === "password" && visible(el));
+  if (pws.length === 0 && !passwordShown && [...document.forms].some((form) => accountFields(form).length)) return { tipo: "dos_pasos" };
   return { tipo: "ninguno" };
 }
 

@@ -312,7 +312,10 @@ def test_a_button_is_judged_by_the_words_it_shows_never_by_its_submit_value(entr
 def test_a_password_disabled_by_its_fieldset_is_no_field_to_type_into(entrar_chrome):
     page, world = open_page(entrar_chrome, "entrar-base.html")
     page.eval("const pw = document.getElementById('pw'); const fs = document.createElement('fieldset'); fs.disabled = true; pw.replaceWith(fs); fs.append(pw)")
-    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] != "entro"
+    holds = run(page, world, "leer")["tipo"] == "ninguno"  # neither a first step (no pause, no «two steps» line) nor a sign-in
+    assert holds
+    got = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"]
+    holds = got == "sin_campo"
     assert holds
     holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
     assert holds
