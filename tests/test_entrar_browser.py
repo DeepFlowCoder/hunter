@@ -7,6 +7,7 @@ rules in both fields, and Create Account stays the person's.
 """
 import json
 import re
+import time
 
 import pytest
 
@@ -44,7 +45,8 @@ def values(page):
 
 def test_it_types_into_the_visible_field_and_presses_sign_in_once_and_never_touches_what_only_robots_see(chrome):
     page, world = open_page(chrome, "entrar-base.html")
-    assert run(page, world, "leer")["tipo"] == "entrar"
+    holds = run(page, world, "leer")["tipo"] == "entrar"
+    assert holds
     answer = run(page, world, "entrar", SECRET, "ana@example.com")
     assert answer == {"resultado": "entro"}
     assert page.eval("window.pressed") == 1 and page.eval("window.created") == 0
@@ -63,32 +65,42 @@ def test_it_types_into_the_visible_field_and_presses_sign_in_once_and_never_touc
 def test_a_form_that_sends_elsewhere_or_by_get_gets_nothing_typed(chrome, change):
     page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
     page.eval(f"(() => {{ const f = document.getElementById('f'); {change}; }})()")
-    assert run(page, world, "leer")["tipo"] == "sin_boton"
-    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_boton"
-    assert values(page)["pw"] == "" and (page.eval("window.pressed") or 0) == 0
+    holds = run(page, world, "leer")["tipo"] == "sin_boton"
+    assert holds
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_boton"
+    assert holds
+    holds = values(page)["pw"] == "" and (page.eval("window.pressed") or 0) == 0
+    assert holds
 
 
 def test_a_page_with_no_form_has_no_sign_in_and_a_page_that_changes_after_typing_is_pressed_never(chrome):
     page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
     page.eval("(() => { const f = document.getElementById('f'); f.replaceWith(...f.childNodes); })()")
-    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_boton" and values(page)["pw"] == ""
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_boton" and values(page)["pw"] == ""
+    assert holds
     page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
     page.eval("document.getElementById('pw').addEventListener('input', () => document.getElementById('go').remove())")
-    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "sin_pulsar"}
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "sin_pulsar"}
+    assert holds
     assert (page.eval("window.pressed") or 0) == 0  # the password reached its field: the line says so
-    assert values(page)["pw"] == SECRET  # and that is what the outcome word stands for
+    holds = values(page)["pw"] == SECRET  # and that is what the outcome word stands for
+    assert holds
     page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
     page.eval("document.getElementById('email').addEventListener('input', () => document.getElementById('go').remove())")
-    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "tras_correo"}
-    assert values(page)["pw"] == "" and values(page)["email"] == "ana@example.com"  # the email is written, the password is not
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "tras_correo"}
+    assert holds
+    holds = values(page)["pw"] == "" and values(page)["email"] == "ana@example.com"  # the email is written, the password is not
+    assert holds
     page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
     page.eval("document.body.insertAdjacentHTML('beforeend', '<button type=submit form=f formmethod=get id=out>Sign In</button>')")
-    assert run(page, world, "leer")["tipo"] == "sin_boton"  # a second Sign In attached from outside the tag is not the one Sign In
+    holds = run(page, world, "leer")["tipo"] == "sin_boton"  # a second Sign In attached from outside the tag is not the one Sign In
+    assert holds
 
 
 def test_the_robot_only_fields_stay_empty_and_the_account_goes_only_into_an_empty_visible_field(chrome):
     page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
-    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_respuesta"
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_respuesta"
+    assert holds
     found = values(page)
     assert found["pw"] == SECRET and found["email"] == "ana@example.com"  # an empty visible email gets the saved account
     assert found["hp"] == "" and found["ghost"] == "" and found["hidden_pw"] == ""
@@ -98,11 +110,14 @@ def test_the_robot_only_fields_stay_empty_and_the_account_goes_only_into_an_empt
 def test_a_page_that_already_shows_another_email_is_left_alone(chrome):
     page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
     page.eval("document.getElementById('email').value = 'otra@example.com'")
-    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "otra_cuenta"}
-    assert values(page)["pw"] == "" and values(page)["email"] == "otra@example.com" and (page.eval("window.pressed") or 0) == 0
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "otra_cuenta"}
+    assert holds
+    holds = values(page)["pw"] == "" and values(page)["email"] == "otra@example.com" and (page.eval("window.pressed") or 0) == 0
+    assert holds
     page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
     page.eval("document.getElementById('email').value = 'Ana@Example.com'")  # the same account, written differently
-    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_respuesta" and page.eval("window.pressed") == 1
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_respuesta" and page.eval("window.pressed") == 1
+    assert holds
 
 
 @pytest.mark.parametrize("hide", [
@@ -113,50 +128,63 @@ def test_a_page_that_already_shows_another_email_is_left_alone(chrome):
 def test_a_password_field_only_robots_or_nobody_can_use_is_never_typed_into(chrome, hide):
     page, world = open_page(chrome, "entrar-base.html")
     page.eval(hide)
-    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] in ("sin_campo", "dos_pasos")
-    assert all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] in ("sin_campo", "dos_pasos")
+    assert holds
+    holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
+    assert holds
 
 
 def test_only_a_sign_in_button_of_the_passwords_own_form_that_sends_to_this_page_is_pressed(chrome):
     page, world = open_page(chrome, "entrar-base.html")
     page.eval("document.getElementById('go').remove(); document.body.insertAdjacentHTML('beforeend', "
               "'<form id=other><button type=submit id=elsewhere>Sign In</button></form>')")
-    assert run(page, world, "leer")["tipo"] == "sin_boton"  # the only Sign In belongs to another form
+    holds = run(page, world, "leer")["tipo"] == "sin_boton"  # the only Sign In belongs to another form
+    assert holds
     page, world = open_page(chrome, "entrar-base.html")
     page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=other2></form>'); "
               "document.getElementById('go').setAttribute('form', 'other2')")  # inside the form, but owned by another
-    assert run(page, world, "leer")["tipo"] == "sin_boton"
+    holds = run(page, world, "leer")["tipo"] == "sin_boton"
+    assert holds
     page, world = open_page(chrome, "entrar-base.html")
     page.eval("document.getElementById('go').remove(); document.body.insertAdjacentHTML('beforeend', "
               "'<form id=other><button type=submit id=elsewhere>Sign In</button></form>')")
-    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_boton" and values(page)["pw"] == ""
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_boton" and values(page)["pw"] == ""
+    assert holds
     page, world = open_page(chrome, "entrar-base.html")
     page.eval("document.getElementById('f').action = 'https://evil.example/collect'")
-    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_boton"
-    assert values(page)["pw"] == "" and (page.eval("window.pressed") or 0) == 0
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_boton"
+    assert holds
+    holds = values(page)["pw"] == "" and (page.eval("window.pressed") or 0) == 0
+    assert holds
 
 
 def test_a_code_or_an_error_already_on_the_page_stops_it_even_beside_a_password(chrome):
     page, world = open_page(chrome, "entrar-base.html")
     page.eval("document.getElementById('f').insertAdjacentHTML('beforeend', '<input name=otp autocomplete=one-time-code aria-label=\"Verification code\">')")
-    assert run(page, world, "leer")["tipo"] == "codigo"
-    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "codigo"} and values(page)["pw"] == ""
+    holds = run(page, world, "leer")["tipo"] == "codigo"
+    assert holds
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "codigo"} and values(page)["pw"] == ""
+    assert holds
     page, world = open_page(chrome, "entrar-base.html")
     page.eval("document.body.insertAdjacentHTML('beforeend', '<div role=alert>The email or password is incorrect.</div>')")
-    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "error"}
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "error"}
+    assert holds
     assert (page.eval("window.pressed") or 0) == 0
 
 
 def test_the_second_call_of_a_load_presses_nothing(chrome):
     page, world = open_page(chrome, "entrar-base.html", "?modo=mal")
-    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "error"}
-    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "sin_respuesta"}
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "error"}
+    assert holds
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "sin_respuesta"}
+    assert holds
     assert page.eval("window.pressed") == 1
 
 
 def test_a_code_after_sign_in_is_reported_and_the_page_is_left_alone(chrome):
     page, world = open_page(chrome, "entrar-base.html", "?modo=codigo")
-    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "codigo"}
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "codigo"}
+    assert holds
     assert page.eval("window.pressed") == 1
 
 
@@ -164,9 +192,12 @@ def test_a_code_after_sign_in_is_reported_and_the_page_is_left_alone(chrome):
                                         ("entrar-dos-pasos.html", "dos_pasos")])
 def test_a_page_that_is_not_a_plain_password_sign_in_is_never_typed_into(chrome, name, kind):
     page, world = open_page(chrome, name)
-    assert run(page, world, "leer")["tipo"] == kind
-    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == kind
-    assert all(not v for v in values(page).values())
+    holds = run(page, world, "leer")["tipo"] == kind
+    assert holds
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == kind
+    assert holds
+    holds = all(not v for v in values(page).values())
+    assert holds
     assert (page.eval("window.pressed") or 0) == 0
 
 
@@ -179,12 +210,18 @@ def test_a_create_account_page_gets_a_password_that_meets_its_stated_rules_in_bo
     proposal = run(page, world, "proponer")
     key = proposal["clave"]
     assert len(key) >= 12 and re.search(r"[A-Z]", key) and re.search(r"[a-z]", key) and re.search(r"\d", key) and re.search(r"[!@#$%^&*_-]", key)
-    assert all(not v for v in values(page).values() if v != "ana@example.com")  # proposing types nothing
-    assert run(page, world, "comprobar", key, "ana@example.com") == {"resultado": "ok"}
-    assert run(page, world, "poner", key, "otra@example.com") == {"resultado": "no_creada"}  # the email is not the one offered
-    assert run(page, world, "comprobar", "short", "ana@example.com") == {"resultado": "no_creada"}  # a value the page's rules refuse
-    assert all(not v for v in values(page).values() if v != "ana@example.com")
-    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "creada"}
+    holds = all(not v for v in values(page).values() if v != "ana@example.com")  # proposing types nothing
+    assert holds
+    holds = run(page, world, "comprobar", key, "ana@example.com") == {"resultado": "ok"}
+    assert holds
+    holds = run(page, world, "poner", key, "otra@example.com") == {"resultado": "no_creada"}  # the email is not the one offered
+    assert holds
+    holds = run(page, world, "comprobar", "short", "ana@example.com") == {"resultado": "no_creada"}  # a value the page's rules refuse
+    assert holds
+    holds = all(not v for v in values(page).values() if v != "ana@example.com")
+    assert holds
+    holds = run(page, world, "poner", key, "ana@example.com") == {"resultado": "creada"}
+    assert holds
     found = values(page)
     assert found["pw"] == key and found["pw2"] == key and found["hp_field"] == ""
     assert page.eval("window.created") == 0
@@ -193,55 +230,70 @@ def test_a_create_account_page_gets_a_password_that_meets_its_stated_rules_in_bo
 def test_a_short_maximum_and_a_page_that_is_not_a_create_page_give_no_password(chrome):
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('pw').maxLength = 6")
-    assert run(page, world, "proponer") == {"resultado": "no_creada"}
+    holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert holds
     page, world = open_page(chrome, "entrar-base.html")
-    assert run(page, world, "proponer") == {"resultado": "no_creada"}
-    assert run(page, world, "poner", SECRET) == {"resultado": "no_creada"}
-    assert values(page)["pw"] == ""
+    holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert holds
+    holds = run(page, world, "poner", SECRET) == {"resultado": "no_creada"}
+    assert holds
+    holds = values(page)["pw"] == ""
+    assert holds
 
 
 def test_two_password_fields_are_a_create_account_only_in_one_form_with_an_email_and_no_password_change(chrome):
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'")
-    assert run(page, world, "leer")["tipo"] == "crear"
+    holds = run(page, world, "leer")["tipo"] == "crear"
+    assert holds
     page.eval("document.getElementById('pw2').setAttribute('form', 'nowhere'); "
               "document.body.insertAdjacentHTML('beforeend', '<form id=x></form>'); document.getElementById('x').append(document.getElementById('pw2'))")
-    assert run(page, world, "leer")["tipo"] == "ninguno"  # the two fields belong to different forms
-    assert run(page, world, "proponer") == {"resultado": "no_creada"}
+    holds = run(page, world, "leer")["tipo"] == "ninguno"  # the two fields belong to different forms
+    assert holds
+    holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert holds
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.body.insertAdjacentHTML('beforeend', '<p>Enter your current password and change password</p>')")
-    assert run(page, world, "leer")["tipo"] == "ninguno"
+    holds = run(page, world, "leer")["tipo"] == "ninguno"
+    assert holds
 
 
 def test_a_rule_the_script_cannot_check_is_never_offered_a_password_and_a_page_that_changes_after_the_offer_is_not_written(chrome):
     for words in ["The password must not contain your email.", "It must be exactly 8 characters.", "Password length: 10–12 characters.", "Use at least 2 numbers.", "No consecutive repeated characters."]:
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>{words}</p>')")
-        assert run(page, world, "proponer") == {"resultado": "no_creada"}, words
+        holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert holds, words
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'")
     key = run(page, world, "proponer")["clave"]
     page.eval("document.getElementById('pw').maxLength = 12; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>Use at most 10 characters.</p>')")
-    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "no_creada"}  # the page now says something else
-    assert values(page)["pw"] == ""
+    holds = run(page, world, "poner", key, "ana@example.com") == {"resultado": "no_creada"}  # the page now says something else
+    assert holds
+    holds = values(page)["pw"] == ""
+    assert holds
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'")
     key = run(page, world, "proponer")["clave"]
     page.eval("document.getElementById('pw').addEventListener('input', () => { document.getElementById('pw2').style.display = 'none'; })")
     # The first field's events hid the second: the first holds the password, and that is said instead of «nothing written».
-    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "parcial"}
-    assert values(page)["pw"] == key and values(page)["pw2"] == ""
+    holds = run(page, world, "poner", key, "ana@example.com") == {"resultado": "parcial"}
+    assert holds
+    holds = values(page)["pw"] == key and values(page)["pw2"] == ""
+    assert holds
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'")
     key = run(page, world, "proponer")["clave"]
     page.eval("""document.getElementById('pw').addEventListener('input', () => { const f = document.getElementById('f'), c = document.getElementById('pw2').cloneNode(true);
       document.getElementById('pw2').replaceWith(c); });""")
-    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}  # another control took the place of the second: nothing can be certified
+    holds = run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}  # another control took the place of the second: nothing can be certified
+    assert holds
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'")
     key = run(page, world, "proponer")["clave"]
     page.eval("document.getElementById('f').insertAdjacentHTML('beforeend', '<p>The password must not contain your email.</p>')")
-    assert run(page, world, "comprobar", key, "ana@example.com") == {"resultado": "no_creada"}  # a condition it cannot check appeared
+    holds = run(page, world, "comprobar", key, "ana@example.com") == {"resultado": "no_creada"}  # a condition it cannot check appeared
+    assert holds
 
 
 def test_a_password_rule_the_script_cannot_read_or_meet_gives_no_password(chrome):
@@ -250,10 +302,12 @@ def test_a_password_rule_the_script_cannot_read_or_meet_gives_no_password(chrome
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval("document.getElementById('email').value = 'ana@example.com'")
         page.eval(change)
-        assert run(page, world, "proponer") == {"resultado": "no_creada"}, change
+        holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert holds, change
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw2').maxLength = 13")
-    assert len(run(page, world, "proponer")["clave"]) <= 13  # the second field's own limit counts too
+    holds = len(run(page, world, "proponer")["clave"]) <= 13  # the second field's own limit counts too
+    assert holds
 
 
 BRIDGE = (EXTENSION.parent / "tooling" / "puente_ventana.js").read_text(encoding="utf-8")
@@ -301,14 +355,17 @@ def test_a_sign_up_form_with_any_control_that_sends_elsewhere_is_left_to_the_per
                   '<button type=submit formmethod=get>Continuar</button>']:
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '{extra}')")
-        assert run(page, world, "leer") == {"tipo": "ninguno"}, extra
-        assert run(page, world, "proponer") == {"resultado": "no_creada"}
+        holds = run(page, world, "leer") == {"tipo": "ninguno"}
+        assert holds, extra
+        holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert holds
 
 
 def test_an_image_button_that_sends_elsewhere_leaves_the_sign_up_to_the_person(chrome):
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<input type=image src=data: formaction=\"https://evil.example/x\">')")
-    assert run(page, world, "leer") == {"tipo": "ninguno"}
+    holds = run(page, world, "leer") == {"tipo": "ninguno"}
+    assert holds
 
 
 def test_a_second_field_that_is_replaced_by_its_own_events_is_not_declared_created(chrome):
@@ -317,41 +374,50 @@ def test_a_second_field_that_is_replaced_by_its_own_events_is_not_declared_creat
     key = run(page, world, "proponer")["clave"]
     page.eval("""document.getElementById('pw2').addEventListener('input', () => { const c = document.getElementById('pw').cloneNode(true);
       document.getElementById('pw').replaceWith(c); });""")
-    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}
+    holds = run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}
+    assert holds
 
 
 def test_a_password_only_page_is_the_later_step_of_a_staged_sign_in_and_stays_manual(chrome):
     page, world = open_page(chrome, "entrar-base.html")
     page.eval("document.querySelectorAll('input:not([type=password])').forEach((el) => el.remove())")
-    assert run(page, world, "leer") == {"tipo": "dos_pasos"}
-    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "dos_pasos"}
-    assert values(page)["pw"] == ""
+    holds = run(page, world, "leer") == {"tipo": "dos_pasos"}
+    assert holds
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "dos_pasos"}
+    assert holds
+    holds = values(page)["pw"] == ""
+    assert holds
 
 
 def test_a_count_of_ten_digits_is_a_condition_it_cannot_check(chrome):
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>Use at least 10 digits.</p>')")
-    assert run(page, world, "proponer") == {"resultado": "no_creada"}
+    holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert holds
 
 
 def test_a_page_that_states_a_condition_the_script_cannot_check_gives_no_password(chrome):
     for sentence in ["Password must include a tilde (~).", "Your password should contain a vowel.", "La contraseña debe incluir un emoji."]:
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(f"<p>{sentence}</p>") + ")")
-        assert run(page, world, "proponer") == {"resultado": "no_creada"}, sentence
+        holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert holds, sentence
     page, world = open_page(chrome, "entrar-crear.html")  # the page's own stated rules (length, a letter, a number, a symbol) are all checked
     page.eval("document.getElementById('email').value = 'ana@example.com'")
-    assert run(page, world, "proponer")["resultado"] == "propuesta"
+    holds = run(page, world, "proponer")["resultado"] == "propuesta"
+    assert holds
 
 
 def test_a_sign_sentence_or_a_figure_nobody_checks_gives_no_password_and_a_postal_code_is_no_sign_in_code(chrome):
     for sentence in ["Password must include +.", "Password must contain 24 digits.", "Password must be 8-64 long."]:
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(f"<p>{sentence}</p>") + ")")
-        assert run(page, world, "proponer") == {"resultado": "no_creada"}, sentence
+        holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert holds, sentence
     page, world = open_page(chrome, "entrar-base.html")
     page.eval("document.getElementById('f').insertAdjacentHTML('beforeend', '<input name=\"codigo_postal\" type=text>')")
-    assert run(page, world, "leer") == {"tipo": "entrar"}  # «código postal» is not a code prompt
+    holds = run(page, world, "leer") == {"tipo": "entrar"}  # «código postal» is not a code prompt
+    assert holds
 
 
 TYPES = "window.types = []; window.asked = []; window.webkit = {messageHandlers: {hunter: {postMessage: (m) => { window.types.push(m.type); if (m.type === 'entrar') window.asked.push(m.paso); return Promise.resolve({ok: false, quiet: true}); }}}};"
@@ -382,7 +448,8 @@ def test_two_stated_minimums_or_a_bare_sign_give_no_password(chrome):
     for sentence in ["Password must include ?", "At least 8 characters. At least 12 characters."]:
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(f"<p>{sentence}</p>") + ")")
-        assert run(page, world, "proponer") == {"resultado": "no_creada"}, sentence
+        holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert holds, sentence
 
 
 def moved_form_page(chrome):
@@ -400,7 +467,8 @@ def moved_form_page(chrome):
 
 def test_both_fields_moved_together_into_another_form_are_never_certified_as_one_field(chrome):
     page, world, key = moved_form_page(chrome)
-    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}
+    holds = run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}
+    assert holds
     # Observed, not inferred from the word: the second field was never written and no control of either form was pressed or sent.
     untouched = page.eval("document.getElementById('pw2').value") == "" and page.eval("window.created") == 0 and page.eval("window.pressedAny") == 0
     assert untouched
@@ -487,9 +555,15 @@ def test_a_challenge_notice_already_on_the_panel_survives_a_fill_that_stops_at_t
     page.eval("HunterPuente.result('Aviso que debe quedarse en el panel.')")
     if challenge:
         page.eval(CHALLENGE)
+    before = panel_texts(page)
     page.eval("window.releaseAttach()")  # the pending hand-off ends now, so the fill goes on (or stops) from here
-    # Bounded by the page itself: as soon as the agent is asked, or after at most one second of short ticks.
-    page.eval("new Promise((done) => { let n = 0; const t = setInterval(() => { if (window.types.includes('agent') || ++n >= 40) { clearInterval(t); done(); } }, 25); })", wait=True)
+    # The fill is over when the agent is asked (ordinary page) or when the panel shows the new summary (a challenge); bounded at five seconds.
+    for _ in range(200):
+        if "agent" in page.eval("window.types") or panel_texts(page) != before:
+            break
+        time.sleep(0.025)
+    finished = "agent" in page.eval("window.types") or panel_texts(page) != before  # the fill really went on, or stopped and redrew the panel
+    assert finished
     asked = "agent" in page.eval("window.types")  # with the agent enabled, an ordinary fill goes on to ask it
     assert asked is (not challenge)
     assert ("Aviso que debe quedarse en el panel." in panel_texts(page)) or not challenge
@@ -519,16 +593,21 @@ def test_a_page_that_adds_a_second_password_field_after_the_email_is_never_press
     page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
     page.eval(COUNT)
     page.eval("document.getElementById('email').addEventListener('input', () => document.getElementById('f').insertAdjacentHTML('beforeend', '<input type=password name=extra>'), { once: true })")
-    assert run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "tras_correo"
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "tras_correo"
+    assert holds
     untouched = page.eval("window.pressedAny") == 0 and (page.eval("window.pressed") or 0) == 0
     assert untouched
+    typed = page.eval("[document.getElementById('pw'), document.querySelector('[name=extra]')].map((el) => el && el.value)")
+    empty = typed == ["", ""]  # the password reached neither of the two fields
+    assert empty
 
 
 def test_a_page_that_changes_the_password_after_it_was_typed_is_never_pressed(chrome):
     page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
     page.eval(COUNT)
     page.eval("document.getElementById('pw').addEventListener('input', () => { document.getElementById('pw').value = ''; })")
-    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "sin_pulsar"}
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "sin_pulsar"}
+    assert holds
     untouched = page.eval("window.pressedAny") == 0 and (page.eval("window.pressed") or 0) == 0
     assert untouched
 
@@ -536,32 +615,41 @@ def test_a_page_that_changes_the_password_after_it_was_typed_is_never_pressed(ch
 def test_a_requirement_written_in_a_label_a_legend_or_a_copy_is_never_skipped(chrome):
     for html in ["<label>Password must include a tilde (~)</label>",
                  "<p>Password requirements:</p><p>One uppercase letter</p><legend>A tilde (~)</legend>",
-                 "<p>Password requirements:</p><p>One uppercase letter</p><p>A tilde (~)</p><label for=pw>A tilde (~)</label>"]:
+                 "<p>Password requirements:</p><p>One uppercase letter</p><p>A tilde (~)</p><label for=pw>A tilde (~)</label>",
+                 "<p>Password requirements:</p><p>One uppercase letter</p><label for=pw>A tilde (~)</label>",
+                 "<p>Password requirements:</p><p>One uppercase letter</p><a href=#x>A tilde (~)</a>"]:
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval("document.querySelector('#f p')?.remove(); document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(html) + ")")
-        assert run(page, world, "proponer") == {"resultado": "no_creada"}, html
+        holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert holds, html
 
 
 def test_a_requirements_block_is_read_whole_and_a_zero_maxlength_gives_no_password(chrome):
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>Password requirements:<br>A tilde (~)</p>')")
-    assert run(page, world, "proponer") == {"resultado": "no_creada"}  # the line after the heading has no cue word of its own
+    holds = run(page, world, "proponer") == {"resultado": "no_creada"}  # the line after the heading has no cue word of its own
+    assert holds
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.querySelector('#f p').remove(); document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', "
               "'<p>Password requirements:<br>At least 12 characters<br>One uppercase letter<br>One number<br>One special character</p>')")
-    assert run(page, world, "proponer")["resultado"] == "propuesta"  # a block fully explained is still offered
+    holds = run(page, world, "proponer")["resultado"] == "propuesta"  # a block fully explained is still offered
+    assert holds
     page, world = open_page(chrome, "entrar-crear.html")  # a paragraph break between the heading and its first condition keeps the block open
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', "
               "'<p>Password requirements:</p><p>A tilde (~)</p>')")
-    assert run(page, world, "proponer") == {"resultado": "no_creada"}
+    holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert holds
     page, world = open_page(chrome, "entrar-crear.html")  # a second paragraph break inside the list keeps reading it
     page.eval("document.querySelector('#f p').remove(); document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', "
               "'<p>Password requirements:</p><p>One uppercase letter</p><p>A tilde (~)</p>')")
-    assert run(page, world, "proponer") == {"resultado": "no_creada"}
+    holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert holds
     page, world = open_page(chrome, "entrar-crear.html")  # a form read only up to the limit is never taken as fully read
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', "
               "'<p>' + 'word '.repeat(1300) + '</p>')")
-    assert run(page, world, "proponer") == {"resultado": "no_creada"}
+    holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert holds
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').setAttribute('maxlength', '0')")
-    assert run(page, world, "proponer") == {"resultado": "no_creada"}
+    holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert holds
