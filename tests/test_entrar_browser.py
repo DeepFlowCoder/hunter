@@ -48,9 +48,11 @@ def test_it_types_into_the_visible_field_and_presses_sign_in_once_and_never_touc
     holds = run(page, world, "leer")["tipo"] == "entrar"
     assert holds
     answer = run(page, world, "entrar", SECRET, "ana@example.com")
-    assert answer == {"resultado": "entro"}
+    entered = answer == {"resultado": "entro"}
+    assert entered
     assert page.eval("window.pressed") == 1 and page.eval("window.created") == 0
-    assert "resultado" in answer and SECRET not in json.dumps(answer)
+    clean = "resultado" in answer and SECRET not in json.dumps(answer)
+    assert clean
 
 
 @pytest.mark.parametrize("change", [
@@ -102,8 +104,10 @@ def test_the_robot_only_fields_stay_empty_and_the_account_goes_only_into_an_empt
     holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_respuesta"
     assert holds
     found = values(page)
-    assert found["pw"] == SECRET and found["email"] == "ana@example.com"  # an empty visible email gets the saved account
-    assert found["hp"] == "" and found["ghost"] == "" and found["hidden_pw"] == ""
+    typed = found["pw"] == SECRET and found["email"] == "ana@example.com"  # an empty visible email gets the saved account
+    assert typed
+    traps_empty = found["hp"] == "" and found["ghost"] == "" and found["hidden_pw"] == ""
+    assert traps_empty
     assert page.eval("window.pressed") == 1
 
 
@@ -209,7 +213,8 @@ def test_a_create_account_page_gets_a_password_that_meets_its_stated_rules_in_bo
     assert seen["reglas"]["min"] == 12 and seen["reglas"]["symbol"] is True
     proposal = run(page, world, "proponer")
     key = proposal["clave"]
-    assert len(key) >= 12 and re.search(r"[A-Z]", key) and re.search(r"[a-z]", key) and re.search(r"\d", key) and re.search(r"[!@#$%^&*_-]", key)
+    strong = len(key) >= 12 and bool(re.search(r"[A-Z]", key) and re.search(r"[a-z]", key) and re.search(r"\d", key) and re.search(r"[!@#$%^&*_-]", key))
+    assert strong
     holds = all(not v for v in values(page).values() if v != "ana@example.com")  # proposing types nothing
     assert holds
     holds = run(page, world, "comprobar", key, "ana@example.com") == {"resultado": "ok"}
@@ -223,7 +228,8 @@ def test_a_create_account_page_gets_a_password_that_meets_its_stated_rules_in_bo
     holds = run(page, world, "poner", key, "ana@example.com") == {"resultado": "creada"}
     assert holds
     found = values(page)
-    assert found["pw"] == key and found["pw2"] == key and found["hp_field"] == ""
+    both = found["pw"] == key and found["pw2"] == key and found["hp_field"] == ""
+    assert both
     assert page.eval("window.created") == 0
 
 
@@ -555,14 +561,18 @@ def test_a_challenge_notice_already_on_the_panel_survives_a_fill_that_stops_at_t
     page.eval("HunterPuente.result('Aviso que debe quedarse en el panel.')")
     if challenge:
         page.eval(CHALLENGE)
-    before = panel_texts(page)
     page.eval("window.releaseAttach()")  # the pending hand-off ends now, so the fill goes on (or stops) from here
-    # The fill is over when the agent is asked (ordinary page) or when the panel shows the new summary (a challenge); bounded at five seconds.
+    # The fill is over when the agent is really asked (ordinary page) or when the panel shows this route's summary: nothing filled and
+    # the one pending CV left to the person (a challenge). Bounded at five seconds.
+    def over():
+        if not challenge:
+            return "agent" in page.eval("window.types")
+        return any("Llené 0" in text and "Te tocan 1" in text for text in panel_texts(page))
     for _ in range(200):
-        if "agent" in page.eval("window.types") or panel_texts(page) != before:
+        if over():
             break
         time.sleep(0.025)
-    finished = "agent" in page.eval("window.types") or panel_texts(page) != before  # the fill really went on, or stopped and redrew the panel
+    finished = over()
     assert finished
     asked = "agent" in page.eval("window.types")  # with the agent enabled, an ordinary fill goes on to ask it
     assert asked is (not challenge)
@@ -582,7 +592,8 @@ def test_a_page_that_moves_the_same_controls_into_another_form_is_never_pressed(
     page.eval(COUNT)
     page.eval(f"document.getElementById('{on}').addEventListener('input', () => {MOVE}, {{ once: true }})")
     answer = run(page, world, "entrar", SECRET, "ana@example.com")
-    assert answer["resultado"] == expected
+    as_expected = answer["resultado"] == expected
+    assert as_expected
     untouched = page.eval("window.pressedAny") == 0 and (page.eval("window.pressed") or 0) == 0
     assert untouched
     has_password = values(page)["pw"] != ""
@@ -622,6 +633,15 @@ def test_a_requirement_written_in_a_label_a_legend_or_a_copy_is_never_skipped(ch
         page.eval("document.querySelector('#f p')?.remove(); document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(html) + ")")
         holds = run(page, world, "proponer") == {"resultado": "no_creada"}
         assert holds, html
+
+
+def test_a_button_that_explains_a_rule_or_hides_a_copy_of_it_never_accounts_for_a_condition(chrome):
+    for html in ["<p>Password requirements:</p><p>One uppercase letter</p><button type=button>A tilde (~)</button>",
+                 "<p>Password requirements:</p><p>One uppercase letter</p><p>A tilde (~)</p><button type=button hidden>A tilde (~)</button>"]:
+        page, world = open_page(chrome, "entrar-crear.html")
+        page.eval("document.querySelector('#f p')?.remove(); document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(html) + ")")
+        refused = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert refused, html
 
 
 def test_a_requirements_block_is_read_whole_and_a_zero_maxlength_gives_no_password(chrome):

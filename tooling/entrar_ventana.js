@@ -148,17 +148,17 @@ const KNOWN = [
 ];
 const FILLER = /^(?:a|an|or|of|to|in|at|be|is|it|as|by|on|password|passwords|must|should|need|needs|required?|requires|requirements?|include|includes|contain|contains|have|has|with|and|the|your|for|new|least|most|one|uppercase|lowercase|upper|lower|letters?|numbers?|digits?|special|symbols?|characters?|chars?|contrase[ñn]a|debe|debes|tener|incluir|incluye|contener|contiene|necesita|requiere|requisitos?|una?|con|los|las|del|para|tu|nueva|caracteres?|car[aá]cter|may[uú]sculas?|min[uú]sculas?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|especial(?:es)?|letras?)$/i;
 // A line that only opens a list of requirements («Password requirements:», «Password must contain:») makes every line after it a
-// requirement too, cue words or not, across paragraph breaks (where the list ends is ambiguous): only the caption of one of the
-// form's own buttons, once per button, is left out.
+// requirement too, cue words or not, across paragraph breaks (where the list ends is ambiguous): only the caption of the form's own
+// visible Create Account button, once per button, is left out.
 const OPENS = /(?:requirements?|requisitos?)\s*:?\s*$|:\s*$/i;
 function unaccounted(words, captions = new Map()) {
   // "waiting": the opener was read and nothing of its list yet, so a blank line between them (a paragraph break) does not end it.
   // "after": the list's body ended at a paragraph break; another paragraph break can sit inside a list, so what follows is read as
-  // part of it unless it is the caption of one of the form's own buttons. Where the list ends is then ambiguous: what is not explained abstains.
+  // part of it unless it is the caption of the form's own visible Create Account button. Where the list ends is then ambiguous: what is not explained abstains.
   let block = false;
   return words.split("\n").some((whole) => {
     const wasBlock = block !== false;
-    // A line that is the caption of one of the form's own buttons is that button's, once per button; any other
+    // A line that is the caption of the form's own visible Create Account button is that button's, once per button; any other
     // line (a heading, a legend, any label or link, a second copy of the same text) is read as part of the list.
     const caption = whole.trim().toLowerCase();
     const own = block === "after" && (captions.get(caption) || 0) > 0 && (captions.set(caption, captions.get(caption) - 1), true);
@@ -190,12 +190,12 @@ function rules(pws, root) {
   // rules() reads one minimum, one maximum and one list of symbols: a page that states two of any of them is not fully understood.
   const lower = words.toLowerCase();
   const twice = [0, 1, 2].some((i) => (lower.match(KNOWN[i]) || []).length > 1);
-  // Only the caption of a button is not part of a list of requirements: one entry per button. A label or a link, even one tied to a
-  // field, is never exempt: a condition is not set aside for being attached to something.
+  // Only the visible Create Account button, whose text is its own action and never a rule, is left out of the list of requirements, once
+  // per such button. Any other text, a button that explains a rule or a hidden one included, is read as a condition or makes it abstain.
   const captions = new Map();
   for (const el of root.querySelectorAll("button, input[type=submit], input[type=button]")) {
-    const text = String(el.innerText || el.value || "").trim().toLowerCase();
-    if (text && !text.includes("\n")) captions.set(text, (captions.get(text) || 0) + 1);
+    const caption = String(el.innerText || el.value || "").trim().toLowerCase();
+    if (shown(el) && CREATE.test(caption)) captions.set(caption, (captions.get(caption) || 0) + 1);
   }
   const closed = pws.some((pw) => pw.maxLength === 0);  // maxlength="0" admits no password at all
   return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || unaccounted(words, captions), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
