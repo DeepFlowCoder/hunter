@@ -63,11 +63,29 @@ extension VentanaFormulario {
         }
     }
 
-    /// The outcome goes to Hunter's server (one line in its use list) and its one line of words comes back for the page.
+    /// The outcome goes to Hunter's server (one line in its use list) and its one line of words comes back for the page. When the
+    /// portal has already moved to another page, the line is shown on the page the window shows now, without pressing anything.
     private func terminarEntrada(_ resultado: String, _ cargaPedida: String, _ responder: @escaping (Any?, String?) -> Void) {
         let pedido: [String: Any] = ["key": clave, "load": cargaPedida, "main": true, "paso": "resultado", "outcome": resultado]
         servidor.pedir("/llenar/ventana/entrar", pedido) { estado, json in
-            responder(estado == 200 ? ["ok": true, "line": (json["line"] as? String) ?? ""] : ["ok": false, "quiet": true], nil)
+            let linea = (json["line"] as? String) ?? ""
+            responder(estado == 200 ? ["ok": true, "line": linea] : ["ok": false, "quiet": true], nil)
+            if estado == 200, !linea.isEmpty, self.carga != cargaPedida { self.mostrarTrasNavegar(linea, 0) }
+        }
+    }
+
+    private func mostrarTrasNavegar(_ linea: String, _ intento: Int) {
+        let esperas: [Double] = [0.8, 2.5, 5.0]
+        guard !cerrada, intento < esperas.count,
+              let datos = try? JSONSerialization.data(withJSONObject: linea, options: [.fragmentsAllowed]),
+              let literal = String(data: datos, encoding: .utf8) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + esperas[intento]) { [weak self] in
+            guard let self = self, !self.cerrada else { return }
+            let guion = "(globalThis.HunterPuente && globalThis.HunterPuente.result) ? (globalThis.HunterPuente.result(\(literal)), true) : false"
+            self.web.evaluateJavaScript(guion, in: nil, in: VentanaFormulario.mundo) { resultado in
+                if case .success(let valor) = resultado, (valor as? Bool) == true { return }
+                self.mostrarTrasNavegar(linea, intento + 1)
+            }
         }
     }
 
@@ -110,31 +128,43 @@ extension VentanaFormulario {
         }
         guard Portales.confirmarCreacion(host) else { terminarEntrada("no_creada", cargaPedida, responder); return }
         guard vigente(host, cargaPedida, marco) else { terminarEntrada("nada", cargaPedida, responder); return }
+        // One change of this portal at a time, shared with Mis portales; held until the Keychain and the list agree.
+        guard Portales.ocupar(host) else { terminarEntrada("nada", cargaPedida, responder); return }
+        func fin(_ palabra: String) { Portales.soltar(host); terminarEntrada(palabra, cargaPedida, responder) }
         correrEntrada(guion, marco, ["modo": "proponer", "clave": NSNull(), "cuenta": NSNull()]) { [weak self] propuesta in
-            guard let self = self, let nueva = propuesta?["clave"] as? String, !nueva.isEmpty, self.vigente(host, cargaPedida, marco) else {
-                self?.terminarEntrada("no_creada", cargaPedida, responder)
+            guard let self = self, let nueva = propuesta?["clave"] as? String, !nueva.isEmpty,
+                  (propuesta?["cuenta"] as? String)?.lowercased() == cuenta.lowercased(), self.vigente(host, cargaPedida, marco) else {
+                fin("no_creada")
                 return
             }
-            // Saved first: if the server no longer says yes, the Keychain refuses, or Hunter cannot note it, nothing is typed.
-            self.reservar(host, cuenta, "crear", cargaPedida) { permitido in
-                guard permitido else { self.terminarEntrada("nada", cargaPedida, responder); return }
-                Portales.cola.async {
-                    let cambio = Portales.guardar(host: host, cuenta: cuenta, clave: nueva)
-                    DispatchQueue.main.async {
-                        guard let cambio = cambio else { self.terminarEntrada("no_guardada", cargaPedida, responder); return }
-                        self.servidor.pedir("/llenar/ventana/portal", ["accion": "guardada", "host": host, "cuenta": cuenta]) { estado, _ in
-                            guard estado == 200, self.vigente(host, cargaPedida, marco) else {
-                                Portales.cola.async { _ = Portales.deshacer(cambio) }
-                                self.terminarEntrada(estado == 200 ? "nada" : "no_guardada", cargaPedida, responder)
-                                return
+            // The page is still offering this very account with rules the password meets, before it is saved and again before it is typed.
+            self.correrEntrada(guion, marco, ["modo": "comprobar", "clave": nueva, "cuenta": cuenta]) { vista in
+                guard vista?["resultado"] as? String == "ok", self.vigente(host, cargaPedida, marco) else { fin("no_creada"); return }
+                // Saved first: if the server no longer says yes, the Keychain refuses, or Hunter cannot note it, nothing is typed.
+                self.reservar(host, cuenta, "crear", cargaPedida) { permitido in
+                    guard permitido else { fin("nada"); return }
+                    Portales.cola.async {
+                        let cambio = Portales.guardar(host: host, cuenta: cuenta, clave: nueva)
+                        DispatchQueue.main.async {
+                            guard let cambio = cambio else { fin("no_guardada"); return }
+                            // Both halves of the pair, the Keychain item and the list entry, go together and are checked.
+                            let deshacerTodo = { (palabra: String) in
+                                Portales.cola.async {
+                                    let quitada = Portales.deshacer(cambio)
+                                    DispatchQueue.main.async {
+                                        self.servidor.pedir("/llenar/ventana/portal", ["accion": "olvidada", "host": host]) { estado, _ in
+                                            fin(quitada && estado == 200 ? palabra : "no_deshecha")
+                                        }
+                                    }
+                                }
                             }
-                            self.correrEntrada(guion, marco, ["modo": "poner", "clave": nueva, "cuenta": cuenta]) { puesta in
-                                if puesta?["resultado"] as? String == "creada" {
-                                    self.terminarEntrada("creada", cargaPedida, responder)
-                                } else {
-                                    Portales.cola.async { _ = Portales.deshacer(cambio) }
-                                    self.servidor.pedir("/llenar/ventana/portal", ["accion": "olvidada", "host": host]) { _, _ in }
-                                    self.terminarEntrada("no_creada", cargaPedida, responder)
+                            self.servidor.pedir("/llenar/ventana/portal", ["accion": "guardada", "host": host, "cuenta": cuenta]) { estado, _ in
+                                guard estado == 200, self.vigente(host, cargaPedida, marco) else {
+                                    deshacerTodo(estado == 200 ? "nada" : "no_guardada")
+                                    return
+                                }
+                                self.correrEntrada(guion, marco, ["modo": "poner", "clave": nueva, "cuenta": cuenta]) { puesta in
+                                    if puesta?["resultado"] as? String == "creada" { fin("creada") } else { deshacerTodo("no_creada") }
                                 }
                             }
                         }

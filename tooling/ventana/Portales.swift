@@ -14,8 +14,8 @@ enum Portales {
     /// What the harness replaces: the tool that reads and writes the Keychain.
     static var seguridad = "/usr/bin/security"
     /// The SHA-256 of tooling/entrar_ventana.js this window runs with a password: the server hands the text out, but only
-    /// this exact text is ever given one (tests/test_portales.py keeps it equal to the file).
-    static let huellaDelGuion = "4b4e0a46c9ad90ccfa6f2873c1520aa18864ea17565fb6c61c516301cfec2cc3"
+    /// this exact text is ever given one (tests/test_enviar_estatico.py keeps it equal to the file).
+    static let huellaDelGuion = "fe949fd13da8c87b6e6363249fd15796c8f479012f3c6ea685dcc2d7165cce2c"
     static func guionFijo(_ texto: String) -> Bool {
         SHA256.hash(data: Data(texto.utf8)).map { String(format: "%02x", $0) }.joined() == huellaDelGuion
     }
@@ -106,7 +106,7 @@ enum Portales {
         let valor = Data(clave.utf8).base64EncodedString()
         let orden = "add-generic-password -U -s \"\(servicio(h))\" -a \"\(c)\" -l \"\(h)\" -j \"Hunter\" -w \"\(valor)\"\n"
         guard orden.utf8.count < 4000, let r = correr(seguridad, ["-i"], entrada: Data(orden.utf8)), r.estado == 0 else { return false }
-        return leer(host: h, cuenta: c) == clave
+        return existe(host: h, cuenta: c) == .presente  // the tool said yes; the value is never read back
     }
 
     enum Presencia { case presente, ausente, incierta }
@@ -147,27 +147,34 @@ enum Portales {
         let host: String, cuenta: String
         let antes: String?          // the value the same email had
         let otraCuenta: String?     // the email it replaces, when the person changed it
-        let otraClave: String?
     }
 
-    /// Saves and reads back; nil (with the old pair kept or restored) when the value was not kept. An item of Hunter's own
-    /// that cannot be read is never overwritten, because it could not be restored.
-    static func guardar(host: String, cuenta: String, clave: String, anterior: String? = nil) -> Cambio? {
+    /// Saves and verifies that the item exists; nil (with the old pair kept or restored) when the value was not kept. The one
+    /// read this makes, of an item already there so that it can be restored, happens only when the caller has just asked for
+    /// Touch ID (`autorizado`); an item that cannot be read, or whose presence is uncertain, is never overwritten.
+    static func guardar(host: String, cuenta: String, clave: String, anterior: String? = nil, autorizado: Bool = false) -> Cambio? {
         guard let (h, c) = clean(host, cuenta), !clave.isEmpty, clave.utf8.count <= 1000, desbloqueado() else { return nil }
-        let antes = leer(host: h, cuenta: c)
-        if antes == nil && existe(host: h, cuenta: c) != .ausente { return nil }
-        var otra: String? = nil, otraClave: String? = nil
-        if let a = anterior, a != c, let valida = cuentaValida(a), valida == a, let v = leer(host: h, cuenta: a) { otra = a; otraClave = v }
+        var antes: String? = nil
+        switch existe(host: h, cuenta: c) {
+        case .ausente: break
+        case .incierta: return nil
+        case .presente:
+            guard autorizado, let previo = leer(host: h, cuenta: c) else { return nil }
+            antes = previo
+        }
+        var otra: String? = nil
+        if let a = anterior, a != c, let valida = cuentaValida(a), valida == a { otra = a }
         guard escribir(h, c, clave) else {
             if let previo = antes { _ = escribir(h, c, previo) } else { borrar(host: h, cuenta: c) }
             return nil
         }
-        return Cambio(host: h, cuenta: c, antes: antes, otraCuenta: otra, otraClave: otraClave)
+        return Cambio(host: h, cuenta: c, antes: antes, otraCuenta: otra)
     }
 
-    /// The server noted the save: the item of an email the person replaced can go.
-    static func confirmar(_ cambio: Cambio) {
-        if let otra = cambio.otraCuenta { borrar(host: cambio.host, cuenta: otra) }
+    /// The server noted the save: the item of an email the person replaced goes, and only a verified removal is success.
+    static func confirmar(_ cambio: Cambio) -> Bool {
+        guard let otra = cambio.otraCuenta else { return true }
+        return borrar(host: cambio.host, cuenta: otra)
     }
 
     /// The save could not be noted: the Keychain goes back to what it held; false when it could not.
@@ -176,4 +183,10 @@ enum Portales {
         if let previo = cambio.antes { return escribir(cambio.host, cambio.cuenta, previo) }
         return borrar(host: cambio.host, cuenta: cambio.cuenta)
     }
+
+    /// One change of a portal at a time across the window: Guardar, Reemplazar, Olvidar and a new account of the same host
+    /// wait for each other until the Keychain and Hunter's list agree. Main thread only.
+    static var ocupados = Set<String>()
+    static func ocupar(_ host: String) -> Bool { ocupados.insert(host).inserted }
+    static func soltar(_ host: String) { ocupados.remove(host) }
 }

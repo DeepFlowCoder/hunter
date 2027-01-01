@@ -456,10 +456,17 @@ companies share (Greenhouse, Lever, Ashby) cannot tell whose account a password 
 - **Once.** Before the press the window asks the server to reserve it: the host is paused first, so no reload, other window, lost result or
   navigation ever makes a second try; **Reanudar** or replacing the password is the way back. A wrong password, a code, a two-step sign-in,
   a captcha or a page that did not answer ends with one line on the form window. A refused Touch ID types nothing.
-  Every wait (Touch ID, Keychain, server) is followed by a check that the window is open, the page is the same load and origin, and the server still agrees.
-- **Create Account.** On one create-account form (two new-password fields of the same form, its email, no password change) Hunter offers a
-  generated password meeting the limits of both fields, asks first, **saves it to the Llavero first** (nothing is typed if the save or its
-  note fails) and fills both fields; a paused portal is never given a new password. «Create Account», the terms and the email check stay
+  Every wait (Touch ID, Keychain, server) is followed by a check that the window is open, the page is the same load and origin (port included) and the server still agrees;
+  the reservation names the operation and the exact saved entry the look saw, and is used once, so a password forgotten, replaced or added meanwhile is never typed.
+  A sign-in with no `<form>` that sends by POST to the portal's own origin (the method and address the browser really resolves, button overrides included) stays manual, and the
+  email goes in only as the saved account, never the password. A first step that only asks for an email ends with the same one line; when the page navigates, the line is shown on the page the window shows then.
+- **Changes to the saved password.** Replacing reads the old item only after Touch ID, takes the previous email from the saved entry (never the page), and says «Guardada» only
+  once the old item's removal is verified; Olvidar keeps the entry unless the Keychain confirmed the item is gone. One change per portal runs at a time (a new account included),
+  and the list is answered only to the Mis datos page that asked.
+- **Create Account.** On one create-account form (two new-password fields of the same POST form, its email, no password change) Hunter offers a
+  generated password meeting the limits of both fields, only when every condition the page states is one it checks (a prohibition, a count above one or a word rule leaves it to the
+  person), asks first, checks again for the same email and rules before saving and before typing, **saves it to the Llavero first** (nothing is typed if the save or its
+  note fails; if the window closes or the fill fails, the item and the entry are both removed and checked) and fills both fields; a paused portal is never given a new password. «Create Account», the terms and the email check stay
   the person's.
 - **What is asked.** The window tells the server the host and an outcome word, never the page's path or query.
 - **What is recorded.** Each use leaves a line (host, date, outcome) in `data/prellenado/portales_uso.jsonl`, never the value; the hosts are in

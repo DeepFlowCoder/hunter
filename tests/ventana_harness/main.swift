@@ -964,19 +964,24 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         }
         try? await Task.sleep(nanoseconds: 30_000_000_000)
         exit(9)  // the way out did not end the app
-    case "portales-guardar":
+    case "portales-guardar", "portales-reemplaza", "portales-niega":
         // Mis portales in Hunter's own window: the form hands the password to the window, which writes the Keychain item.
+        // «reemplaza»: the list already holds another email of the host, so Touch ID comes first and the old item goes.
+        // «niega»: the same, with Touch ID refused: nothing is read and nothing changes.
         let entorno = ProcessInfo.processInfo.environment
         Portales.seguridad = entorno["HUNTER_SEGURIDAD"]!
         Portales.desbloqueado = { true }
+        registro["toques"] = 0
+        Portales.autenticar = { _, fin in registro["toques"] = ((registro["toques"] as? Int) ?? 0) + 1; fin(escenario != "portales-niega") }
         _ = await esperar(20) { v.web?.url?.path == "/" && v.servidorDeFormularios != nil }
+        registro["credencial"] = v.servidorDeFormularios != nil
         v.web.load(URLRequest(url: URL(string: "/prellenado", relativeTo: v.web.url)!.absoluteURL))
         _ = await esperar(15) { v.web.url?.path == "/prellenado" && !v.web.isLoading }
         registro["visible"] = await js("String(!document.querySelector('[data-portales]').hidden)")
         _ = await js("""
         (() => { const r = document.querySelector('[data-portales]');
           r.querySelector('[data-portal-host]').value = 'acme.wd1.myworkdayjobs.com';
-          r.querySelector('[data-portal-cuenta]').value = 'ana@example.com';
+          r.querySelector('[data-portal-cuenta]').value = '\(escenario == "portales-guardar" ? "ana@example.com" : "bob@example.com")';
           r.querySelector('[data-portal-clave]').value = 'Correct Horse "9" Battery!';
           r.querySelector('[data-portal-guardar]').click(); })()
         """)
@@ -984,6 +989,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         registro["claveTrasGuardar"] = await js("document.querySelector('[data-portal-clave]').value")
         registro["estado"] = await js("document.querySelector('[data-portal-estado]').textContent")
         registro["lista"] = await js("document.querySelector('[data-portal-lista]').textContent")
+        if escenario != "portales-guardar" { imprimirYSalir() }
         // Olvidar: the window deletes its Keychain item first, then tells the server.
         _ = await js("document.querySelector('[data-portal-lista] button:nth-of-type(2)').click()")
         try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -1168,7 +1174,11 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             registro["envioEnLaPagina"] = await jsF("typeof HunterEnviar")
         case "entrar-guardada", "entrar-cancela", "entrar-crear", "entrar-otro-host":
             // The page is a loopback fixture mapped onto the address the test gives; the sign-in script runs in the window's own world.
-            try? await Task.sleep(nanoseconds: 9_000_000_000)  // time enough for the look, Touch ID (answered at once), the press and the outcome report
+            // The press is awaited where it shows (the page counts it); the script then ends at once, because the fixture hides its
+            // form, and the outcome report follows. The scenarios that press nothing get a fixed time to (wrongly) do it.
+            if escenario == "entrar-guardada" { _ = await esperar(40) { await jsF("window.pressed") == "1" } }
+            try? await Task.sleep(nanoseconds: escenario == "entrar-guardada" ? 3_000_000_000 : 6_000_000_000)
+            registro["enviado"] = await jsF("JSON.stringify(window.seen || [])")
             registro["campos"] = await jsF(valoresDelFormulario)
             registro["contadores"] = await jsF("[window.pressed, window.created].join('|')")
             registro["claveEnLaPagina"] = await jsF("typeof HunterEntrar")

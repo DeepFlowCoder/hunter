@@ -136,6 +136,15 @@ def test_a_new_password_is_reserved_only_over_an_absent_entry(running, role):
     assert ask(running, role, paso="reservar", op="entrar", cuenta="ana@example.com")[0] == 403
 
 
+def test_a_replacement_takes_the_previous_email_from_the_saved_entry_and_a_shared_host_has_none(running, role):
+    cred = credential(running)
+    assert win(running.app, "/llenar/ventana/portal", {"accion": "preparar", "host": HOST}, cred=cred)[1] == {"anterior": ""}
+    portales.remember(HOST, "ana@example.com")
+    assert win(running.app, "/llenar/ventana/portal", {"accion": "preparar", "host": HOST, "anterior": "otra@example.com"}, cred=cred)[1] == {"anterior": "ana@example.com"}
+    assert win(running.app, "/llenar/ventana/portal", {"accion": "preparar", "host": "job-boards.greenhouse.io"}, cred=cred)[0] == 422  # shared hosts stay manual
+    assert win(running.app, "/llenar/ventana/portal", {"accion": "preparar", "host": HOST}, cred=None)[0] == 401
+
+
 def test_a_paused_portal_is_not_absent_and_a_wrong_password_leaves_one_line(running, role):
     portales.remember(HOST, "ana@example.com")
     portales.pause(HOST)

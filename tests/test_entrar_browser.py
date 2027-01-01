@@ -53,6 +53,8 @@ def test_it_types_into_the_visible_field_and_presses_sign_in_once_and_never_touc
 @pytest.mark.parametrize("change", [
     "document.getElementById('go').setAttribute('formmethod', 'get')",  # the button overrides the form's POST
     "document.getElementById('go').setAttribute('formaction', 'https://elsewhere.example/x')",
+    "f.setAttribute('method', ' post')",  # the browser reads that as GET
+    "document.getElementById('go').setAttribute('formmethod', 'dialog')",
     "f.method = 'get'",  # a GET sends the password in the address
     "f.setAttribute('action', 'https://elsewhere.example/login')",  # another origin
     "document.head.insertAdjacentHTML('beforeend', '<base href=\"https://elsewhere.example/\">'); f.setAttribute('action', 'login')",  # a base tag moves a relative address
@@ -169,7 +171,11 @@ def test_a_create_account_page_gets_a_password_that_meets_its_stated_rules_in_bo
     key = proposal["clave"]
     assert len(key) >= 12 and re.search(r"[A-Z]", key) and re.search(r"[a-z]", key) and re.search(r"\d", key) and re.search(r"[!@#$%^&*_-]", key)
     assert all(not v for v in values(page).values() if v != "ana@example.com")  # proposing types nothing
-    assert run(page, world, "poner", key) == {"resultado": "creada"}
+    assert run(page, world, "comprobar", key, "ana@example.com") == {"resultado": "ok"}
+    assert run(page, world, "poner", key, "otra@example.com") == {"resultado": "no_creada"}  # the email is not the one offered
+    assert run(page, world, "comprobar", "short", "ana@example.com") == {"resultado": "no_creada"}  # a value the page's rules refuse
+    assert all(not v for v in values(page).values() if v != "ana@example.com")
+    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "creada"}
     found = values(page)
     assert found["pw"] == key and found["pw2"] == key and found["hp_field"] == ""
     assert page.eval("window.created") == 0
@@ -196,6 +202,24 @@ def test_two_password_fields_are_a_create_account_only_in_one_form_with_an_email
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.body.insertAdjacentHTML('beforeend', '<p>Enter your current password and change password</p>')")
     assert run(page, world, "leer")["tipo"] == "ninguno"
+
+
+def test_a_rule_the_script_cannot_check_is_never_offered_a_password_and_a_page_that_changes_after_the_offer_is_not_written(chrome):
+    for words in ["The password must not contain your email.", "Use at least 2 numbers.", "No consecutive repeated characters."]:
+        page, world = open_page(chrome, "entrar-crear.html")
+        page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>{words}</p>')")
+        assert run(page, world, "proponer") == {"resultado": "no_creada"}, words
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'")
+    key = run(page, world, "proponer")["clave"]
+    page.eval("document.getElementById('pw').maxLength = 12; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>Use at most 10 characters.</p>')")
+    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "no_creada"}  # the page now says something else
+    assert values(page)["pw"] == ""
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'")
+    key = run(page, world, "proponer")["clave"]
+    page.eval("document.getElementById('f').insertAdjacentHTML('beforeend', '<p>The password must not contain your email.</p>')")
+    assert run(page, world, "comprobar", key, "ana@example.com") == {"resultado": "no_creada"}  # a condition it cannot check appeared
 
 
 def test_a_password_rule_the_script_cannot_read_or_meet_gives_no_password(chrome):
@@ -226,11 +250,14 @@ def test_the_window_bridge_asks_for_a_sign_in_a_code_a_captcha_and_a_create_acco
     page, _ = open_page(chrome, "entrar-base.html")
     assert looks(page).eval("window.asked") == ["pedir"]
     page, _ = open_page(chrome, "entrar-dos-pasos.html")
+    assert looks(page).eval("window.asked") == ["pedir"]  # an email-only first step of a sign-in is looked at, so the stop can happen
+    page, _ = open_page(chrome, "entrar-dos-pasos.html")
+    page.eval("document.querySelector('h1').remove()")
     page.eval(NATIVE)
     page.eval(WINDOW_JS)
     page.eval(BRIDGE)
-    page.eval("new Promise((done) => setTimeout(done, 400))", wait=True)
-    assert page.eval("window.asked") == []  # an email step alone is not a sign-in view: nothing to look at
+    page.eval("new Promise((done) => setTimeout(done, 700))", wait=True)
+    assert page.eval("window.asked") == []  # an email field on a page that does not say sign in is not one
     page, _ = open_page(chrome, "entrar-codigo.html")
     assert looks(page).eval("window.asked") == ["pedir"]  # a code prompt without a password still gets one look
     page, _ = open_page(chrome, "entrar-crear.html")

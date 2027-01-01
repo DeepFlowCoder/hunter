@@ -38,6 +38,7 @@ OUTCOMES = {
     "cancelado": "Cancelaste el permiso de tu Mac. Hunter no escribió nada: entra tú.",
     "llavero": "No pude leer la contraseña del Llavero (¿está bloqueado?). Hunter no escribió nada: entra tú.",
     "creada": "Hunter guardó una contraseña nueva en tu Llavero y la escribió en los dos campos. Crear la cuenta, los términos y el correo de verificación son tuyos.",
+    "no_deshecha": "No pude dejar tu Llavero y la lista como estaban: abre Mis portales, pulsa Olvidar en ese portal y guárdalo de nuevo.",
     "no_guardada": "No pude guardar la contraseña nueva en tu Llavero, así que no escribí nada. Créala tú.",
     "no_creada": "No creé la contraseña: no escribí nada. Créala tú.",
 }

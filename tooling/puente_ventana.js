@@ -430,11 +430,19 @@
         || /otp|one[-_ ]?time|verif|c[oó]digo|2fa|mfa|totp|passcode/i.test(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
       const captcha = !!document.querySelector("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], .g-recaptcha, .h-captcha, .cf-turnstile");
       const mail = fields.some((el) => /^(email|text)$/.test(el.type) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(el.value.trim()));
-      return passwords || code || captcha ? `${passwords}|${code}|${captcha}|${mail}` : "";
+      // A first step that only asks for an email, on a page that says sign in: its next step is a password-only page.
+      const staged = !passwords && fields.length > 0 && fields.length <= 3 && fields.some((el) => /^(email|text)$/.test(el.type)
+        && (el.autocomplete === "username" || /user|email|correo|login/i.test(`${el.name} ${el.id}`)))
+        && /sign[ -]?in|log[ -]?in|iniciar sesi/i.test(String(document.body.innerText || "").slice(0, 3000));
+      return passwords || code || captcha || staged ? `${passwords}|${code}|${captcha}|${mail}|${staged}` : "";
     };
+    let dirty = false, timer = 0;
+    const stop = () => { observer.disconnect(); document.removeEventListener("change", poke, true); clearTimeout(timer); };
     const look = async () => {
+      if (asking) { dirty = true; return; }  // a change while the window answers is looked at afterwards, never lost
+      if (seen.size >= 3) { stop(); return; }
       const now = shape();
-      if (asking || !now || seen.has(now) || seen.size >= 3) return;
+      if (!now || seen.has(now)) return;
       seen.add(now);
       asking = true;
       try {
@@ -442,9 +450,17 @@
         if (answer && answer.line) globalThis.HunterPuente.result(answer.line);
       } catch { /* the window stays quiet */ }
       asking = false;
+      if (seen.size >= 3) stop();
+      else if (dirty) { dirty = false; poke(); }
     };
-    new MutationObserver(look).observe(document.documentElement, { childList: true, subtree: true, attributes: true });
-    document.addEventListener("change", look, true);
+    // Changes are grouped: one look at most every 400 ms, and none once three looks have been asked.
+    function poke() {
+      if (timer || seen.size >= 3) return;
+      timer = setTimeout(() => { timer = 0; look(); }, 400);
+    }
+    const observer = new MutationObserver(poke);
+    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+    document.addEventListener("change", poke, true);
     look();
   }
 })();

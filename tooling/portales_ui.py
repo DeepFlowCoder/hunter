@@ -19,7 +19,7 @@ from tooling.ui_base import _e
 ENTRAR_JS = Path(__file__).resolve().parent / "entrar_ventana.js"
 MAX_ASKED = 200
 MAX_ASKS = 3
-ACTIONS = {"guardada", "olvidada", "reanudada", "lista"}
+ACTIONS = {"guardada", "olvidada", "reanudada", "lista", "preparar"}
 
 SCRIPT = """
 (() => {
@@ -175,6 +175,9 @@ class Views:
         if action == "lista":
             return self._listing()
         host = portales.company_host(body.get("host"))
+        if action == "preparar":
+            # The email a replacement takes over comes from the saved entry, never from what the page says it was.
+            return {"anterior": (portales.load().get(host) or {}).get("cuenta", "")}
         if action == "guardada":
             portales.remember(host, body.get("cuenta"))
         elif action == "reanudada":

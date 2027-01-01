@@ -4,7 +4,7 @@
 // the person's Touch ID, and only when the page's https host is exactly the saved host; the answer below carries no password
 // except `proponer`'s, which the window saves before `poner` writes it. Hunter's server hands this text out from
 // portales_ui.Views.entrar, but the window runs it only when its SHA-256 is the one pinned in tooling/ventana/Portales.swift
-// (tests/test_portales.py ties them), in a content world of its own that no other script shares.
+// (tests/test_enviar_estatico.py ties them), in a content world of its own that no other script shares.
 //   leer     -> what the page is: entrar, crear, codigo, dos_pasos, captcha, error, sin_boton or ninguno. It changes nothing.
 //   entrar   -> types the password into the one visible password field (and the account into an empty visible user field),
 //               presses that form's Sign In once per load, then reports how it ended. It never retries.
@@ -24,6 +24,9 @@ const CHANGING = /current password|old password|change password|contrase[ñn]a a
 const BAD = /incorrect|invalid|wrong|locked|not (?:recogni[sz]ed|match|found)|try again|incorrecta?|inv[aá]lid|no coincide|bloquead/i;
 const CODE_NAME = /otp|one[-_ ]?time|verification|verify[-_ ]?code|c[oó]digo|2fa|mfa|totp|passcode/i;
 const SYMBOLS = "!@#$%^&*-_";
+// Conditions the page announces that Hunter does not check in a candidate: prohibitions, repetitions, things it may not contain
+// and counts above one of a kind. A page that states any of them gets no password from Hunter.
+const UNCHECKED = /must not|should not|cannot|can't|can not|may not|not (?:contain|include|use|start|end|be the|match)|no (?:more than|two|repeat|consecutive)|consecutive|repeated|repeating|sequen|dictionary|common (?:word|password)|same as|no debe|no puede|(?:at least|minimum(?: of)?|al menos|m[ií]nimo(?: de)?)\s*(?:[2-9]|two|three|four|five|dos|tres|cuatro|cinco)\s*(?:digits?|numbers?|numerals?|upper|lower|letters?|special|symbols?|d[ií]gitos|n[uú]meros|may[uú]sculas?|min[uú]sculas?|s[ií]mbolos?)/i;
 
 function shown(el) {
   if (!el || !el.isConnected) return false;
@@ -47,9 +50,9 @@ function usable(el) {
   return !TRAP.test(`${el.name} ${el.id} ${el.className}`) && !ROBOTS.test(near);
 }
 function passwords() { return [...document.querySelectorAll("input[type='password']")].filter(usable); }
-function around(pw) { return pw.form || pw.closest("[role='form'], main, section") || pw.parentElement; }
-function userField(root) {
-  const fields = [...root.querySelectorAll("input")].filter((el) => ["text", "email", "tel", ""].includes(el.type) && usable(el));
+// The email field of a form: a field that really belongs to that form (fields attached from elsewhere through form= are not).
+function userField(form) {
+  const fields = [...form.elements].filter((el) => el.tagName === "INPUT" && el.form === form && ["text", "email", "tel", ""].includes(el.type) && usable(el));
   return fields.find((el) => /username|email/i.test(el.autocomplete) || /user|email|correo|login/i.test(`${el.name} ${el.id}`)) || null;
 }
 function captchaShown() {
@@ -79,9 +82,9 @@ function ownTarget(address) {
 // formmethod included), each checked on its own: explicit POST, to this page's own origin.
 function sendsHere(el) {
   const form = el.form || el;
-  const method = el.hasAttribute("formmethod") ? el.getAttribute("formmethod") : form.getAttribute("method");
-  const target = el.hasAttribute("formaction") ? el.getAttribute("formaction") : form.getAttribute("action");
-  return String(method || "get").trim().toLowerCase() === "post" && ownTarget(target || location.href);
+  const method = el !== form && el.hasAttribute("formmethod") ? el.formMethod : form.method;
+  const target = el !== form && el.hasAttribute("formaction") ? el.formAction : form.action;
+  return method === "post" && ownTarget(target);
 }
 // The one Sign In of the password's own form: a real button of that very form, usable, labelled Sign In, sending by POST only to
 // this portal. A page with no form, or a button of another form or outside it, has none.
@@ -92,14 +95,15 @@ function signInButton(pw) {
     .filter((el) => el.form === form && shown(el) && !el.disabled && SIGN_IN.test(text(el)));
   return found.length === 1 && sendsHere(found[0]) ? found[0] : null;
 }
-// One create-account form: two new-password fields of the same form or section, the email it is for, no sign of a
-// password change and, unless both fields say they are new passwords, a visible Create Account button.
+// One create-account form: two new-password fields of the same POST form (a page with no such form leaves it to the person),
+// the email field of that form, no sign of a password change and, unless both fields say they are new passwords, a visible
+// Create Account button that sends by POST to this portal.
 function createPair(pws) {
   const form = pws[0]?.form;
-  if (pws.length !== 2 || !form || pws[1].form !== form || String(form.method).toLowerCase() !== "post" || !ownTarget(form.getAttribute("action") || location.href)) return null;
-  const root = around(pws[0]);
+  if (pws.length !== 2 || !form || pws[1].form !== form || !sendsHere(form)) return null;
+  const root = form;
   if (!root.contains(pws[1]) || pws.some((pw) => pw.autocomplete === "current-password") || CHANGING.test(String(document.body.innerText || "").slice(0, 6000))) return null;
-  const mail = userField(root);
+  const mail = userField(form);
   const marked = pws.every((pw) => pw.autocomplete === "new-password");
   const creates = [...form.querySelectorAll("button, input[type='submit']")].filter((el) => shown(el) && CREATE.test(text(el)));
   if (creates.some((el) => el.form !== form || !sendsHere(el))) return null;
@@ -116,7 +120,7 @@ function describe() {
     const pair = createPair(pws);
     return pair ? { tipo: "crear", correo: pair.mail.value.trim(), reglas: rules(pws, pair.root) } : { tipo: "ninguno" };
   }
-  if (pws.length === 0 && userField(document.body)) return { tipo: "dos_pasos" };
+  if (pws.length === 0 && [...document.forms].some((form) => userField(form))) return { tipo: "dos_pasos" };
   return { tipo: "ninguno" };
 }
 
@@ -131,7 +135,7 @@ function rules(pws, root) {
   const max = Math.min(...pws.map((pw) => (pw.maxLength > 0 ? pw.maxLength : Infinity)), said || Infinity);
   const allowed = words.match(/(?:allowed|permitid[oa]s?|accepted)[^\n:]{0,40}:\s*(\S+)/i);
   const symbols = allowed ? [...SYMBOLS].filter((c) => allowed[1].includes(c)).join("") : SYMBOLS;
-  return { min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
+  return { unchecked: UNCHECKED.test(words), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
 }
 function random(limit) {
@@ -140,7 +144,18 @@ function random(limit) {
   do { crypto.getRandomValues(box); } while (box[0] >= top);
   return box[0] % limit;
 }
+// Whether a candidate meets everything Hunter can read of the page's rules; false when the page states anything it cannot check.
+function meets(value, rule) {
+  if (rule.unchecked || typeof value !== "string" || !value) return false;
+  if (value.length < (rule.min || 0) || (rule.max && value.length > rule.max)) return false;
+  if (rule.symbol && ![...value].some((c) => SYMBOLS.includes(c) || rule.symbols.includes(c))) return false;
+  if (rule.symbol && [...value].some((c) => !/[A-Za-z0-9]/.test(c) && !rule.symbols.includes(c))) return false;
+  try { return rule.patterns.every((p) => new RegExp(`^(?:${p})$`, "v").test(value)); } catch {
+    try { return rule.patterns.every((p) => new RegExp(`^(?:${p})$`, "u").test(value)); } catch { return false; }
+  }
+}
 function generate(rule) {
+  if (rule.unchecked) return null;
   const sets = ["abcdefghijkmnopqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789"];
   if (rule.symbol) { if (!rule.symbols) return null; sets.push(rule.symbols); }
   if (rule.min > 64 || (rule.max && (rule.max < 8 || rule.min > rule.max))) return null;
@@ -177,14 +192,19 @@ async function enter(key, account) {
   const button = signInButton(pw);
   if (!pw || !button || typeof key !== "string" || !key) return { resultado: "sin_campo" };
   const mail = userField(pw.form);
+  const same = () => !mail || (usable(mail) && mail.form === pw.form && mail.value.trim().toLowerCase() === String(account || "").toLowerCase());
+  // The page still offers exactly this: the same one sign-in form, no challenge, a password field that is still one.
+  const still = () => usable(pw) && pw.type === "password" && pw.form === button.form && signInButton(pw) === button && same()
+    && !captchaShown() && !codePrompt() && !errorShown();
   // A page that already shows another email, or one the person started typing, is theirs: nothing is typed or pressed.
   if (mail && mail.value.trim() && mail.value.trim().toLowerCase() !== String(account || "").toLowerCase()) return { resultado: "otra_cuenta" };
-  if (mail && !mail.value.trim() && account) write(mail, String(account));
+  if (mail && !mail.value.trim() && account) {
+    write(mail, String(account));
+    if (!still()) return { resultado: "sin_boton" };  // the page reacted to the email: no password was typed
+  }
   write(pw, key);
   // The page may have reacted to what was typed: the same single Sign In of the same form, or nothing is pressed.
-  if (!usable(pw) || signInButton(pw) !== button || (mail && (!usable(mail) || mail.form !== pw.form || mail.value.trim().toLowerCase() !== String(account || "").toLowerCase()))) {
-    return { resultado: "sin_pulsar" };  // the password already reached its field: it is said so
-  }
+  if (!still()) return { resultado: "sin_pulsar" };  // the password already reached its field: it is said so
   state.pressed = true;
   button.click();
   for (let step = 0; step < 60; step++) {
@@ -205,9 +225,19 @@ if (modo === "proponer") {
   const value = generate(page.reglas);
   return value ? { resultado: "propuesta", clave: value, cuenta: page.correo } : { resultado: "no_creada" };
 }
-if (modo === "poner") {
+// The create-account page is still the one that was offered: the same single form, for the same email, and the password
+// still meets what the page says now.
+function sameCreation(account, value) {
   const pws = passwords();
-  if (describe().tipo !== "crear" || pws.length !== 2 || typeof clave !== "string" || !clave) return { resultado: "no_creada" };
+  if (describe().tipo !== "crear" || pws.length !== 2 || typeof account !== "string" || !account) return null;
+  const pair = createPair(pws);
+  if (!pair || pair.mail.value.trim().toLowerCase() !== account.toLowerCase() || !meets(value, rules(pws, pair.root))) return null;
+  return pws;
+}
+if (modo === "comprobar") return sameCreation(cuenta, clave) ? { resultado: "ok" } : { resultado: "no_creada" };
+if (modo === "poner") {
+  const pws = sameCreation(cuenta, clave);
+  if (!pws) return { resultado: "no_creada" };
   for (const pw of pws) write(pw, clave);
   return { resultado: "creada" };
 }

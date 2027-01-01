@@ -17,69 +17,95 @@ extension Ventana {
     func portales(_ m: WKScriptMessage) {
         guard esMisPortales(m), let servidor = servidorDeFormularios, let cuerpo = m.body as? [String: Any],
               let accion = cuerpo["accion"] as? String else { return }
-        func decir(_ texto: String) { decirEnPortales("listo", texto) }
+        // Every answer goes to the Mis datos document that asked, and is dropped if the window has gone elsewhere since.
+        let marco = m.frameInfo, origen = web.url
+        func decirA(_ funcion: String, _ texto: String) { decirEnPortales(funcion, texto, marco, origen) }
+        func decir(_ texto: String) { decirA("listo", texto) }
         if accion == "lista" {
             servidor.pedir("/llenar/ventana/portal", ["accion": "lista"]) { estado, json in
                 guard estado == 200, let datos = try? JSONSerialization.data(withJSONObject: json), let texto = String(data: datos, encoding: .utf8) else {
-                    self.decirEnPortales("dice", "Hunter no pudo leer tu lista de portales.")
+                    decirA("dice", "Hunter no pudo leer tu lista de portales.")
                     return
                 }
-                self.decirEnPortales("lista", texto)
+                decirA("lista", texto)
             }
             return
         }
         guard let host = (cuerpo["host"] as? String).flatMap({ Portales.hostValido($0) }) else { decir("Revisa la dirección del portal."); return }
-        switch accion {
-        case "guardar":
+        if accion == "reanudar" {
+            servidor.pedir("/llenar/ventana/portal", ["accion": "reanudada", "host": host]) { estado, _ in
+                decir(estado == 200 ? "Hunter podrá entrar ahí la próxima vez que abras el formulario." : "Hunter no pudo reanudar ese portal.")
+            }
+            return
+        }
+        guard accion == "guardar" || accion == "olvidar" else { return }
+        guard Portales.ocupar(host) else { decir("Hunter está terminando otro cambio de ese portal: espera un momento."); return }
+        func fin(_ texto: String) { Portales.soltar(host); decir(texto) }
+        // The email a change takes over is the one of the saved entry, never what the page says it was.
+        servidor.pedir("/llenar/ventana/portal", ["accion": "preparar", "host": host]) { estado, json in
+            guard estado == 200 else { fin("Hunter no puede guardar la contraseña de ese portal."); return }
+            let anterior = (json["anterior"] as? String).flatMap { Portales.cuentaValida($0) }
+            if accion == "olvidar" {
+                guard let cuenta = anterior else { fin("Ese portal no está en tu lista."); return }
+                Portales.cola.async {
+                    let borrada = Portales.borrar(host: host, cuenta: cuenta)
+                    DispatchQueue.main.async {
+                        guard borrada else { fin("No pude confirmar que se borrara del Llavero: el portal sigue en la lista."); return }
+                        servidor.pedir("/llenar/ventana/portal", ["accion": "olvidada", "host": host]) { estado, _ in
+                            fin(estado == 200 ? "Olvidé ese portal y borré su contraseña del Llavero."
+                                              : "Borré la contraseña del Llavero, pero Hunter no quitó el portal de la lista: pulsa Olvidar otra vez.")
+                        }
+                    }
+                }
+                return
+            }
             guard let cuenta = (cuerpo["cuenta"] as? String).flatMap({ Portales.cuentaValida($0) }), let valor = cuerpo["valor"] as? String,
-                  !valor.isEmpty else { decir("Revisa el portal, tu correo y la contraseña."); return }
-            let anterior = (cuerpo["anterior"] as? String).flatMap { Portales.cuentaValida($0) }
-            Portales.cola.async {
-                let cambio = Portales.guardar(host: host, cuenta: cuenta, clave: valor, anterior: anterior)
-                DispatchQueue.main.async {
-                    guard let cambio = cambio else { decir("No pude guardarla en el Llavero (¿está bloqueado?). Tu contraseña anterior sigue como estaba."); return }
-                    servidor.pedir("/llenar/ventana/portal", ["accion": "guardada", "host": host, "cuenta": cuenta]) { estado, _ in
-                        if estado == 200 {
-                            Portales.cola.async { Portales.confirmar(cambio) }
-                            decir("Guardada en el Llavero de esta Mac.")
-                        } else {
-                            Portales.cola.async {
-                                let vuelto = Portales.deshacer(cambio)
-                                DispatchQueue.main.async {
-                                    decir(vuelto ? "Hunter no pudo anotar el portal: dejé todo como estaba."
-                                                 : "Hunter no pudo anotar el portal y el Llavero no volvió a su estado: guárdala otra vez.")
+                  !valor.isEmpty else { fin("Revisa el portal, tu correo y la contraseña."); return }
+            let guardarYAnotar = { (autorizado: Bool) in
+                Portales.cola.async {
+                    let cambio = Portales.guardar(host: host, cuenta: cuenta, clave: valor, anterior: anterior, autorizado: autorizado)
+                    DispatchQueue.main.async {
+                        guard let cambio = cambio else { fin("No pude guardarla en el Llavero (¿está bloqueado?). Tu contraseña anterior sigue como estaba."); return }
+                        servidor.pedir("/llenar/ventana/portal", ["accion": "guardada", "host": host, "cuenta": cuenta]) { estado, _ in
+                            // A lost answer proves nothing: the list says whether Hunter did note this very pair.
+                            servidor.pedir("/llenar/ventana/portal", ["accion": "preparar", "host": host]) { _, ahora in
+                                let anotada = estado == 200 || (ahora["anterior"] as? String) == cuenta
+                                Portales.cola.async {
+                                    if anotada {
+                                        let retirada = Portales.confirmar(cambio)
+                                        DispatchQueue.main.async {
+                                            fin(retirada ? "Guardada en el Llavero de esta Mac."
+                                                         : "Guardé la nueva, pero no pude retirar del Llavero la contraseña del correo anterior: pulsa Olvidar y guárdala otra vez.")
+                                        }
+                                    } else {
+                                        let vuelto = Portales.deshacer(cambio)
+                                        DispatchQueue.main.async {
+                                            fin(vuelto ? "Hunter no pudo anotar el portal: dejé todo como estaba."
+                                                       : "Hunter no pudo anotar el portal y el Llavero no volvió a su estado: guárdala otra vez.")
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        case "olvidar":
-            guard let cuenta = (cuerpo["cuenta"] as? String).flatMap({ Portales.cuentaValida($0) }) else { decir("Revisa el correo del portal."); return }
-            Portales.cola.async {
-                let borrada = Portales.borrar(host: host, cuenta: cuenta)
-                DispatchQueue.main.async {
-                    guard borrada else { decir("No pude borrarla del Llavero: el portal sigue en la lista."); return }
-                    servidor.pedir("/llenar/ventana/portal", ["accion": "olvidada", "host": host]) { estado, _ in
-                        decir(estado == 200 ? "Olvidé ese portal y borré su contraseña del Llavero."
-                                            : "Borré la contraseña del Llavero, pero Hunter no quitó el portal de la lista: pulsa Olvidar otra vez.")
-                    }
+            if anterior != nil {
+                // Replacing reads the item that is there, so Touch ID comes first.
+                Portales.autenticar("Hunter va a reemplazar la contraseña que guardaste de \(host).") { ok in
+                    if ok { guardarYAnotar(true) } else { fin("Cancelaste el permiso de tu Mac: no cambié nada.") }
                 }
+            } else {
+                guardarYAnotar(false)
             }
-        case "reanudar":
-            servidor.pedir("/llenar/ventana/portal", ["accion": "reanudada", "host": host]) { estado, _ in
-                decir(estado == 200 ? "Hunter podrá entrar ahí la próxima vez que abras el formulario." : "Hunter no pudo reanudar ese portal.")
-            }
-        default:
-            break
         }
     }
 
-    /// One call of the page's `HunterPortales` object with one string argument, encoded as a JSON string literal.
-    private func decirEnPortales(_ funcion: String, _ texto: String) {
-        guard funcion == "listo" || funcion == "lista" || funcion == "dice",
-              let datos = try? JSONSerialization.data(withJSONObject: texto, options: [.fragmentsAllowed]),
-              let literal = String(data: datos, encoding: .utf8) else { return }
-        web.evaluateJavaScript("window.HunterPortales && window.HunterPortales.\(funcion)(\(literal))") { _, _ in }
+    /// One call of the page's `HunterPortales` object with one string argument, to the frame that asked and only while the
+    /// window still shows the page it asked from.
+    private func decirEnPortales(_ funcion: String, _ texto: String, _ marco: WKFrameInfo, _ origen: URL?) {
+        guard funcion == "listo" || funcion == "lista" || funcion == "dice", web.url == origen, origen != nil else { return }
+        web.callAsyncJavaScript("if (window.HunterPortales && window.HunterPortales[nombre]) window.HunterPortales[nombre](texto);",
+                                arguments: ["nombre": funcion, "texto": texto], in: marco, in: .page) { _ in }
     }
 }

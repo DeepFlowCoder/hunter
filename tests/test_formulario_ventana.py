@@ -637,7 +637,7 @@ def test_the_window_types_the_saved_password_after_touch_id_and_presses_sign_in_
     workday_role(monkeypatch, stub_credential_store, tmp_path)
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-guardada", "entrar-harness.html", logical=LOGIN)
     assert got["touchId"], got  # the person was asked once, before the value was read
-    assert json.loads(got["campos"])["password"] == SECRET and got["contadores"] == "1|0", got
+    assert json.loads(got["enviado"]) == [SECRET] and got["contadores"] == "1|0", got  # what the page's own submit saw
     assert got["claveEnLaPagina"] == "undefined" and got["claveEnElMundoDelLlenado"] == "undefined", got  # no other world sees the script
     assert SECRET not in keychain_traffic(stub_credential_store) and base64.b64encode(SECRET.encode()).decode() not in keychain_traffic(stub_credential_store)
     assert portales.load()[HOST]["pausado"] is True  # the host was paused before the press: no second try without Reanudar
@@ -654,6 +654,29 @@ def test_a_refused_touch_id_and_another_company_type_nothing(harness, running, r
     got, _ = window(harness, running, role, employer, other, monkeypatch, "entrar-otro-host", "entrar-harness.html",
                     logical="https://other.wd1.myworkdayjobs.com/en-US/Acme/login")
     assert json.loads(got["campos"])["password"] == "" and got["contadores"] == "0|0", got  # the page's host is not the role's own
+
+
+REPLACED_KEY = f"hunter.portal.{HOST}|ana@example.com"
+NEW_KEY = f"hunter.portal.{HOST}|bob@example.com"
+
+
+def test_replacing_the_email_asks_touch_id_first_and_leaves_one_item_and_one_entry(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-reemplaza", main_window=True)
+    assert got["toques"] == 1 and "Guardada" in got["estado"], got
+    assert list(stub_credential_store.items()) == [NEW_KEY], stub_credential_store.items()  # the old email's item is gone, verified
+    assert portales.load()[HOST]["cuenta"] == "bob@example.com"
+    traffic = keychain_traffic(stub_credential_store)
+    assert "Correct Horse" not in traffic and base64.b64encode('Correct Horse "9" Battery!'.encode()).decode() not in traffic
+
+
+def test_a_refused_touch_id_on_a_replacement_reads_and_changes_nothing(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path)
+    before = dict(stub_credential_store.items())
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-niega", main_window=True)
+    assert got["toques"] == 1 and "Cancelaste" in got["estado"], got
+    assert stub_credential_store.items() == before and portales.load()[HOST]["cuenta"] == "ana@example.com"
+    assert not any("find-generic-password" in call and "-w" in call for call in stub_credential_store.argv()), stub_credential_store.argv()
 
 
 def test_mis_portales_saves_lists_and_forgets_through_the_window_and_the_password_never_reaches_python(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
