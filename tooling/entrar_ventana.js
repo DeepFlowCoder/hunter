@@ -37,6 +37,11 @@ function shown(el) {
   const style = getComputedStyle(el);
   return box.width > 0 && box.height > 0 && style.display !== "none" && style.visibility !== "hidden";
 }
+// Whether an element holds a component whose inside this script does not read (an open shadow tree or a slot): what the person sees
+// there cannot be attributed, so whatever depends on those words abstains.
+function opaque(el) {
+  return el.tagName === "SLOT" || !!el.shadowRoot || [...el.querySelectorAll("*")].some((node) => node.tagName === "SLOT" || node.shadowRoot);
+}
 // A person-facing field: shown, awake, with no hidden, transparent or inert ancestor, and not set aside for robots by its
 // name, its label or the words around it.
 function usable(el) {
@@ -48,9 +53,13 @@ function usable(el) {
   }
   const box = el.getBoundingClientRect();
   if (box.right <= 0 || box.bottom <= 0 || box.left >= innerWidth + 1 || box.top >= innerHeight + 5000) return false;
-  const labels = [...(el.labels || [])].map((l) => l.textContent).join(" ");
-  const linked = ["aria-labelledby", "aria-describedby"].flatMap((name) => String(el.getAttribute(name) || "").split(/\s+/).filter(Boolean))
-    .map((id) => { const node = document.getElementById(id); return node ? node.textContent : ""; }).join(" ");
+  const labelNodes = [...(el.labels || [])];
+  const linkedNodes = ["aria-labelledby", "aria-describedby"].flatMap((name) => String(el.getAttribute(name) || "").split(/\s+/).filter(Boolean))
+    .map((id) => document.getElementById(id)).filter(Boolean);
+  // Words that a component shows from inside itself cannot be read here: a field whose own words cannot be verified is left to the person.
+  if (el.getRootNode() !== document || [...labelNodes, ...linkedNodes].some(opaque)) return false;
+  const labels = labelNodes.map((l) => l.textContent).join(" ");
+  const linked = linkedNodes.map((node) => node.textContent).join(" ");
   const near = `${labels} ${linked} ${el.getAttribute("aria-label") || ""} ${el.placeholder || ""} ${el.parentElement ? el.parentElement.textContent.slice(0, 200) : ""}`;
   return !TRAP.test(`${el.name} ${el.id} ${el.className}`) && !ROBOTS.test(near);
 }
@@ -193,11 +202,10 @@ function textWithout(root, skip) {
     const block = !/^(?:inline|inline-block|inline-flex|inline-grid|inline-table|contents)$/.test(style.display);
     // A block with a margin is a paragraph of its own: it leaves the blank line the rules' reader tells paragraphs apart by.
     // Only the Create Account action button is a paragraph of its own whatever its margins, told apart from a requirement by its own element;
-    // any other button (a help button inside an instruction) stays inside its sentence.
+    // an inline help button inside an instruction stays inside its sentence (a button shown as a block is a paragraph like any block).
     const apart = node.tagName === "BUTTON" && CREATE.test(String(node.innerText || node.textContent || "").trim());
     if (block || apart) out += apart || parseFloat(style.marginTop) > 0 ? "\n\n" : "\n";
-    // An open shadow tree is what the person sees in place of the host's own children (a slot shows the host's); a closed one cannot be read.
-    const kids = node.shadowRoot ? node.shadowRoot.childNodes : node.tagName === "SLOT" && node.assignedNodes({ flatten: true }).length ? node.assignedNodes({ flatten: true }) : node.childNodes;
+    const kids = node.childNodes;
     for (const child of kids) walk(child);
     if (block || apart) out += apart || parseFloat(style.marginBottom) > 0 ? "\n\n" : "\n";
   };
@@ -244,6 +252,8 @@ function rules(pws, root) {
   }
   const outer = [...counted].filter((node) => ![...counted].some((other) => other !== node && other.contains(node)));
   if (outer.some((node) => owned.some((o) => node.contains(o)))) lost = true;
+  // A component's inside is not read: a form, a label or a description that holds one is not fully understood.
+  if ([root, ...owned, ...outer].some(opaque)) lost = true;
   const formText = textWithout(root, new Set(outer));
   const whole = [formText, ...owned.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
   const mine = new Set();

@@ -886,12 +886,12 @@ def test_a_field_named_for_robots_by_a_linked_label_or_note_is_never_filled_and_
                   + json.dumps("<div style='white-space:pre-line'>Password requirements:\nOne uppercase letter.\nA tilde (~).</div>" + attachment) + ")")
         refused = run(page, world, "proponer") == {"resultado": "no_creada"}
         assert refused, attachment
-    page, world = open_page(chrome, "entrar-crear.html")  # a rule shown by an open shadow tree beside the fields is read like any other
-    page.eval("document.getElementById('email').value = 'ana@example.com'; const h = document.createElement('div'); "
-              "h.attachShadow({mode: 'open'}).innerHTML = '<p>At most 13 characters</p>'; document.getElementById('go').before(h)")
-    clave = run(page, world, "proponer").get("clave", "")
-    bound = 12 <= len(clave) <= 13
-    assert bound
+    for inside in ["h.attachShadow({mode: 'open'}).innerHTML = '<p>At most 13 characters</p>'", "h.attachShadow({mode: 'open'}).innerHTML = '<slot></slot>'; h.innerHTML = 'At most 13 characters'"]:
+        page, world = open_page(chrome, "entrar-crear.html")  # what a component shows from inside is not read: the page is not fully understood and gets no password
+        page.eval("document.getElementById('email').value = 'ana@example.com'; const h = document.createElement('div'); "
+                  + inside + "; document.getElementById('go').before(h)")
+        refused = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert refused, inside
     for attachment in ["", "<label style=display:block>CV <input type=file></label>"]:
         page, world = open_page(chrome, "entrar-crear.html")  # a help button inside an instruction is part of it, not a separate action: «a tilde (~)» is still a condition
         page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
@@ -931,3 +931,13 @@ def test_a_field_named_for_robots_by_a_linked_label_or_note_is_never_filled_and_
     offered = run(page, world, "proponer")
     starred = offered.get("resultado") == "propuesta" and "*" in offered.get("clave", "")
     assert starred
+
+
+def test_a_sign_in_field_named_for_robots_by_words_a_component_shows_is_never_filled(chrome):
+    page, world = open_page(chrome, "entrar-base.html")  # the label is linked from inside a component: its words cannot be verified, so nothing is typed or pressed
+    page.eval("const h = document.createElement('div'); h.id = 'rb'; h.attachShadow({mode: 'open'}).innerHTML = 'This field is for robots only'; "
+              "document.body.append(h); document.getElementById('pw').setAttribute('aria-labelledby', 'rb')")
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] in ("sin_campo", "dos_pasos")
+    assert holds
+    holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
+    assert holds
