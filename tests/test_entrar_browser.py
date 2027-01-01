@@ -860,11 +860,22 @@ def test_a_field_named_for_robots_by_a_linked_label_or_note_is_never_filled_and_
                   "document.getElementById('pw').setAttribute('aria-describedby', 'sp')")
         refused = run(page, world, "proponer") == {"resultado": "no_creada"}
         assert refused
+    page, world = open_page(chrome, "entrar-crear.html")  # the password's own paragraph holds a fragment that an attachment also uses as its label: the paragraph is the password's
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+              "'<p id=np>Password must have <span id=sp>At most 13 characters</span></p><input type=file aria-labelledby=sp>'); "
+              "document.getElementById('pw').setAttribute('aria-describedby', 'np')")
+    clave = run(page, world, "proponer").get("clave", "")
+    bound = 12 <= len(clave) <= 13
+    assert bound
     page, world = open_page(chrome, "entrar-crear.html")  # the same heading written again for another control removes that control's own, never the password's
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
               "'<p>Password requirements:</p><p>A tilde (~)</p><label style=display:block>Password requirements: <input type=file></label>')")
+    page.eval("window.seen = 0; new MutationObserver((list) => { window.seen += list.length; }).observe(document, {subtree: true, attributes: true, childList: true, characterData: true})")
     refused = run(page, world, "proponer") == {"resultado": "no_creada"}
     assert refused
+    page.eval("0", wait=True)  # let the observer's queued records arrive before counting them
+    untouched = page.eval("window.seen", wait=True) == 0  # reading the form writes nothing the page or Hunter's own observers could see
+    assert untouched
     page, world = open_page(chrome, "entrar-crear.html")  # an instruction keeps its verbs: «Repeat a digit» is not «a digit»
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').id = 'pwx'; "
               "document.getElementById('go').insertAdjacentHTML('beforebegin', '<label for=pwx style=display:block>Repeat a digit</label>')")
@@ -883,3 +894,9 @@ def test_a_field_named_for_robots_by_a_linked_label_or_note_is_never_filled_and_
                   "document.getElementById('go').insertAdjacentHTML('beforebegin', " + json.dumps(f"<label for=pwx style=display:block>{label}</label>") + ")")
         verdict = run(page, world, "comprobar", key, "ana@example.com").get("resultado") == expected
         assert verdict, label
+    page, world = open_page(chrome, "entrar-crear.html")  # the same list, with the field name before it, is offered a candidate that uses its symbol
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').id = 'pwx'; "
+              "document.getElementById('go').insertAdjacentHTML('beforebegin', '<label for=pwx style=display:block>Password: Allowed special characters: *</label>')")
+    offered = run(page, world, "proponer")
+    starred = offered.get("resultado") == "propuesta" and "*" in offered.get("clave", "")
+    assert starred

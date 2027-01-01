@@ -179,6 +179,24 @@ function unaccountedLine(line, inBlock) {
     // Whatever is left (a word, a figure, a sign) must be filler of the sentence; anything else is a condition Hunter cannot check.
     return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).some((token) => token && !FILLER.test(token));
 }
+// The text of an element as a person reads it, line by line, without the given elements and what they hold: read from the tree, so
+// the page is never written to (its own and Hunter's change observers see nothing).
+function textWithout(root, skip) {
+  let out = "";
+  const walk = (node) => {
+    if (node.nodeType === 3) { out += node.nodeValue.replace(/\s+/g, " "); return; }
+    if (node.nodeType !== 1 || skip.has(node) || /^(?:script|style|noscript|template)$/i.test(node.tagName)) return;
+    const style = getComputedStyle(node);
+    if (style.display === "none" || style.visibility === "hidden") return;
+    if (node.tagName === "BR") { out += "\n"; return; }
+    const block = !/^(?:inline|inline-block|inline-flex|inline-grid|inline-table|contents)$/.test(style.display);
+    if (block) out += "\n";
+    for (const child of node.childNodes) walk(child);
+    if (block) out += "\n";
+  };
+  walk(root);
+  return out.split("\n").map((line) => line.trim()).filter(Boolean).join("\n");
+}
 function rules(pws, root) {
   // What either field points to as its description is one of the field's own conditions wherever it sits; each element counts once, and
   // it is added to the form's words only when the form's own text does not already hold it.
@@ -200,7 +218,7 @@ function rules(pws, root) {
   const named = labels.map((el) => { const text = String(el.innerText || ""); return nameOnly(text) ? bare(text).replace(NAMING, " ") : text; });
   // Text that belongs to another control (the label or description of an attachment, a checkbox, any field that is not one of the
   // two passwords) is that control's: its element is left out where it stands when the form's text is read, so the same words written
-  // again as the password's own rule, or as its own label, stay. The elements are hidden for the length of one synchronous read.
+  // again as the password's own rule, or as its own label, stay. The page is only read, never written.
   let lost = false;  // the password's own words sit inside another control's element: the block cannot be attributed
   const counted = new Set();  // a description two controls share is one element; a hidden one never reached the form's text
   for (const el of root.querySelectorAll("input, select, textarea")) {
@@ -210,19 +228,13 @@ function rules(pws, root) {
     for (const id of String(el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)) { const d = document.getElementById(id); if (d) own.push(d); }
     for (const node of own) {
       if (counted.has(node) || !root.contains(node) || owned.includes(node) || !shown(node)) continue;
+      if (owned.some((o) => o.contains(node))) continue;  // a fragment inside what the password points to is the password's own words
       counted.add(node);
     }
   }
   const outer = [...counted].filter((node) => ![...counted].some((other) => other !== node && other.contains(node)));
   if (outer.some((node) => owned.some((o) => node.contains(o)))) lost = true;
-  const saved = outer.map((node) => [node, node.getAttribute("style")]);
-  let formText = "";
-  try {
-    for (const node of outer) node.style.setProperty("display", "none", "important");
-    formText = String(root.innerText || "");
-  } finally {
-    for (const [node, style] of saved) { if (style === null) node.removeAttribute("style"); else node.setAttribute("style", style); }
-  }
+  const formText = outer.length ? textWithout(root, new Set(outer)) : String(root.innerText || "");
   const whole = [formText, ...owned.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
   const mine = new Set();
   for (const node of owned) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) mine.add(line.trim());
