@@ -363,6 +363,21 @@ def test_workday_steps_refill_only_inside_the_load_that_took_the_pass(running, r
     assert fill(running, role, load="first", url=FORM_URL)[0] == 403  # only Workday repeats
 
 
+def test_reading_a_workday_summary_without_fields_spends_no_pass_and_leaves_no_receipt(running, role, monkeypatch):
+    a, cred = running.app, credential(running)
+    url = "https://example.wd1.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Engineer_JR0001/apply/review"
+    row = app_core.find_row(role, running.targets)
+    monkeypatch.setattr(prefill, "match", lambda url, rows, sources: row)
+    read = lambda u=url, load="r-load", main=True: win(a, "/llenar/ventana/llenar", {"key": role, "load": load, "url": u, "main": main, "fields": [], "only": True}, cred=cred)
+    assert read()[0] == 403  # no pass yet
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
+    assert read(main=False)[0] == 403 and read(FORM_URL)[0] == 403  # a frame, or a page that is no Workday step, is never read this way
+    status, answer = read()
+    assert status == 200 and answer["fields"] == [] and not prefill.receipts(row)
+    assert fill(running, role, load="r-load", url=url)[0] == 200  # the pass is still there for the load's own fill
+    assert len(prefill.receipts(row)) == 1
+
+
 def test_workday_menus_fill_only_from_a_saved_answer_and_a_robots_field_is_never_listed(running, role, monkeypatch):
     """The window's pass offers a Workday menu only the person's saved answer to that same question, leaves the rest to
     them, and a field that says it is for robots is neither filled nor listed as theirs."""

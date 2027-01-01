@@ -153,6 +153,25 @@ def test_the_newest_fill_that_ends_while_the_previous_one_waits_is_still_heard(w
         page.close()
 
 
+def test_a_reading_that_ends_after_the_newest_one_never_takes_its_place(workday):
+    page, context = load(workday)
+    try:
+        page.eval("""(async () => {
+          await MiBusquedaForm.apply([], {}, {track: true, windowOnly: true, vacancy: {page: location.origin + location.pathname + location.search}, page: location.href});
+          let older = true;
+          const call = (live) => ({id: HunterAvanzar.id(), vacancy: {page: location.origin + location.pathname + location.search}, page: location.href, read: HunterAvanzar.shape(), pending: () => 0, live});
+          const first = HunterAvanzar.step(call(() => older));
+          await new Promise((r) => setTimeout(r, 100));
+          const newest = HunterAvanzar.step(call(() => true));
+          const stale = HunterAvanzar.step(call(() => false));  // an old answer that only now arrives
+          older = false;
+          await Promise.all([first, newest, stale]);
+        })()""", context, wait=True)
+        assert page.eval("window.clickLog") == ["Save and Continue"]
+    finally:
+        page.close()
+
+
 def test_an_answered_question_swapped_for_another_while_the_press_waits_is_not_pressed(workday):
     page, context = load(workday)
     try:
@@ -628,6 +647,24 @@ def test_a_cv_being_handed_over_is_not_written_once_the_page_or_the_question_mov
         page.close()
 
 
+@pytest.mark.parametrize("change, opens", [
+    ("", True),
+    ("document.querySelector('label[for=cvfile]').textContent = 'Portfolio upload'", False),
+], ids=["same-question", "reworded"])
+def test_the_native_picker_opens_only_while_the_field_still_asks_for_the_cv(workday, change, opens):
+    cv = "globalThis.cv = {name: 'CV_Ana.pdf', data: btoa('%PDF-1.4 x')}; globalThis.attachAnswer = {handed: true}; document.getElementById('step1').insertAdjacentHTML('beforeend', '<div><label for=cvfile>Resume/CV</label><input id=cvfile type=file data-automation-id=file-upload-input-ref></div>');"
+    page, context = journey(workday, before="\n" + cv)
+    try:
+        page.wait("posted.some((m) => m.type === 'attach')", timeout=30, context=context)
+        page.eval("globalThis.picked = 0; document.getElementById('cvfile').showPicker = () => { globalThis.picked += 1; };", context)  # the window's own world holds the field it is handed
+        page.eval(change or "0")
+        token = page.eval("posted.find((m) => m.type === 'attach').token", context)
+        assert page.eval(f"globalThis.HunterEntrega({token!r})", context) is opens  # what the window's own call gets
+        assert page.eval("globalThis.picked", context) == int(opens)
+    finally:
+        page.close()
+
+
 def test_a_refusal_that_arrives_after_review_does_not_give_the_step_back_to_the_window(workday):
     page, context = journey(workday)
     try:
@@ -711,6 +748,8 @@ def test_a_request_that_opens_on_a_review_with_no_field_still_offers_the_manual_
         assert page.eval("MiBusquedaForm.panelOpen()", context) is True
         assert page.eval("MiBusquedaForm.check()", context)["reason"] != "forms"
         assert [m["type"] for m in page.eval("posted", context)].count("attach") == 0
+        asks = [m for m in page.eval("posted", context) if m["type"] == "fill"]
+        assert [(m.get("only"), m["fields"]) for m in asks] == [(True, [])]  # read for whose page it is, asking for no answer
     finally:
         page.close()
 
@@ -815,17 +854,22 @@ def test_a_search_that_keeps_its_chosen_option_under_another_question_is_owed_to
         page.close()
 
 
-def test_a_reworded_field_is_sent_without_its_old_name_and_an_untouched_one_keeps_it(workday):
+def test_a_reworded_field_is_flagged_on_every_reading_and_keeps_its_name_for_the_reserved_question_checks(workday):
     page, context = journey(workday)
     try:
         page.wait("!document.getElementById('step2').hidden", timeout=30)
-        names = page.eval("""(() => { const first = MiBusquedaForm.describe({windowOnly: true}).filter((e) => e.name && e.kind === 'text');
-          const target = MiBusquedaForm.targetOf(first[0].id);
-          target.labels[0].firstChild.data = 'Last Name';
-          const again = MiBusquedaForm.describe({windowOnly: true}).filter((e) => e.name || e.label === 'Last Name');
-          return [first[0].name, again.map((e) => [e.label, e.name])]; })()""", context)
-        assert names[0] and ["Last Name", ""] in names[1]
-        assert all(name for label, name in names[1] if label != "Last Name")
+        got = page.eval("""(() => { const all = () => MiBusquedaForm.describe({windowOnly: true}).filter((e) => e.name);
+          const first = all();
+          const text = first.find((e) => e.kind === 'text');
+          MiBusquedaForm.targetOf(text.id).labels[0].firstChild.data = 'Last Name';
+          return [first.map((e) => [e.name, e.label, e.kind === 'text']), [all(), all()].map((r) => r.map((e) => [e.name, e.label, e.reworded === true]))]; })()""", context)
+        first, reads = got
+        renamed = next(name for name, _, text in first if text)
+        assert len(first) >= 2
+        for read in reads:  # the name stays (salary and demographic questions are recognised by it), on the second reading too
+            assert sorted(name for name, *_ in read) == sorted(name for name, *_ in first)
+            assert [(name, label) for name, label, flag in read if flag] == [(renamed, "Last Name")]
+            assert {name for name, label, flag in read if not flag} == {name for name, *_ in first} - {renamed}  # every untouched field, by its own name, is not flagged
     finally:
         page.close()
 

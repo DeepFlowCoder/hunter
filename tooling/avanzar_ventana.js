@@ -121,8 +121,6 @@
   let halted = false;
   let reviewed = false;
   let leaving = null;  // set while a pressed step has not yet been seen to leave: no other step is pressed before it settles
-  let busy = false;
-  let latest = null;  // the newest call that found another one still waiting: it is evaluated once that one lets go
   const pressed = new Set();
   const stop = (line) => { halted = true; if (bridge() && line) bridge().note(line); };
   // The journey ends the moment Review is seen, even if an editable step opens again after it: sending and editing from there are the person's.
@@ -133,22 +131,18 @@
   // Called after a step's fill with what that fill knew: the step's id, the page and the vacancy's step address the server confirmed, the
   // questions it read (`read`, from `shape()`), and a function giving the step's pending questions now. Returns "pressed", "stopped" or
   // "waiting" (the step is the person's to finish, or the next fill of a changed step decides). A page scrolled out of view is brought into it.
-  async function attempt(call) {
+  async function attempt(call, release) {
     const { vacancy, page, id, read, pending, live } = call;
     if (halted) return "stopped";
     if (isReview()) { halted = true; reviewed = true; return "stopped"; }
     if (leaving && !(await leaving)) return "stopped";
     if (halted) return "stopped";
-    if (busy) { latest = call; return "waiting"; }
+    if (typeof live === "function" && !live()) return "waiting";  // a newer fill began: this reading is over and takes no time from the next
     if (!id || stepId() !== id || !vacancy || typeof vacancy.page !== "string" || page !== location.href || !sameShape(read, shape())) return "waiting";
     // The bridge counts the person's touches by step, and what happened between two titles goes to the step that opens next: one made before this step's fill, or under a title that was still changing, counts too.
     const untouched = () => Boolean(bridge()) && bridge().touches(id) === 0;
     const current = () => !halted && !isReview() && (typeof live !== "function" || live()) && stepId() === id && location.href === page && !pressed.has(id) && untouched() && sameShape(read, shape());
     const candidate = () => (current() && typeof pending === "function" && pending() === 0 && ready() ? advancing() : null);
-    busy = true;
-    let held = true;
-    // The call that pressed lets go of the step at once: its latch (`pressed`) keeps that step from a second press, and the next step's own fill must be heard while this one still waits to see the page move.
-    const release = () => { if (held) { held = false; busy = false; } };
     try {
       await sleep(400);  // the page settles; anything the person does meanwhile is seen below
       // The fill keeps its guard for a moment after its last write, and the shared reading says «filling» until it is released.
@@ -180,14 +174,21 @@
     }
   }
 
-  // A fill that ends while the previous one still waits is heard when that one lets go, and only the newest is: a click already made is never repeated (`pressed`).
+  // One call at a time, each in the order the fills came: a call waits for the previous one to let go (after its click, or when it gives up)
+  // and a reading that is no longer the newest leaves at once, so the newest fill is always heard. A click already made is never repeated (`pressed`).
+  let gate = Promise.resolve();
   async function step(call = {}) {
-    latest = null;
-    const result = await attempt(call);
-    if (result === "pressed" || !latest || latest === call) return result;
-    const next = latest;
-    latest = null;
-    return step(next);
+    const before = gate;
+    let open;
+    gate = new Promise((done) => { open = done; });
+    let held = true;
+    const release = () => { if (held) { held = false; open(); } };
+    try {
+      await before;
+      return await attempt(call, release);
+    } finally {
+      release();
+    }
   }
 
   globalThis.HunterAvanzar = Object.freeze({ step, id: stepId, questions, has: (id) => Boolean(id) && allTitles().includes(id), shape, reviewed: () => reviewed });

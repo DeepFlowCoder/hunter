@@ -22,7 +22,7 @@ import urllib.parse
 from typing import Any
 from pathlib import Path
 
-from tooling import agente_formulario as agent, prefill, uploads
+from tooling import agente_formulario as agent, paso_workday, prefill, uploads
 
 from tooling import rutas
 
@@ -165,6 +165,12 @@ class Views:
             raise ValueError("Petición no válida.")
         unlisted = system == prefill.ANY_SYSTEM
         passes = self.app.passes
+        if body.get("only") is True:  # a Workday summary with no field: whose page it is, asked without spending the pass, filling or leaving a receipt
+            if system != "workday" or body.get("main") is not True or passes.expires(row["key"]) is None:
+                raise PermissionError("No hay un pase de Hunter para leer esta página: pulsa «Llenar en Hunter» en la vacante.")
+            found, step = prefill.vacancy(row, url), paso_workday.page(row, url)
+            return {"company": row.get("company") or "", "title": row.get("title") or "", "fields": [], "warnings": [],
+                    **({"vacancy": {**(found or {}), **({"page": step} if step else {})}} if found or step else {})}
         if unlisted and passes.expires(row["key"]) is not None:  # without a pass, no question: the page stays quiet
             host = urllib.parse.urlsplit(url).hostname or ""
             if prefill.site(host) not in prefill.sites(row) and body.get("confirm") != host:

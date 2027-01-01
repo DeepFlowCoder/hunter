@@ -146,7 +146,7 @@ globalThis.MiBusquedaWorkday = (k) => {
       const { box, wanted } = await awaitOption(() => (input.isConnected ? listFor(input, before, owner) : null), value, stop);
       const mine = () => !theirs && ours() && input.value === value && !owner.querySelector(SELECTED);
       if (!wanted || !mine() || !press(wanted, { kind: "option", owner, listbox: box, label })) {
-        if (!theirs && ours() && input.value === value) {
+        if (!theirs && !stop() && ours() && input.value === value) {  // after a stop (Review, another question) nothing more is written, not even taking the text back
           native.input.call(input, "");
           notify(input);
           input.blur();

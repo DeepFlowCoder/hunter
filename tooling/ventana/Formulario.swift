@@ -277,7 +277,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         }
         guard let campos = cuerpo["fields"] as? [Any] else { replyHandler(nil, "Petición no válida."); return }
         let direccion = direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)
-        let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccion), "main": m.frameInfo.isMainFrame, "fields": campos]
+        let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccion), "main": m.frameInfo.isMainFrame, "fields": campos,
+                                     "only": (cuerpo["only"] as? Bool) ?? false]
         let cargaPedida = carga
         let responder: (Int, [String: Any]) -> Void = { [weak self] estado, json in
             // 403 is «no pass for this load»: the page was opened without Llenar en Hunter, or already filled.

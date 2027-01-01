@@ -213,7 +213,8 @@
     let unsure = false;  // a file is in the field that neither the person (a trusted input) nor Hunter's own picker put there
     const at = step;
     const where = location.href;
-    const gone = () => endedAtReview() || step !== at || location.href !== where;  // the fill that asked is no longer the newest, or Review or another page came
+    const asks = form.questionOf(input);
+    const gone = () => endedAtReview() || step !== at || location.href !== where || form.questionOf(input) !== asks;  // the fill that asked is no longer the newest, Review or another page came, or the field asks another question
     if (gone()) return "held";
     const state = { name: file.name.normalize(), manual: false, cancelled: false, started: false };
     // Read at WebKit's own input and change events, in the capture phase on the window, before any handler of the page, which may
@@ -316,7 +317,8 @@
     if (!ended && confirmedAt && globalThis.HunterAvanzar && globalThis.HunterAvanzar.reviewed()) ended = true;
     return ended;
   };
-  async function fill(onlyEmpty = false) {
+  // `only`: a Review that shows a summary and no field is read for whose page it is, without filling, spending the pass or leaving a receipt.
+  async function fill(onlyEmpty = false, only = false) {
     const page = location.href;
     const stepAt = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.id() : "";  // the step on screen when this fill began
     if (stepAt && countedFor === null) countedFor = stepAt;  // a step seen titled owns what follows under a blank title
@@ -331,11 +333,11 @@
     foreign = new Set();
     base = null;
     stopWhy = null;
-    const described = form.describe({ windowOnly: true });
+    const described = only ? [] : form.describe({ windowOnly: true });
     const read = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.shape() : null;  // the questions this fill reads: a press waits if they change
     const readKey = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.questions() : null;
     const at = form.reading();
-    const answer = await Promise.resolve(native.postMessage({ type: "fill", fields: described })).catch(() => null);  // a refused or failed ask is a refusal
+    const answer = await Promise.resolve(native.postMessage({ type: "fill", fields: described, ...(only ? { only: true } : {}) })).catch(() => null);  // a refused or failed ask is a refusal
     if (mine !== step) return { ok: false, quiet: true };  // a newer fill began: this answer is stale and touches nothing, not even the shared identity
     // Review's end is noted first, so a refusal that follows it never takes that memory away.
     endedAtReview();
@@ -352,6 +354,7 @@
                                                        warnings: answer.warnings || [], check: form.check, notice: "Estás en Revisión: Hunter ya no escribe ni avanza. Comprueba y envía tú." });
       return { ok: false, quiet: true };  // what follows is the person's
     }
+    if (only) return { ok: false, quiet: true };
     await knownClick();
     if (mine !== step || location.href !== page) return { ok: false, quiet: true };
     if (!answer.ok) {
@@ -386,7 +389,7 @@
     const settled = answer.agente && window === window.top
       ? agent(summary, asked, page, mine).catch(() => { if (step === mine && form.panelOpen()) show(summary); }) : null;
     // `live`: this fill is still the newest and the request has not reached Review, so what it read still describes the step.
-    return { ok: true, vacancy: answer.vacancy, page, done: settled, id: stepAt, read, readKey, pending: () => form.pending() + form.owedCount(), live: () => step === mine && !endedAtReview() };
+    return { ok: true, vacancy: answer.vacancy, page, done: settled, id: stepAt, read, readKey, pending: form.pending, live: () => step === mine && !endedAtReview() };
   }
 
   // The panel shows the step's last state with the files the person chose in pending fields moved from «Te tocan» to what they chose:
@@ -477,7 +480,7 @@
     started = true;
     firstAsk = native.postMessage({ type: "enviar" }).catch(() => null);
     // The state ask never depends on the fill: when the fill is quiet, refused or fails, a click already on record is still answered.
-    fill().then((result) => {
+    fill(false, !form.hasForm()).then((result) => {
       if (!result.ok) trySend().catch(() => null);
       if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) {
         // A title or a lone question is a step of its own only on the top frame's confirmed page (the latest fill's), for as long as that page is the one showing.

@@ -33,6 +33,7 @@
   // The CV field the window's prefill filled is the one positive sign of the application's form; "many" is sticky (a later partial fill cannot tell which of two is the vacancy's).
   let application, applicationForm;
   const askedOf = new WeakMap();  // a control -> the question it answered at the window's last describe() (`questionOf`)
+  const reworded = new WeakSet();  // a control the page kept for another question: its field name belongs to the earlier one and never picks a value again
   const owed = new Map();  // a control the page reused for another question while it held an answer -> that question: the answer is the earlier one's and stays the person's to settle
   let entries = new Map();  // the last describe(): what scopeIds judges only when the form agent asks
   const decided = new Map(); // control -> the value it read right after the fill wrote it (only for the window, `track`)
@@ -257,10 +258,12 @@
     // A rule needs the page's application form to be certain: every described control sits in one and the same form, so the
     // address the door checked is that form's. Two forms (an alerts form beside it) or controls in none: nothing is written.
     // Menus that keep their selection are not described, but a reworded one still holds the earlier question's answer.
-    // A control the page kept but reworded is named by what it asks now: its old field name never outranks the new question.
+    // A control the page kept but reworded is chosen for by what it asks now, on this reading and every later one: the name stays for the reserved-question
+    // checks (salary, demographics), and the door never matches it to a value.
     for (const entry of out) {
       const first = realControls(controls.get(entry.id))[0];
-      if (first && askedOf.has(first) && askedOf.get(first) !== questionOf(first)) entry.name = "";
+      if (first && askedOf.has(first) && askedOf.get(first) !== questionOf(first)) reworded.add(first);
+      if (first && reworded.has(first)) entry.reworded = true;
     }
     const held = [...out.flatMap((entry) => realControls(controls.get(entry.id)).map((el) => [el, answered(controls.get(entry.id))])), ...wd.buttons().map((b) => [b, true])];
     for (const [el, has] of held) {
@@ -314,11 +317,22 @@
   }
 
   // The questions the page reused for another while they held an answer, as rows for «Te tocan» (those apply() already listed are left out).
+  // One entry per owed question: a group is one, two controls with the same words are two.
+  function owedList() {
+    const seen = new Set();
+    const out = [];
+    for (const [el, now] of owed) {
+      if (!el.isConnected || !visible(el) || seen.has(el)) continue;
+      for (const member of groupOf(el)) seen.add(member);
+      out.push({ el, now });
+    }
+    return out;
+  }
+  const groupOf = (el) => (el instanceof HTMLInputElement && el.name && (el.type === "radio" || el.type === "checkbox") ? peersOf(el) : [el]);
   function owedRows(results) {
     const listed = new Set(results.flatMap((r) => (controls.has(r.id) ? realControls(controls.get(r.id)) : [])));
-    const rows = new Map();
-    for (const [el, now] of owed) if (el.isConnected && visible(el) && !listed.has(el) && !rows.has(now)) rows.set(now, { id: "", action: "leave", label: now.split("\n")[0], target: el, note: "La pregunta cambió y el campo conserva una respuesta: revísala tú." });
-    return [...rows.values()];
+    return owedList().filter(({ el }) => !groupOf(el).some((member) => listed.has(member)))
+      .map(({ el, now }) => ({ id: "", action: "leave", label: now.split("\n")[0], target: el, owed: true, note: "La pregunta cambió y el campo conserva una respuesta: revísala tú." }));
   }
 
   const sameList = (a, b) => a.length === b.length && a.every((el, i) => el === b[i]);
@@ -352,7 +366,11 @@
     const hit = event.target;
     if (!(hit instanceof Element) || writingNow.some((el) => el === hit || el.contains(hit))) return;
     // The person's own input on a control that holds an earlier question's answer settles it (a click only on a button, which sends no input).
-    if (event.isTrusted) for (const el of owed.keys()) if ((el === hit || el.contains(hit)) && (event.type !== "click" || el instanceof HTMLButtonElement)) owed.delete(el);
+    if (event.isTrusted) {
+      let settled = false;
+      for (const el of [...owed.keys()]) if ((el === hit || el.contains(hit)) && (event.type !== "click" || el instanceof HTMLButtonElement)) { groupOf(el).forEach((member) => owed.delete(member)); settled = true; }
+      if (settled && drawn && document.getElementById("mi-busqueda-panel")) panel({ ...drawn, left: drawn.left.filter((item) => !item.owed || owedList().some(({ el }) => el === item.target)) });
+    }
     for (const [id, target] of controls) {
       for (const el of realControls(target)) {
         if (el === hit || el.contains(hit)) {
@@ -719,7 +737,8 @@
         }
         // The question is the one described: a control the page changed to another while Hunter waited is never written.
         const asked = windowOnly && d.action !== "leave" && target ? realControls(target) : [];
-        if (asked.some((el) => askedOf.has(el) && questionOf(el) !== askedOf.get(el))) {
+        const moved = () => asked.some((el) => askedOf.has(el) && questionOf(el) !== askedOf.get(el));  // the control now asks another question than the one described
+        if (moved()) {
           results.push({ ...d, key, done: false, note: "La pregunta cambió mientras Hunter trabajaba: revísala tú." });
           continue;
         }
@@ -735,13 +754,17 @@
         writingNow = target ? realControls(target) : [];  // this script's own events for this question are not the person's edits
         let done;
         try {
-          done = stale ? false : d.action === "fill" ? await fill(target, rule && d.choices ? d.choices : d.value, labels.get(d.id), () => stop(d) || replaced(), strict, rule, d.label || labels.get(d.id), pass)
+          done = stale ? false : d.action === "fill" ? await fill(target, rule && d.choices ? d.choices : d.value, labels.get(d.id), () => stop(d) || replaced() || moved(), strict, rule, d.label || labels.get(d.id), pass)
             : d.action === "tick" ? windowOnly && tick(d.id, target)
             : d.action === "off" ? windowOnly && boxIsUsable(d.id, target) && !target.checked  // «keep it off»: a box the page already ticked is the person's to settle
-            : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff, () => windowOnly && (stop(d) || realControls(target).some((el) => askedOf.has(el) && questionOf(el) !== askedOf.get(el)))) : false;
+            : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff, () => windowOnly && (stop(d) || moved())) : false;
         } finally {
           writingNow = [];
           if (windowOnly && target) of(key).last = stateOf(target);  // the answer after this script's own write, so a person's change back to the earlier state still counts
+        }
+        if (done && windowOnly && moved()) {  // the question changed while the write was under way: nothing of it is kept as the application's
+          results.push({ ...d, key, done: false, note: "La pregunta cambió mientras Hunter trabajaba: revísala tú." });
+          continue;
         }
         if (done && target && track) decided.set(target, remember(target, d, labels.get(d.id), written, nameBefore, typeBefore));
         if (done === null) continue;  // the person answered this menu themself while Hunter waited, before any option was pressed: nothing was left undone
@@ -750,7 +773,7 @@
       }
     } finally {
       setTimeout(() => guard(false), 1500); // first: nothing below may keep the person's send blocked
-      if (attached.size) {
+      if (attached.size && (!windowOnly || live())) {  // a newer fill's or a finished journey's file identity is never put back
         const known = application instanceof WeakRef ? application.deref() : undefined;
         const other = known && known.isConnected && !attached.has(known);
         const [[file, owner]] = [...attached];
@@ -890,7 +913,8 @@
     upload: "No puedo comprobar que el CV salga con la solicitud: revísala tú.",
     "no-send": "No veo el botón que envía la solicitud: revísala tú." };
 
-  const pendingCount = () => (drawn ? drawn.left.length : Infinity);
+  // What is left for the person: the listed questions and the owed ones, each counted once (the panel's rows and the click read this same number).
+  const pendingCount = () => (drawn ? drawn.left.filter((item) => !item.owed).length + owedList().length : Infinity);
   function describeReading(r) {
     const list = (items) => items.slice(0, 5).join(", ") + (items.length > 5 ? ` y ${items.length - 5} más` : "");
     if (r.state === "filling") return "Hunter aún está llenando: espera y vuelve a comprobar.";
@@ -954,7 +978,7 @@
 
   function panel(summary) {
     summary = settle(summary);
-    const rowOf = (item) => ({ id: item.id, key: item.key || (readings.get(item.id) || {}).key, label: item.label, origin: item.origin, note: item.note });
+    const rowOf = (item) => ({ id: item.id, key: item.key || (readings.get(item.id) || {}).key, label: item.label, origin: item.origin, note: item.note, owed: item.owed, target: item.owed ? item.target : undefined });
     drawn = summary.error || typeof summary.check !== "function" ? null : { ...summary, filled: summary.filled.map(rowOf), left: summary.left.map(rowOf),
       agent: summary.agent && { ...summary.agent, filled: summary.agent.filled.map(({ label, note }) => ({ label, note })) },
       upload: summary.upload && { name: summary.upload.name, source: summary.upload.source },
@@ -1084,5 +1108,5 @@
     get applicationForm() { return applicationForm; }, get applicationPage() { return applicationPage; }, get vacancy() { return vacancy; }, get pageVacancy() { return pageVacancy; }, get pagePage() { return pagePage; }, wd,
     get decided() { return decided; }, typedIn, digests, labelOf, EDITABLE, IGNORE, PAGE_ERRORS, SKIP, YES_NO, agentSafe, alone, answered, clean, common, nearby, norm, optionLabel, ownLabelText, quietText, seen, usable, visible }) : { expose: {} };
 
-  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, pending: pendingCount, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, questionOf, identify, owedRows, owedCount: () => new Set([...owed].filter(([el]) => el.isConnected && visible(el)).map(([, question]) => question)).size, update, targetOf: (id) => controls.get(id) });
+  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, pending: pendingCount, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, questionOf, identify, owedRows, owedCount: () => owedList().length, update, targetOf: (id) => controls.get(id) });
 })();
