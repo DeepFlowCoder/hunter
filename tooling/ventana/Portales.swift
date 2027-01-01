@@ -15,7 +15,7 @@ enum Portales {
     static var seguridad = "/usr/bin/security"
     /// The SHA-256 of tooling/entrar_ventana.js this window runs with a password: the server hands the text out, but only
     /// this exact text is ever given one (tests/test_enviar_estatico.py keeps it equal to the file).
-    static let huellaDelGuion = "dd97a9b5aaa7494c9dae176429f7e943f5215509b02d601795639fd8133e9051"
+    static let huellaDelGuion = "25f3f7c3bc4f4c68822cc1da10dced9637f18edbf1f6375d5120e7b2ba8c3082"
     static func guionFijo(_ texto: String) -> Bool {
         SHA256.hash(data: Data(texto.utf8)).map { String(format: "%02x", $0) }.joined() == huellaDelGuion
     }
@@ -30,12 +30,13 @@ enum Portales {
     }
     /// The Keychain service of an item of Hunter's own, so that no other program's item for the same host is ever read or changed.
     static func servicio(_ host: String) -> String { "hunter.portal.\(host)" }
-    /// Asks the person for their Touch ID (or their Mac's password); `fin` runs on the main queue. The harness answers without a prompt.
+    /// Asks the person for their fingerprint, and only that: without a sensor, or when it is cancelled, the answer is no and nothing
+    /// is read (the Mac's password is never a way in). `fin` runs on the main queue. The harness answers without a prompt.
     static var autenticar: (_ motivo: String, _ fin: @escaping (Bool) -> Void) -> Void = { motivo, fin in
         let contexto = LAContext()
         var error: NSError?
-        guard contexto.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { fin(false); return }
-        contexto.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: motivo) { ok, _ in DispatchQueue.main.async { fin(ok) } }
+        guard contexto.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else { fin(false); return }
+        contexto.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: motivo) { ok, _ in DispatchQueue.main.async { fin(ok) } }
     }
 
     /// The person's yes to Hunter making a password for a create-account page; the harness answers without a dialog.

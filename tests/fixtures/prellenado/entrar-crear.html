@@ -9,6 +9,7 @@
   <button type=submit id=go>Create Account</button>
 </form>
 <script>
-  window.created = 0; window.pressed = 0;
+  window.created = 0; window.pressed = 0; window.firstTyped = 0;
+  document.getElementById('pw').addEventListener('input', () => { if (!window.firstTyped) window.firstTyped = Date.now(); }, true);
   document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); window.created++; });
 </script>

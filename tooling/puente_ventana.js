@@ -388,16 +388,33 @@
     redraw({ left: summary.left.filter((item) => !ids.has(item.id)), agent: { filled: done, helps } });
   }
 
-  // A page asking for a password is a sign-in or an account page: the pass waits for the form behind it.
-  // An email-only first step of a sign-in is recognised before anything is filled: it is the person's, and its next page is too.
-  const emailStep = () => {
+  // One reading of the sign-in signals of the page, shared by the ordinary fill and the sign-in look: a password field, a code
+  // prompt, a captcha, or the email-only first step of a sign-in. Whichever shows, the page is the person's (or the sign-in
+  // script's), never the ordinary fill's. The first step is told by its own form (its fields and its words), never by a
+  // «Sign in» heading elsewhere on a page whose form is an ordinary one.
+  const CODE_FIELD = /otp|one[-_ ]?time|verification|verify[-_ ]?code|c[oó]digo|2fa|mfa|totp|passcode/i;
+  // The words of the form and of the short block that holds it (its heading): never a page's menu or banner far from it.
+  const around = (form) => {
+    let node = form;
+    for (let step = 0; step < 3 && node.parentElement && String(node.parentElement.innerText || "").length < 800; step++) node = node.parentElement;
+    return String(node.innerText || "").slice(0, 800);
+  };
+  const signals = () => {
     const box = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const fields = [...document.querySelectorAll("input")].filter(box);
-    return !document.querySelector("input[type=password]") && fields.length > 0 && fields.length <= 3 && fields.some((el) => /^(email|text)$/.test(el.type)
-      && (el.autocomplete === "username" || /user|email|correo|login/i.test(`${el.name} ${el.id}`)))
-      && /sign[ -]?in|log[ -]?in|iniciar sesi/i.test(String(document.body.innerText || "").slice(0, 3000));
+    const password = fields.some((el) => el.type === "password");
+    const code = fields.some((el) => el.type !== "password" && (el.autocomplete === "one-time-code"
+      || CODE_FIELD.test(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
+    const captcha = !!document.querySelector("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], .g-recaptcha, .h-captcha, .cf-turnstile");
+    const staged = !password && fields.some((el) => /^(email|text)$/.test(el.type) && el.form
+      && (el.autocomplete === "username" || /user|email|correo|login/i.test(`${el.name} ${el.id}`))
+      && [...el.form.elements].filter((other) => other.tagName === "INPUT" && box(other)).length <= 3
+      && /sign[ -]?in|log[ -]?in|iniciar sesi/i.test(around(el.form)));
+    return { fields, password, code, captcha, staged };
   };
-  const ready = () => form.hasForm() && !document.querySelector("input[type=password]") && !emailStep();
+  // The ordinary fill starts only when none of those shows, at the start and at every later step (Workday's watcher too).
+  const ordinary = () => { const now = signals(); return !now.password && !now.code && !now.staged; };
+  const ready = () => form.hasForm() && ordinary();
   let started = false;
   function start() {
     if (started || !ready()) return false;
@@ -406,7 +423,7 @@
     // The state ask never depends on the fill: when the fill is quiet, refused or fails, a click already on record is still answered.
     fill().then((result) => {
       if (!result.ok) trySend().catch(() => null);
-      if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) form.watchSteps(() => fill(true).catch(() => null));
+      if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) form.watchSteps(() => (ordinary() ? fill(true) : Promise.resolve()).catch(() => null));
       if (result.ok) { wasFilled = true; trySend().catch(() => null); }
     }, () => { trySend().catch(() => null); });
     return true;
@@ -430,19 +447,11 @@
   if (window === window.top) {
     const seen = new Set();
     let asking = false;
-    const shown = (el) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
     const shape = () => {
-      const fields = [...document.querySelectorAll("input")].filter(shown);
-      const passwords = fields.filter((el) => el.type === "password").length;
-      const code = fields.some((el) => el.type !== "password" && (el.autocomplete === "one-time-code"
-        || /otp|one[-_ ]?time|verif|c[oó]digo|2fa|mfa|totp|passcode/i.test(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
-      const captcha = !!document.querySelector("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], .g-recaptcha, .h-captcha, .cf-turnstile");
-      const mail = fields.some((el) => /^(email|text)$/.test(el.type) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(el.value.trim()));
-      // A first step that only asks for an email, on a page that says sign in: its next step is a password-only page.
-      const staged = !passwords && fields.length > 0 && fields.length <= 3 && fields.some((el) => /^(email|text)$/.test(el.type)
-        && (el.autocomplete === "username" || /user|email|correo|login/i.test(`${el.name} ${el.id}`)))
-        && /sign[ -]?in|log[ -]?in|iniciar sesi/i.test(String(document.body.innerText || "").slice(0, 3000));
-      return passwords || code || captcha || staged ? `${passwords}|${code}|${captcha}|${mail}|${staged}` : "";
+      const now = signals();
+      const passwords = now.fields.filter((el) => el.type === "password").length;
+      const mail = now.fields.some((el) => /^(email|text)$/.test(el.type) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(el.value.trim()));
+      return passwords || now.code || now.captcha || now.staged ? `${passwords}|${now.code}|${now.captcha}|${mail}|${now.staged}` : "";
     };
     let dirty = false, timer = 0;
     const stop = () => { observer.disconnect(); document.removeEventListener("change", poke, true); clearTimeout(timer); };

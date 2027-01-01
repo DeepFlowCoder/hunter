@@ -133,6 +133,25 @@ function describe() {
 
 // What the page says about the new password, read from the attributes of both fields and its own words; a number the
 // page gives that no reasonable password could meet makes the rule unusable.
+// Every sentence of the form that states a requirement must be wholly explained by what Hunter checks: a length, a maximum, one
+// of each kind of character and the symbols allowed. What is left of such a sentence once those are taken out (a «tilde», a
+// «vowel», anything else) is a condition Hunter cannot verify, and a page that states one gets no password from Hunter.
+const CUE = /\b(?:must|should|need|needs|required?|requires|requirements?|include|includes|contain|contains|debe|debes|necesita|requiere|requisitos?|incluir|incluye|contener|contiene)\b|at least|at most|minimum|maximum|no more|al menos|m[ií]nimo|m[aá]ximo/i;
+const KNOWN = [
+  /(?:at least|minimum(?: of)?|m[ií]nimo(?: de)?|al menos)\s*\d{1,3}\s*(?:characters?|chars?|caracteres)/g,
+  /(?:no more than|maximum(?: of)?|at most|m[aá]ximo(?: de)?)\s*\d{1,3}\s*(?:characters?|chars?|caracteres)/g,
+  /(?:allowed|permitid[oa]s?|accepted)[^\n:]{0,40}:\s*\S+/g,
+  /(?:at least\s+)?(?:one|1|an?|un|una)\s+(?:uppercase|lowercase|upper|lower|capital)?\s*(?:letter|character|number|digit|numeral|symbol|special(?: character)?|may[uú]scula|min[uú]scula|n[uú]mero|d[ií]gito|s[ií]mbolo|car[aá]cter(?: especial)?)/g,
+];
+const FILLER = /^(?:password|passwords|must|should|need|needs|required?|requires|requirements?|include|includes|contain|contains|have|has|with|and|the|your|for|new|least|most|one|uppercase|lowercase|upper|lower|letters?|numbers?|digits?|special|symbols?|characters?|chars?|contrase[ñn]a|debe|debes|tener|incluir|incluye|contener|contiene|necesita|requiere|requisitos?|una?|con|los|las|del|para|tu|nueva|caracteres?|car[aá]cter|may[uú]sculas?|min[uú]sculas?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|especial(?:es)?|letras?)$/i;
+function unaccounted(words) {
+  return words.split(/[.\n;]+/).some((line) => {
+    if (!CUE.test(line)) return false;
+    let rest = line.toLowerCase();
+    for (const known of KNOWN) rest = rest.replace(known, " ");
+    return (rest.match(/[a-záéíóúñü]{3,}/g) || []).some((word) => !FILLER.test(word));
+  });
+}
 function rules(pws, root) {
   const words = String(root.innerText || "").slice(0, 6000);
   const number = (rx) => { const m = words.match(rx); return m ? Number(m[1]) : 0; };
@@ -142,7 +161,7 @@ function rules(pws, root) {
   const max = Math.min(...pws.map((pw) => (pw.maxLength > 0 ? pw.maxLength : Infinity)), said || Infinity);
   const allowed = words.match(/(?:allowed|permitid[oa]s?|accepted)[^\n:]{0,40}:\s*(\S+)/i);
   const symbols = allowed ? [...SYMBOLS].filter((c) => allowed[1].includes(c)).join("") : SYMBOLS;
-  return { unchecked: UNCHECKED.test(words), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
+  return { unchecked: UNCHECKED.test(words) || unaccounted(words), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
 }
 function random(limit) {
@@ -249,10 +268,12 @@ if (modo === "poner") {
   // The second field is written only while the page still offers this very creation with these very two controls; what the
   // first field kept is said, never hidden.
   const now = sameCreation(cuenta, clave);
-  if (!now || now[0] !== first || now[1] !== second) return { resultado: "parcial" };
+  // Only a second field still empty (the very control that was checked) lets the line say that just one field holds the password.
+  if (!now || now[0] !== first || now[1] !== second) return first.value === clave && second.value === "" ? { resultado: "parcial" } : { resultado: "incierta" };
   write(second, clave);
   // Success is declared only if, after the second field's own events, the page still offers this creation with these very controls.
   const end = sameCreation(cuenta, clave);
-  return end && end[0] === first && end[1] === second && first.value === clave && second.value === clave ? { resultado: "creada" } : { resultado: "parcial" };
+  // Both controls were written: a page that changed them since leaves what each holds unknown, never «only one».
+  return end && end[0] === first && end[1] === second && first.value === clave && second.value === clave ? { resultado: "creada" } : { resultado: "incierta" };
 }
 return { resultado: "sin_campo" };

@@ -64,7 +64,8 @@ extension Ventana {
                                          : "No pude guardarla en el Llavero (¿está bloqueado?). Tu contraseña anterior sigue como estaba.")
                             return
                         }
-                        // What the Keychain holds is settled by what Hunter's list says now (its version changed only if it noted this pair).
+                        // A list that answers settles the pair only while its version is unchanged (nothing noted: undo). A changed version is not proof
+                        // that this save was noted (a pause or a resume changes it too), so it is never turned into «guardado».
                         let rematar = { (anotada: Bool) in
                             Portales.cola.async {
                                 if anotada {
@@ -77,7 +78,7 @@ extension Ventana {
                                     let vuelto = Portales.deshacer(cambio)
                                     DispatchQueue.main.async {
                                         fin(vuelto ? "Hunter no pudo anotar el portal: dejé todo como estaba."
-                                                   : "Hunter no pudo anotar el portal y el Llavero no volvió a su estado: guárdala otra vez.")
+                                                   : "Hunter no pudo anotar el portal y no pude confirmar cómo quedó el Llavero: escribe ese portal abajo y pulsa «Olvidar este portal»; después guárdala otra vez.")
                                     }
                                 }
                             }
@@ -95,7 +96,7 @@ extension Ventana {
                                 if !cambioDeVersion { rematar(false); return }
                                 // A newer version with the same email could be a pause or a resume, not this save: it is not attributed, nothing is removed.
                                 guard ahoraCuenta == cuenta, anterior != cuenta else {
-                                    fin("No pude confirmar si Hunter anotó este guardado y dejé el Llavero como está: si el portal aparece en la lista, está guardado; si no, escribe ese portal abajo y pulsa «Olvidar este portal».")
+                                    fin("Guardado sin confirmar: no pude comprobar que Hunter anotara este cambio y dejé el Llavero como está, aunque el portal aparezca en la lista. Para dejarlo limpio, escribe ese portal abajo y pulsa «Olvidar este portal»; después guárdala otra vez.")
                                     return
                                 }
                                 rematar(true)

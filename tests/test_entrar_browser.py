@@ -279,6 +279,14 @@ def test_the_window_bridge_asks_for_a_sign_in_a_code_a_captcha_and_a_create_acco
     page.eval(BRIDGE)
     page.eval("new Promise((done) => setTimeout(done, 700))", wait=True)
     assert page.eval("window.asked") == []  # an email field on a page that does not say sign in is not one
+    page, _ = open_page(chrome, "entrar-dos-pasos.html")
+    # A «Sign in» link far from a short form (a menu of a long page) does not make the form a sign-in's first step.
+    page.eval("document.querySelector('h1').remove(); document.body.insertAdjacentHTML('afterbegin', '<nav>Sign in</nav><p>' + 'Apply to this role. '.repeat(60) + '</p>')")
+    page.eval(NATIVE)
+    page.eval(WINDOW_JS)
+    page.eval(BRIDGE)
+    page.eval("new Promise((done) => setTimeout(done, 700))", wait=True)
+    assert page.eval("window.asked") == []
     page, _ = open_page(chrome, "entrar-codigo.html")
     assert looks(page).eval("window.asked") == ["pedir"]  # a code prompt without a password still gets one look
     page, _ = open_page(chrome, "entrar-crear.html")
@@ -308,7 +316,7 @@ def test_a_second_field_that_is_replaced_by_its_own_events_is_not_declared_creat
     key = run(page, world, "proponer")["clave"]
     page.eval("""document.getElementById('pw2').addEventListener('input', () => { const c = document.getElementById('pw').cloneNode(true);
       document.getElementById('pw').replaceWith(c); });""")
-    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "parcial"}
+    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}
 
 
 def test_a_password_only_page_is_the_later_step_of_a_staged_sign_in_and_stays_manual(chrome):
@@ -323,3 +331,13 @@ def test_a_count_of_ten_digits_is_a_condition_it_cannot_check(chrome):
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>Use at least 10 digits.</p>')")
     assert run(page, world, "proponer") == {"resultado": "no_creada"}
+
+
+def test_a_page_that_states_a_condition_the_script_cannot_check_gives_no_password(chrome):
+    for sentence in ["Password must include a tilde (~).", "Your password should contain a vowel.", "La contraseña debe incluir un emoji."]:
+        page, world = open_page(chrome, "entrar-crear.html")
+        page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(f"<p>{sentence}</p>") + ")")
+        assert run(page, world, "proponer") == {"resultado": "no_creada"}, sentence
+    page, world = open_page(chrome, "entrar-crear.html")  # the page's own stated rules (length, a letter, a number, a symbol) are all checked
+    page.eval("document.getElementById('email').value = 'ana@example.com'")
+    assert run(page, world, "proponer")["resultado"] == "propuesta"

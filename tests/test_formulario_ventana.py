@@ -28,7 +28,7 @@ import pytest
 from tests.support_formulario_ui import PDF, credential
 from tests.support_prefill import FIXTURES, FORM_URL
 from tests.support_ventana import _remove_harness_plist, run_harness, write_vive
-from tooling import app_core, documents, envio_auto, envio_ui, formulario_ui, portales, prefill, prefill_ui
+from tooling import app_core, documents, envio_auto, envio_ui, formulario_ui, portales, portales_ui, prefill, prefill_ui
 
 pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc")
 
@@ -699,10 +699,20 @@ def test_a_portal_forgotten_while_touch_id_is_answered_is_never_typed(harness, r
     assert json.loads(got["campos"])["password"] == "" and got["contadores"] == "0|0", got  # the reservation was refused: nothing typed or pressed
     assert HOST not in portales.load()
     assert [u["outcome"] for u in portales.uses()] == ["retirada"], portales.uses()  # the person is told, nothing was typed
+    # The portal then goes on to another page: the line waits there, visible, and no click was made on either page.
+    assert "ya no tenía vigente esa contraseña" in got["avisoSiguiente"] and got["clicsSiguiente"] == "0" and got["contadores"] == "0|0", got
+
+
+def saved_before_typed(saved_ns, typed_ms):
+    return saved_ns // 1_000_000 <= typed_ms
 
 
 def test_a_sign_up_is_saved_first_and_both_fields_get_the_generated_password(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
     workday_role(monkeypatch, stub_credential_store, tmp_path, saved=False)
+    received = []
+    for name in ("entrar", "portal"):  # what Hunter's server actually receives from the window, in memory, never written out
+        original = getattr(portales_ui.Views, name)
+        monkeypatch.setattr(portales_ui.Views, name, lambda self, body, original=original: (received.append(json.dumps(body, sort_keys=True)), original(self, body))[1])
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-crear", "entrar-crear.html", logical=LOGIN)
     fields = json.loads(got["campos"])
     assert fields["password"] and fields["password"] == fields["verifyPassword"] and got["contadores"] == "0|0", got  # Create Account stays the person's
@@ -711,6 +721,11 @@ def test_a_sign_up_is_saved_first_and_both_fields_get_the_generated_password(har
     # What the Keychain holds is the very value the fields received (the item stores its base64), and the save was attempted.
     assert base64.b64decode(stub_credential_store.items()[f"hunter.portal.{HOST}|ana@example.com"]).decode() == fields["password"]
     assert [u["outcome"] for u in portales.uses()] == ["creada"], portales.uses()
+    assert received and not any(fields["password"] in body for body in received), received  # the server learns hosts and outcome words only
+    # The Keychain write landed before the first character reached the page (timestamps only, no value); a reversed order is told apart.
+    saved = int((tmp_path / "stub-keychain.log.add").read_text().split()[0])
+    typed = int(got["primeraEscritura"])
+    assert saved_before_typed(saved, typed) and not saved_before_typed(saved + 5_000_000_000, typed)
 
 
 def test_a_sign_up_whose_save_fails_types_nothing_and_leaves_no_entry(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
@@ -720,5 +735,25 @@ def test_a_sign_up_whose_save_fails_types_nothing_and_leaves_no_entry(harness, r
     fields = json.loads(got["campos"])
     assert fields["password"] == "" and fields["verifyPassword"] == "" and stub_credential_store.items() == {} and portales.load() == {}, got
     # The window tried to save (so an offer was made) and the person's line says the save failed, not that nothing was offered.
-    assert any("add-generic-password" in call for call in stub_credential_store.argv()), stub_credential_store.argv()
+    # The add goes over the tool's standard input (its process starts with `-i` only), so it shows in the commands, never its value.
+    assert any(call[0] == "add-generic-password" for call in stub_credential_store.calls()), stub_credential_store.calls()
     assert [u["outcome"] for u in portales.uses()] == ["no_guardada"], portales.uses()
+
+
+def test_a_sign_up_that_cannot_be_noted_or_cleaned_up_keeps_its_item_and_the_portal_forget_clears_it(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path, saved=False)
+
+    def cannot_note(*args):
+        raise OSError("No space left")
+
+    monkeypatch.setattr(portales, "remember", cannot_note)
+    monkeypatch.setenv("STUB_KEYCHAIN_FAIL_DELETE", "1")
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-crear", "entrar-crear.html", logical=LOGIN)
+    # The write landed, the list could not note it and the Keychain refused the clean-up: the item stays, and the line says to forget the portal.
+    assert [u["outcome"] for u in portales.uses()] == ["no_deshecha"], portales.uses()
+    assert list(stub_credential_store.items()) == [f"hunter.portal.{HOST}|ana@example.com"] and portales.load() == {}
+    monkeypatch.delenv("STUB_KEYCHAIN_FAIL_DELETE")
+    other = tmp_path / "olvida"
+    other.mkdir()
+    got, _ = window(harness, running, role, employer, other, monkeypatch, "portales-olvida", main_window=True)
+    assert stub_credential_store.items() == {} and "Olvidé ese portal" in got["estado"], got  # by the host alone, though the list has no entry

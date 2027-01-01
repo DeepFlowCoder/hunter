@@ -995,6 +995,22 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         registro["listaTrasOlvidar"] = await js("document.querySelector('[data-portal-lista]').textContent")
         imprimirYSalir()
+    case "portales-olvida":
+        // «Olvidar este portal» for a portal the list does not hold: every Keychain item of its host goes, by the host alone.
+        let entorno = ProcessInfo.processInfo.environment
+        Portales.seguridad = entorno["HUNTER_SEGURIDAD"]!
+        Portales.desbloqueado = { true }
+        _ = await esperar(20) { v.web?.url?.path == "/" && v.servidorDeFormularios != nil }
+        v.web.load(URLRequest(url: URL(string: "/prellenado", relativeTo: v.web.url)!.absoluteURL))
+        _ = await esperar(15) { v.web.url?.path == "/prellenado" && !v.web.isLoading }
+        _ = await js("""
+        (() => { const r = document.querySelector('[data-portales]');
+          r.querySelector('[data-portal-host]').value = 'acme.wd1.myworkdayjobs.com';
+          r.querySelector('[data-portal-olvidar]').click(); })()
+        """)
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        registro["estado"] = await js("document.querySelector('[data-portal-estado]').textContent")
+        imprimirYSalir()
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
          "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono",
          "formulario-cv", "formulario-cv-salir", "formulario-cv-ocupado",
@@ -1194,6 +1210,17 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             registro["claveEnLaPagina"] = await jsF("typeof HunterEntrar")
             registro["claveEnSuMundo"] = await jsF("typeof HunterEntrar", mundo: VentanaFormulario.mundoEntrar)
             registro["claveEnElMundoDelLlenado"] = await jsF("typeof HunterEntrar", mundo: VentanaFormulario.mundo)
+            registro["primeraEscritura"] = await jsF("String(window.firstTyped || '')")
+            if escenario == "entrar-revoca" {
+                // The portal goes on to another page: the line about the withdrawn password shows there, and nothing is clicked.
+                f.web.load(URLRequest(url: base.appendingPathComponent("siguiente.html")))
+                _ = await esperar(10) { f.web.url?.path == "/siguiente.html" && !f.web.isLoading }
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                if let datos = try? await f.web.pdf(), let texto = PDFDocument(data: datos)?.string {
+                    registro["avisoSiguiente"] = texto.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                }
+                registro["clicsSiguiente"] = await jsF("String(window.pressed || 0)")
+            }
         case "formulario-dos-veces":
             registro["lleno"] = await esperar(15) { await panel() }
             registro["flechasAlAbrir"] = [f.botonAtras?.isEnabled ?? true, f.botonAdelante?.isEnabled ?? true]

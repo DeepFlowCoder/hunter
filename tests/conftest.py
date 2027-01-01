@@ -104,7 +104,7 @@ def pipeline(tmp_path, monkeypatch):
 _STUB_SECURITY = r'''#!/usr/bin/env python3
 # Test stub for macOS `security`: a JSON file stands in for the Keychain. `-i` reads commands from stdin, one per line
 # split like a shell, as the real tool does; each command is logged, and each process's own arguments apart.
-import json, os, shlex, sys
+import json, os, shlex, sys, time
 store, log = os.environ["STUB_KEYCHAIN"], os.environ["STUB_KEYCHAIN_LOG"]
 with open(log + ".argv", "a") as f:
     f.write(json.dumps(sys.argv[1:]) + "\n")
@@ -131,7 +131,11 @@ def run(args):
             return 45
         data[key] = opt("-w")
         json.dump(data, open(store, "w"))
+        with open(log + ".add", "a") as f:  # when a write landed, in ns, never its value
+            f.write(str(time.time_ns()) + "\n")
     elif cmd == "delete-generic-password":
+        if os.environ.get("STUB_KEYCHAIN_FAIL_DELETE"):  # a Keychain that refuses to delete
+            return 1
         if data.pop(key, None) is None:
             return 44
         json.dump(data, open(store, "w"))

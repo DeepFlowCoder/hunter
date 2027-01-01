@@ -102,9 +102,11 @@ extension VentanaFormulario {
     }
 
     /// Asks the server for its last yes before anything is typed or saved; it pauses the host when it says yes.
-    private func reservar(_ host: String, _ cuenta: String, _ operacion: String, _ cargaPedida: String, _ fin: @escaping (Bool) -> Void) {
+    /// `fin` gets the server's status: 200 is the yes, 403 its checked refusal (the password was forgotten, replaced or paused
+    /// meanwhile), anything else (no answer, a 5xx) only says that the yes could not be confirmed.
+    private func reservar(_ host: String, _ cuenta: String, _ operacion: String, _ cargaPedida: String, _ fin: @escaping (Int) -> Void) {
         let pedido: [String: Any] = ["key": clave, "load": cargaPedida, "url": "https://\(host)/", "main": true, "paso": "reservar", "cuenta": cuenta, "op": operacion]
-        servidor.pedir("/llenar/ventana/entrar", pedido) { estado, _ in fin(estado == 200) }
+        servidor.pedir("/llenar/ventana/entrar", pedido) { estado, _ in fin(estado) }
     }
 
     private func entrarConClave(host: String, cuenta: String, guion: String, marco: WKFrameInfo, _ cargaPedida: String,
@@ -119,9 +121,10 @@ extension VentanaFormulario {
                 DispatchQueue.main.async {
                     guard let clave = clave else { self.terminarEntrada("llavero", cargaPedida, responder); return }
                     guard self.vigente(host, cargaPedida, marco) else { self.terminarEntrada("nada", cargaPedida, responder); return }
-                    self.reservar(host, cuenta, "entrar", cargaPedida) { permitido in
-                        // A refusal means the password was forgotten or replaced meanwhile: the person is told, nothing is typed.
-                        guard permitido else { self.terminarEntrada("retirada", cargaPedida, responder); return }
+                    self.reservar(host, cuenta, "entrar", cargaPedida) { estadoReserva in
+                        // A checked refusal means the password was forgotten or replaced meanwhile; no answer at all proves nothing
+                        // about that. Either way the person is told, and nothing is typed or pressed.
+                        guard estadoReserva == 200 else { self.terminarEntrada(estadoReserva == 403 ? "retirada" : "sin_permiso", cargaPedida, responder); return }
                         guard self.vigente(host, cargaPedida, marco) else { self.terminarEntrada("nada", cargaPedida, responder); return }
                         self.correrEntrada(guion, marco, ["modo": "entrar", "clave": clave, "cuenta": cuenta]) { respuesta in
                             // A page that left by itself after the press ended the script: that is a page that went on, not a failure.
@@ -156,12 +159,19 @@ extension VentanaFormulario {
                 guard Portales.confirmarCreacion(host) else { fin("no_creada"); return }
                 guard self.vigente(host, cargaPedida, marco) else { fin("nada"); return }
                 // Saved first: if the server no longer says yes, the Keychain refuses, or Hunter cannot note it, nothing is typed.
-                self.reservar(host, cuenta, "crear", cargaPedida) { permitido in
-                    guard permitido else { fin("nada"); return }
+                self.reservar(host, cuenta, "crear", cargaPedida) { estadoReserva in
+                    guard estadoReserva == 200 else { fin("nada"); return }
+                    // The permission and the reservation took time: the page must still offer this very account with rules this
+                    // password meets, right before anything is written to the Keychain.
+                    guard self.vigente(host, cargaPedida, marco) else { fin("no_creada"); return }
+                    self.correrEntrada(guion, marco, ["modo": "comprobar", "clave": nueva, "cuenta": cuenta]) { otra in
+                    guard otra?["resultado"] as? String == "ok", self.vigente(host, cargaPedida, marco) else { fin("no_creada"); return }
                     Portales.cola.async {
-                        let cambio = Portales.guardar(host: host, cuenta: cuenta, clave: nueva).cambio
+                        let guardado = Portales.guardar(host: host, cuenta: cuenta, clave: nueva)
+                        let cambio = guardado.cambio
                         DispatchQueue.main.async {
-                            guard let cambio = cambio else { fin("no_guardada"); return }
+                            // A write whose clean-up could not be confirmed leaves an item that only the portal's own «Olvidar» can clear.
+                            guard let cambio = cambio else { fin(guardado.incierta ? "no_deshecha" : "no_guardada"); return }
                             // Both halves of the pair, the Keychain item and the list entry, go together and are checked.
                             let deshacerTodo = { (palabra: String) in
                                 Portales.cola.async {
@@ -185,13 +195,15 @@ extension VentanaFormulario {
                                     case "creada": fin("creada")
                                     // A field already holds the password: the item and the entry stay (the way back), and the line says so.
                                     case "parcial": fin("alta_parcial")
-                                    // A lost answer after writing began proves nothing: both halves stay and the line says it is unknown.
-                                    case nil: fin("alta_incierta")
+                                    // A lost answer, or a page that changed after both fields were written, proves nothing about what
+                                    // each holds now: both halves stay and the line says it is unknown.
+                                    case nil, "incierta": fin("alta_incierta")
                                     default: deshacerTodo("no_creada")
                                     }
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
