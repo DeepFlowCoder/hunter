@@ -39,6 +39,17 @@ enum Destino {
         return host.lowercased() == inicio.host?.lowercased() && puerto == (inicio.port ?? 80)
     }
 
+    /// Google's sign-in that Hunter's own server began for «Conectar Gmail»: Google's consent page, whose answer comes
+    /// back to this same server. Only that page runs in macOS's sign-in window (AccesoDeGoogle.swift); any other Google
+    /// page goes to the browser like every outside link.
+    static func esAccesoDeGmail(_ url: URL, inicio: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", url.host?.lowercased() == "accounts.google.com", url.port == nil,
+              url.path == "/o/oauth2/v2/auth" else { return false }
+        let vuelta = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "redirect_uri" }?.value
+        guard let destino = vuelta.flatMap({ URL(string: $0) }), destino.host != nil else { return false }
+        return para(destino, inicio: inicio) == .dentro
+    }
+
     private static func defecto(_ url: URL) -> Int { url.scheme?.lowercased() == "https" ? 443 : 80 }
 
     /// Hunter serves CVs and exports with `Content-Disposition: attachment`; WebKit would

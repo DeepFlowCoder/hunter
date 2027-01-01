@@ -56,6 +56,7 @@ def site(tmp_path):
     import threading
 
     posts = []  # the routes the window's forms reached, in order
+    agents = []  # the User-Agent of each «Conectar Gmail» press
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -74,6 +75,12 @@ def site(tmp_path):
             if self.path.startswith("/entrar"):  # the real server trades the one-time link for a cookie and lands on the home page
                 self.send_response(303)
                 self.send_header("Location", "/")
+                self.end_headers()
+                return
+            if self.path == "/gmail/conectar":  # the real server sends the press on to Google, whose answer comes back to it
+                agents.append(self.headers.get("User-Agent", ""))
+                self.send_response(303)
+                self.send_header("Location", google)
                 self.end_headers()
                 return
             if self.path == "/lento.pdf":  # headers now, body in pieces: the file is partial for a while
@@ -108,6 +115,7 @@ def site(tmp_path):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     port = server.server_address[1]
+    google = f"https://accounts.google.com/o/oauth2/v2/auth?client_id=x&redirect_uri=http%3A%2F%2F127.0.0.1%3A{port}%2F&state=S"
     (tmp_path / "importar.csv").write_text("a,b\n")
 
     def servidor(body):
@@ -120,7 +128,8 @@ def site(tmp_path):
         path.chmod(0o755)
         return path
 
-    yield type("S", (), {"port": port, "tmp": tmp_path, "servidor": staticmethod(servidor), "posts": posts})
+    yield type("S", (), {"port": port, "tmp": tmp_path, "servidor": staticmethod(servidor), "posts": posts,
+                         "agents": agents, "google": google})
     server.shutdown()
 
 

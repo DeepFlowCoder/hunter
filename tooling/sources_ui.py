@@ -25,9 +25,16 @@ SPOOL_KEY = apns.MAX_KEY
 FROM_THE_MAC = ("Con tu credencial actual, Gmail se conecta desde Hunter en tu Mac: al terminar, Google regresa a tu "
                 "Mac, no a tu teléfono.")
 
-# Hunter's window hands Google's page to the person's browser and keeps its own page, so after a press on a connect link
-# that page asks every two seconds, and whenever the person comes back to it, whether Google answered
-# (`/gmail/estado`), and reloads once the sign-in it saw waiting is over: the result is a message on its session.
+# Hunter's window names itself in its requests (`applicationNameForUserAgent`, tooling/ventana/Ventana.swift) and runs
+# Google's sign-in in macOS's own sign-in window (tooling/ventana/AccesoDeGoogle.swift), which a browser tab is not: no
+# page can close a tab it did not open. Google still answers at this server, which finishes the connection and then
+# sends that sign-in window to WINDOW_RETURN, the address that closes it.
+WINDOW_AGENT = "HunterVentana"
+WINDOW_RETURN = "hunter-gmail://listo"
+
+# A press on a connect link leaves the window's own page in place, so that page asks every two seconds, and whenever the
+# person comes back to it, whether Google answered (`/gmail/estado`), and reloads once the sign-in it saw waiting is
+# over: the result is a message on its session.
 GMAIL_RETURN_SCRIPT = """
 (function(){var links=document.querySelectorAll('a[href="/gmail/conectar"]');if(!links.length)return;
 var seen=false,timer=0,until=0;
@@ -581,19 +588,20 @@ if (bridge && box) {
         except gmail_alerts.GmailError as e:
             h._flash("err", str(e))
             return h._redirect(sources_rows_ui.url("gmail"))
-        self.app.oauth[pending["state"]] = (pending, datetime.datetime.now().timestamp() + OAUTH_TTL, h.sid)
+        in_window = WINDOW_AGENT in (h.headers.get("User-Agent") or "").split()
+        self.app.oauth[pending["state"]] = (pending, datetime.datetime.now().timestamp() + OAUTH_TTL, h.sid, in_window)
         h._send(303, "", headers=[("Location", url)])
 
     def gmail_estado(self, h):
         """What the page that started a sign-in asks (GMAIL_RETURN_SCRIPT): whether Gmail is connected, and whether a
         sign-in this session started still waits for Google's answer."""
         now = datetime.datetime.now().timestamp()
-        waiting = any(sid == h.sid and expires > now for _, expires, sid in list(self.app.oauth.values()))
+        waiting = any(sid == h.sid and expires > now for _, expires, sid, _ in list(self.app.oauth.values()))
         connected = gmail_alerts.shown_state(self.app.gmail_state).get("connected") is True
         h._send(200, json.dumps({"connected": connected, "waiting": waiting}), "application/json; charset=utf-8")
 
     def gmail_callback(self, h, q):
-        pending, expires, sid = self.app.oauth.pop(q["state"])
+        pending, expires, sid, in_window = self.app.oauth.pop(q["state"])
         ok = False
         if datetime.datetime.now().timestamp() > expires:
             msg = "La conexión tardó demasiado. Vuelve a intentarlo desde Fuentes."
@@ -609,10 +617,12 @@ if (bridge && box) {
         started = self.app.sessions.get(sid)
         if started is not None:  # the page that started it reloads itself and shows this (GMAIL_RETURN_SCRIPT)
             started["flash"] = ("ok" if ok else "err", msg)
+        if in_window:  # the sign-in window of macOS that Hunter's window opened closes on this address
+            return h._send(303, "", headers=[("Location", WINDOW_RETURN)])
         # A page, not a redirect: Google's redirect back is a cross-site navigation, so the SameSite=Strict cookie is
-        # not sent here even from a signed-in browser; the click on this link is same-site and sends it. Hunter's own
-        # window opens Google's page in the person's browser, which has no session: there the window is the way back,
-        # and no page can close a browser tab that a script of its own did not open.
+        # not sent here even from a signed-in browser; the click on this link is same-site and sends it. A window built
+        # before it ran the sign-in itself opens Google's page in the person's browser, which has no session: there the
+        # window is the way back, and no page can close a browser tab that a script of its own did not open.
         where = "la app de Hunter en tu teléfono" if started is not None and started.get("via") == "phone" else "la ventana de Hunter"
         back = (f"<p>Ya puedes cerrar esta pestaña: {where} se actualiza sola y lo muestra.</p>"
                 "<p class=hint>Si usas Hunter en este navegador: "

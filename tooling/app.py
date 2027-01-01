@@ -247,7 +247,7 @@ class App(PairingMixin):
         self.init_pairing()
         self.passes = prefill.Passes()  # «Llenar en Hunter»: one fill per role and page load
         self.window_credentials = []  # what the launcher handed the Mac window next to its entry link; newest last
-        self.oauth = {}               # state -> (pending, expires_at, id of the session that asked)
+        self.oauth = {}               # state -> (pending, expires_at, id of the session that asked, asked from Hunter's window)
         self.search = Search(self)
         self.caso_auto = caso_auto.Runner(self)  # the finished case, prepared in the background once activated
         self.fit_run = fit_ui.Run()   # «Leer con el modelo» on /comparar

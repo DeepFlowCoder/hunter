@@ -56,6 +56,10 @@
       "name": "Update feeds",
       "path": "sitio",
       "about": "Published update lists for the chip and release channel."
+    },
+    {
+      "name": "Google sign-in",
+      "about": "Google's consent pages that grant Hunter read-only access to Gmail."
     }
   ],
   "links": [
@@ -73,6 +77,11 @@
       "from": "Mac window",
       "to": "Update feeds",
       "why": "checks for eligible updates through Sparkle"
+    },
+    {
+      "from": "Mac window",
+      "to": "Google sign-in",
+      "why": "runs Gmail's sign-in in macOS's own sign-in window, which closes once the server finishes it"
     },
     {
       "from": "Packager",
