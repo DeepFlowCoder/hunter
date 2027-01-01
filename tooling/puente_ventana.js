@@ -26,13 +26,14 @@
   let countedFor = null;
   let own = 0;
   let between = 0;
+  const stillThere = () => countedFor !== null && Boolean(globalThis.HunterAvanzar) && globalThis.HunterAvanzar.has(countedFor);
   if (window === window.top && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) {
     for (const type of ["keydown", "pointerdown", "click", "input", "change"]) {
       window.addEventListener(type, (event) => {
         if (!event.isTrusted || ownDelivery(event) || event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) return;
         const now = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.id() : "";
         if (countedFor === null && now) countedFor = now;
-        if (now && now === countedFor) own += 1;
+        if (now && (now === countedFor || stillThere())) own += 1;  // a subtitle under the step's own title is the same step
         else between += 1;
       }, true);
     }
@@ -60,7 +61,7 @@
     touched: () => touched,
     touches: (id) => {
       // A title added under the step's own (a subtitle) is the same step: the person's touches stay with it until its own title is gone.
-      const same = countedFor !== null && globalThis.HunterAvanzar && globalThis.HunterAvanzar.has(countedFor);
+      const same = stillThere();
       if (id && id !== countedFor && !same) { own = countedFor === null ? 0 : between; between = 0; countedFor = id; }
       return own + (id === countedFor || same ? between : 0);
     },
@@ -206,6 +207,7 @@
   // -> true when the field took the PDF the window handed it, "manual" when the person put a file there instead, false
   // when the hand-off failed on its own (form.js then makes the file itself).
   async function handOff(input, file, which, noted) {
+    if (endedAtReview()) return "held";  // Review ended the journey: the field stays as it is, and form.js writes nothing over it
     const mark = String(++marks);
     let took = false;
     let unsure = false;  // a file is in the field that neither the person (a trusted input) nor Hunter's own picker put there
@@ -256,6 +258,7 @@
       const answer = await native.postMessage({ type: "attach", which, token: mark });
       confirmed = !!answer && answer.handed === true;
       choosing = !!answer && answer.choosing === true;
+      if (endedAtReview()) return "held";
       if (!state.cancelled && (!answer || answer.handed !== true)) return outcome();
       for (let i = 0; i < 20 && !took && !unsure && !state.cancelled; i += 1) await new Promise((done) => setTimeout(done, 100));
       // A drop the page refuses leaves the field empty: it is neither Hunter's file nor a chosen one, so it stays pending.
@@ -323,7 +326,8 @@
     const at = form.reading();
     const answer = await native.postMessage({ type: "fill", fields: described });
     if (!answer || answer.quiet) return { ok: false, quiet: true };
-    if (window === window.top && answer.ok && answer.vacancy && typeof answer.vacancy.page === "string") confirmedAt = page;
+    // The latest fill decides: one the door no longer identifies takes the confirmation back (the ordinary watching of fields stays).
+    if (window === window.top) confirmedAt = answer.ok && answer.vacancy && typeof answer.vacancy.page === "string" ? page : "";
     if (endedAtReview()) return { ok: false, quiet: true };  // Review came while this answer waited: what follows is the person's
     await knownClick();
     if (!answer.ok) {

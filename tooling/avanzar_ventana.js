@@ -44,13 +44,22 @@
   const PROMPT = "[data-automation-id=multiSelectContainer]";
   const bridge = () => (globalThis.HunterPuente && typeof globalThis.HunterPuente === "object" ? globalThis.HunterPuente : null);
   const labelOf = (el) => words([...(el.labels || [])].map((l) => l.textContent).join(" ")
-    || (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => (document.getElementById(id) || {}).textContent || "").join(" ") || el.getAttribute("aria-label"));
+    || (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => (document.getElementById(id) || {}).textContent || "").join(" ") || el.getAttribute("aria-label") || el.getAttribute("placeholder"));
 
   // The questions of the step on screen: the fill reads them, and a press is made only while they are the same.
   const QUESTIONS = "input:not([type=hidden]), select, textarea, button, [role=radio], [role=checkbox], [role=combobox]";
   // A field's label is part of the question (a renamed question with the same input is another one); a button's name carries its answer, so only the node counts.
-  // The text of the group a button answers (a Yes/No pair's question): when it changes, the question is another one.
-  const groupOf = (n) => { const g = n.closest("fieldset, [role=group], [role=radiogroup]"); return g ? labelOf(g) || words((g.querySelector("legend") || {}).textContent) : ""; };
+  // The question a button answers (a Yes/No pair's): its group's name, else the text beside it in the nearest ancestor that has any besides buttons.
+  // When it changes, the question is another one; the fill reads the same text (`nearby` in form.js).
+  const groupOf = (n) => {
+    const g = n.closest("fieldset, [role=group], [role=radiogroup]");
+    if (g && (labelOf(g) || (g.querySelector("legend") || {}).textContent)) return labelOf(g) || words(g.querySelector("legend").textContent);
+    for (let up = n.parentElement; up && up !== document.body; up = up.parentElement) {
+      const text = words([...up.childNodes].filter((c) => !(c instanceof Element && (c.tagName === "BUTTON" || c.querySelector("button")))).map((c) => c.textContent).join(" "));
+      if (text) return text;
+    }
+    return "";
+  };
   const shape = () => [...document.querySelectorAll(QUESTIONS)].filter(visible).map((n) => [n, n instanceof HTMLButtonElement ? groupOf(n) : labelOf(n)]);
   const sameShape = (a, b) => Array.isArray(a) && a.length === b.length && a.every(([node, label], i) => node === b[i][0] && label === b[i][1]);
 
@@ -110,7 +119,7 @@
     const actions = [...document.querySelectorAll("button, [role=button], input[type=submit], input[type=button], input[type=image], input[type=reset], a[href]")].filter(visible);
     for (const b of actions) {
       const names = [accessible(b), shown(b), words(b.title), words(b.textContent), labelled(b)];
-      if (names[0] === null || names[4] === null || names.every((t) => !t) || names.some((t) => FINAL.test(t || ""))) return null;
+      if (names[0] === null || names[4] === null || !names[0] || names.some((t) => FINAL.test(t || ""))) return null;
       if (b instanceof HTMLInputElement ? ["submit", "image"].includes(b.type) : b instanceof HTMLButtonElement && b.type === "submit" && b.form) return null;
     }
     const found = [...document.querySelectorAll(system.navigation)].filter((b) => b instanceof HTMLButtonElement && b.type === "button" && usable(b)

@@ -1191,10 +1191,12 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             // received, the clicks that reached it, how far it got and what was sent. The abstention cases change the page or the person.
             let caso = entorno["HUNTER_AVANZA_CASO"] ?? "dos-avances"
             func estado() async -> String {
-                await jsF("JSON.stringify({paso: window.paso, clicks: window.clickLog, enviado: window.submitted, subidas: window.uploads, primero: document.getElementById('first').value, genero: document.getElementById('gender').textContent})")
+                await jsF("JSON.stringify({paso: window.paso, tecla: window.tecla || null, clicks: window.clickLog, enviado: window.submitted, subidas: window.uploads, primero: document.getElementById('first').value, genero: document.getElementById('gender').textContent})")
             }
             if caso == "toca" {
-                // A trusted key of the person in the first step, before Hunter's fill can finish and press.
+                // The step appears now and the person's trusted key follows at once, before the window's deferred fill has asked for anything.
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                _ = await jsF("window.mostrarPaso1()")
                 let tecla = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                              windowNumber: f.window.windowNumber, context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0)!
                 f.web.keyDown(with: tecla)
@@ -1214,12 +1216,17 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             } else {
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
                 registro["final"] = await estado()
-                // The picture of the notice beside «Comprobar ahora», kept in the scenario's folder for the visual check after the code review.
-                let ajuste = WKSnapshotConfiguration()
-                ajuste.snapshotWidth = NSNumber(value: Double(f.web.bounds.width) * 2)
-                if let foto: NSImage = await withCheckedContinuation({ c in f.web.takeSnapshot(with: ajuste) { i, _ in c.resume(returning: i) } }),
-                   let cg = foto.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-                    try? NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?.write(to: carpeta.appendingPathComponent("aviso-\(caso).png"))
+                if caso == "sin-cambio" {
+                    // The picture of the notice beside «Comprobar ahora», kept in the scenario's folder for the visual check after the code review.
+                    let ajuste = WKSnapshotConfiguration()
+                    ajuste.snapshotWidth = NSNumber(value: Double(f.web.bounds.width) * 2)
+                    let destino = carpeta.appendingPathComponent("aviso-sin-cambio.png")
+                    if let foto: NSImage = await withCheckedContinuation({ c in f.web.takeSnapshot(with: ajuste) { i, _ in c.resume(returning: i) } }),
+                       let cg = foto.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                       let datos = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) {
+                        do { try datos.write(to: destino) } catch { registro["avisoError"] = "\(error)" }
+                    }
+                    registro["avisoImagen"] = ((try? FileManager.default.attributesOfItem(atPath: destino.path)[.size] as? Int) ?? 0) > 1000
                 }
                 if let pdf = try? await f.web.pdf(), let texto = PDFDocument(data: pdf)?.string {
                     registro["panelFinal"] = texto.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")

@@ -41,6 +41,12 @@ document.getElementById("next1").addEventListener("click", () => { if (window.CA
 document.getElementById("next2").addEventListener("click", () => show(3));
 document.getElementById("edit").addEventListener("click", () => show(2));
 window.volverAEditar = () => show(2);
+// "toca": the first step appears only when the harness shows it, so its key can be sent before the window's deferred fill; the page records what the field held then.
+if (window.CASO === "toca") {
+  document.getElementById("step1").hidden = true;
+  window.mostrarPaso1 = () => show(1);
+  document.addEventListener("keydown", (e) => { window.tecla = { trusted: e.isTrusted, primero: document.getElementById("first").value }; }, true);
+}
 document.getElementById("submit").addEventListener("click", () => { window.submitted += 1; });
 if (window.CASO === "error") document.getElementById("step1").insertAdjacentHTML("beforeend", '<div data-automation-id="errorMessage">The field First Name is required</div>');
 if (window.CASO === "ambiguo") document.getElementById("step1").insertAdjacentHTML("beforeend", '<button type="button" id="also">Review and Submit</button>');

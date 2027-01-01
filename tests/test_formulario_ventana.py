@@ -667,6 +667,10 @@ def test_on_the_workday_replica_hunter_keeps_its_hands_off_another_vacancy_an_er
     state = json.loads(got["final"])
     assert state["enviado"] == 0 and "Submit" not in state["clicks"], state
     assert got["lleno"], got  # the fill ran and the abstention was observed, not merely no click
+    if case == "toca":  # the key reached the page before anything of Hunter's was written in the step
+        assert state["tecla"] == {"trusted": True, "primero": ""}, state
+    if case == "sin-cambio":
+        assert got["avisoImagen"] is True, got  # the picture of the notice was left for the visual check
     if case == "sin-menu":
         assert state["paso"] == 2 and [c for c in state["clicks"] if c == "Save and Continue"] == ["Save and Continue"], state  # step 2's menu has no saved answer: left to the person
         assert state["subidas"] and state["genero"] == "Select One", state

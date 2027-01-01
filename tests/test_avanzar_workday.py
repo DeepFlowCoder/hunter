@@ -28,7 +28,7 @@ ASKED = {"answers": [], "logical": "", "row": {"url": "", "key": "k"}}
 
 def decide(fields, own):
     """What Hunter's side says of one fill message: prefill.plan over the real field ids, and the identity the real door gives the logical address."""
-    plan = {d["id"]: d for d in prefill.plan(prefill.descriptors(fields), {**ANA, "answers": ASKED["answers"]}, "k", "workday")}
+    plan = {d["id"]: d for d in prefill.plan(prefill.descriptors(fields), {**ANA, "answers": ASKED["answers"]}, "k", "workday", pdf=True)}
     shown = paso_workday.page(ASKED["row"], ASKED["logical"])
     return {"fields": [plan.get(f["id"], {"action": "leave", "id": f["id"]}) for f in fields], "vacancy": {"page": own} if shown else None}
 
@@ -168,9 +168,10 @@ def test_returning_to_a_step_already_pressed_never_presses_it_again(workday):
     "document.getElementById('save-continue').setAttribute('aria-labelledby', 'missing')",
     "document.body.insertAdjacentHTML('beforeend', '<button type=button id=other>Other</button><label for=other><img alt=\"Submit\" src=\"data:image/gif;base64,R0lGODlhAQABAAAAACw=\"></label>')",
     "document.body.insertAdjacentHTML('beforeend', '<button type=button><svg aria-labelledby=hid2></svg></button><span id=hid2 hidden>Submit</span>')",
+    "document.body.insertAdjacentHTML('beforeend', '<button type=button><svg aria-labelledby=hid3></svg><span aria-hidden=true>&rarr;</span></button><span id=hid3 hidden>Submit</span>')",
     "document.querySelector('h2').insertAdjacentHTML('afterend', '<h2>Fix the errors</h2>')",
     "document.getElementById('input-3').value = 'apply@example.com'; document.getElementById('input-3').required = true; document.getElementById('input-3').type = 'text'; document.getElementById('input-4').value = 'x'",
-], ids=["labelled-submit", "unresolved-name", "other-action-image-label", "icon-named-by-outside-reference", "two-titles", "answers-are-not-buttons"])
+], ids=["labelled-submit", "unresolved-name", "other-action-image-label", "icon-named-by-outside-reference", "icon-with-decorative-arrow", "two-titles", "answers-are-not-buttons"])
 def test_an_accessible_name_an_ambiguous_step_title_or_an_answer_that_looks_like_a_send(workday, prepare):
     page, context = load(workday, before=prepare)
     try:
@@ -268,7 +269,7 @@ def test_a_question_that_appears_in_the_step_after_the_press_never_brings_a_seco
     "document.body.insertAdjacentHTML('beforeend', '<button type=button>Review and Submit</button>')",
     "document.body.insertAdjacentHTML('beforeend', '<label for=sc>Submit</label>'); document.getElementById('save-continue').id = 'sc'",
     "document.getElementById('input-5').insertAdjacentHTML('afterend', '<div data-automation-id=dateSectionMonth><button type=button aria-haspopup=listbox aria-required=true aria-label=\"Choose Required\">MM</button></div>')",
-], ids=["error-message", "invalid-prompt", "date-menu", "other-menu", "image-name", "disabled-ancestor", "radio-of-another-form", "labelledby-aria-label", "date-required-at-end", "hidden-labelled-submit", "composite-final", "label-names-submit", "date-container"])
+], ids=["error-message", "invalid-prompt", "date-menu", "other-menu", "image-name", "disabled-ancestor", "form-beside-radios", "labelledby-aria-label", "date-required-at-end", "hidden-labelled-submit", "composite-final", "label-names-submit", "date-container"])
 def test_signals_the_shared_reading_or_the_name_leave_unread_never_advance(workday, prepare):
     page, context = load(workday, before=prepare)
     try:
@@ -317,8 +318,9 @@ globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
   if (m.type === 'fill') {
     if (globalThis.slow) await new Promise((r) => setTimeout(r, 1500));
     const answer = await (await fetch('/decide', {method: 'POST', body: JSON.stringify({fields: m.fields, own: location.origin + location.pathname + location.search})})).json();
-    return {ok: true, company: 'Example Co', title: 'Synthetic', warnings: [], ...answer};
+    return {ok: true, company: 'Example Co', title: 'Synthetic', warnings: [], ...answer, file: globalThis.cv};
   }
+  if (m.type === 'attach') { await new Promise((r) => setTimeout(r, 1500)); return {handed: false}; }  // the window's own picker is not there: form.js would make the file itself
   return {quiet: true};
 }}}};"""
 
@@ -566,6 +568,18 @@ def test_a_key_under_the_steps_title_still_counts_when_a_subtitle_is_added_and_t
         page.close()
 
 
+def test_a_cv_being_handed_over_when_review_appears_is_not_written_into_the_field(workday):
+    cv = "globalThis.cv = {name: 'CV_Ana.pdf', data: btoa('%PDF-1.4 x')}; document.getElementById('step1').insertAdjacentHTML('beforeend', '<div><label for=cvfile>Resume/CV</label><input id=cvfile type=file data-automation-id=file-upload-input-ref></div>');"
+    page, context = journey(workday, before="\n" + cv)
+    try:
+        page.wait("posted.some((m) => m.type === 'attach')", timeout=30, context=context)
+        page.eval("document.getElementById('step3').hidden = false")  # Review appears while the hand-over waits
+        settle(page, 3)
+        assert page.eval("document.getElementById('cvfile').files.length") == 0
+    finally:
+        page.close()
+
+
 @pytest.mark.parametrize("fixture", ["workday.html", "workday-menus.html"])
 def test_an_application_step_with_forms_of_its_own_is_filled_but_left_to_the_person(workday, fixture):
     """The first step of the original replicas keeps its questions in forms no CV certifies: the advance never presses there."""
@@ -574,6 +588,17 @@ def test_an_application_step_with_forms_of_its_own_is_filled_but_left_to_the_per
     try:
         page.wait("posted.some((m) => m.type === 'fill')", timeout=20, context=context)
         settle(page, 4)
+        assert page.eval("document.querySelector('input[name=firstName], input[id*=first i], input[data-automation-id*=firstName]').value") == "Ana"  # filled: the fictitious data went in
+        assert page.eval("MiBusquedaForm.check().state", context) == "help"  # what holds the press back is the forms' unidentified owner
         assert "Save and Continue" not in page.eval("window.clickLog")
+    finally:
+        page.close()
+
+
+def test_a_yes_no_question_reworded_while_the_press_waits_is_not_pressed(workday):
+    page, context = load(workday, before="document.getElementById('input-5').insertAdjacentHTML('afterend', '<div id=q><span>Any gaps in work?</span><button type=button>Yes</button><button type=button>No</button></div>')")
+    try:
+        page.eval("setTimeout(() => { document.querySelector('#q span').textContent = 'Any relatives here?'; }, 200)")
+        assert step(page, context) == "waiting" and page.eval("window.clickLog") == []
     finally:
         page.close()
