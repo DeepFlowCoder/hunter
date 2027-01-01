@@ -49,7 +49,9 @@ function usable(el) {
   const box = el.getBoundingClientRect();
   if (box.right <= 0 || box.bottom <= 0 || box.left >= innerWidth + 1 || box.top >= innerHeight + 5000) return false;
   const labels = [...(el.labels || [])].map((l) => l.textContent).join(" ");
-  const near = `${labels} ${el.getAttribute("aria-label") || ""} ${el.placeholder || ""} ${el.parentElement ? el.parentElement.textContent.slice(0, 200) : ""}`;
+  const linked = ["aria-labelledby", "aria-describedby"].flatMap((name) => String(el.getAttribute(name) || "").split(/\s+/).filter(Boolean))
+    .map((id) => { const node = document.getElementById(id); return node ? node.textContent : ""; }).join(" ");
+  const near = `${labels} ${linked} ${el.getAttribute("aria-label") || ""} ${el.placeholder || ""} ${el.parentElement ? el.parentElement.textContent.slice(0, 200) : ""}`;
   return !TRAP.test(`${el.name} ${el.id} ${el.className}`) && !ROBOTS.test(near);
 }
 function passwords() { return [...document.querySelectorAll("input[type='password']")].filter(usable); }
@@ -189,19 +191,23 @@ function rules(pws, root) {
   const described = elements.map((el) => String(el.innerText || ""));
   // A label that only names the field («Confirm password *») says nothing to check; anything else in it is a condition.
   const NAMING = /\b(?:confirm\w*|repeat|re-?enter|re-?type|verify|create|choose|enter|current|confirmar|repetir|repite|nueva|crear|elige|escribe|verificar)\b/gi;
-  // The required-field marker is dropped only where the text before any colon merely names the field; an instruction keeps every sign.
-  const nameOnly = (text) => !unaccountedLine(text.split(":")[0].replace(/\*/g, " ").replace(NAMING, " "), true);
-  const named = labels.map((el) => { const text = String(el.innerText || ""); return (nameOnly(text) ? text.replace(/\*/g, " ") : text).replace(NAMING, " "); });
-  const whole = [String(root.innerText || ""), ...owned.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
+  // The required-field marker is dropped only from a label that is nothing but a field name with an optional marker at either end;
+  // the text of an instruction is never altered.
+  const bare = (text) => text.trim().replace(/^\*\s*/, "").replace(/[\s:*]*$/, "");
+  const nameOnly = (text) => { const core = bare(text); return !/[:*]/.test(core) && !unaccountedLine(core.replace(NAMING, " "), true); };
+  const named = labels.map((el) => { const text = String(el.innerText || ""); return (nameOnly(text) ? bare(text) : text).replace(NAMING, " "); });
+  let whole = [String(root.innerText || ""), ...owned.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
   // Text that belongs to another control (the label or description of an attachment, a checkbox, any field that is not one of the
   // two passwords) is that control's: each such element takes away one occurrence of each of its lines from the form's text, so the
   // same words written again as the password's own rule, or as its own label, stay.
   const foreign = new Map();
+  const kept = [];  // the password's own words that sit inside such an element are added back once
   const counted = new Set();  // a description two controls share is one element, taken away once; a hidden one never reached the form's text
   for (const el of root.querySelectorAll("input, select, textarea")) {
     if (pws.includes(el)) continue;
     const own = [...(el.labels || [])];
     for (const id of String(el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)) { const d = document.getElementById(id); if (d) own.push(d); }
+    for (const id of String(el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)) { const d = document.getElementById(id); if (d) own.push(d); }
     for (const node of own) {
       if (counted.has(node) || !root.contains(node) || owned.includes(node) || !shown(node)) continue;
       counted.add(node);
@@ -210,8 +216,11 @@ function rules(pws, root) {
   // Words seen once are taken away once: an element inside another taken-away element (a label holding the span it also points to) adds nothing.
   for (const node of counted) {
     if ([...counted].some((other) => other !== node && other.contains(node))) continue;
+    // What the password itself points to, inside that element, stays the password's own: it is not taken away.
     for (const line of String(node.innerText || "").split("\n")) if (line.trim()) foreign.set(line.trim(), (foreign.get(line.trim()) || 0) + 1);
+    for (const own of owned.filter((o) => node.contains(o))) kept.push(String(own.innerText || ""));
   }
+  whole = [whole, ...kept].join("\n");
   const mine = new Set();
   for (const node of owned) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) mine.add(line.trim());
   // Every reader below (lengths, maximum, prohibitions, lists) reads the same lines.

@@ -840,3 +840,33 @@ def test_words_seen_once_are_taken_away_once_a_password_named_by_a_label_elsewhe
                   "document.getElementById('go').insertAdjacentHTML('beforebegin', " + json.dumps(f"<label for=pwx style=display:block>{name}</label>") + ")")
         offered = run(page, world, "proponer").get("resultado") == "propuesta"
         assert offered, name
+
+
+def test_a_field_named_for_robots_by_a_linked_label_or_note_is_never_filled_and_a_rule_inside_another_controls_label_is_still_read_and_a_symbol_in_an_instruction_is_kept(chrome):
+    for link in ["aria-labelledby", "aria-describedby"]:
+        for field in ["pw", "email"]:
+            page, world = open_page(chrome, "entrar-base.html")
+            page.eval("document.body.insertAdjacentHTML('beforeend', '<span id=rb>This field is for robots only</span>'); "
+                      f"document.getElementById('{field}').setAttribute('{link}', 'rb')")
+            held = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] in ("sin_campo", "dos_pasos")
+            held = held and all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
+            assert held, (link, field)
+    page, world = open_page(chrome, "entrar-crear.html")  # the password's own note sits inside an attachment's label
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+              "'<label style=display:block>CV <span id=sp>At most 13 characters</span> <input type=file></label>'); "
+              "document.getElementById('pw').setAttribute('aria-describedby', 'sp')")
+    clave = run(page, world, "proponer").get("clave", "")
+    bound = 12 <= len(clave) <= 13
+    assert bound
+    page, world = open_page(chrome, "entrar-crear.html")  # a label that only names an attachment, through aria-labelledby, is not the password's
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+              "'<div id=cvl style=display:block>At most 13 characters</div><input type=file aria-labelledby=cvl>')")
+    clave = run(page, world, "proponer").get("clave", "")
+    longer = len(clave) > 13
+    assert longer
+    page, world = open_page(chrome, "entrar-crear.html")  # an instruction whose only symbol is an asterisk, after a field name and a colon
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').id = 'pwx'; "
+              "document.getElementById('go').insertAdjacentHTML('beforebegin', '<label for=pwx style=display:block>Password: Allowed special characters: *</label>')")
+    res = run(page, world, "proponer")
+    ok = res.get("resultado") == "propuesta" and "*" in res.get("clave", "")
+    assert ok
