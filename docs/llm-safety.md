@@ -343,6 +343,13 @@ model the sections are built from the person's notes as written, at no cost.
 
 Tests: `tests/test_perfil_publico.py`.
 
+### Company sign-in passwords (`portales.py`, «Mis portales»)
+
+A portal password is never part of a model send and never enters Python: the page's field hands it to the window's native code, which
+writes the Keychain item on `security`'s standard input and passes it only to the pinned sign-in script, in its own content world, for the
+top frame whose https host equals the saved host. Hunter's server, the form agent, receipts, failures and Tus datos see only the host, the
+email, the date and an outcome word; the list is shown only through the window's own door. See `docs/prellenado.md` «Mis portales».
+
 ## CV completo (`cv_gen.py`)
 
 Una llamada revisada escribe el CV entero. Sale el maestro con números de línea y marcadores en lugar de nombre y

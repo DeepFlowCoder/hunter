@@ -165,6 +165,8 @@
     const { input, gone } = handing.get(mark) || {};
     handing.delete(mark);
     if (!(input instanceof HTMLInputElement) || !input.isConnected || gone()) return false;  // Review ended the journey: nothing more is handed over
+    // A challenge or sign-in step that appeared after the CV was requested: the picker never opens, so the window never copies the file.
+    if (!ordinary()) return false;
     // The person chose a file before the window's call arrived: the picker must not open over their choice.
     if (receiving.has(input) && receiving.get(input).cancelled) return false;
     const state = receiving.get(input);
@@ -208,6 +210,7 @@
   // when the hand-off failed on its own (form.js then makes the file itself).
   async function handOff(input, file, which, noted) {
     if (endedAtReview()) return "held";  // Review ended the journey: the field stays as it is, and form.js writes nothing over it
+    if (!ordinary()) return "held";  // a challenge or a sign-in step is showing: no delivery, the window's or form.js's own
     const mark = String(++marks);
     let took = false;
     let unsure = false;  // a file is in the field that neither the person (a trusted input) nor Hunter's own picker put there
@@ -235,6 +238,8 @@
       if (!took && input.files.length > 0) unsure = true;  // a file is in the field that nothing here put there
       let result = state.manual ? "manual" : state.cancelled ? "held" : took ? (confirmed ? true : "manual") : choosing || unsure ? "held" : false;
       if (result === false && gone()) result = "held";  // the journey moved on: form.js never writes its own copy
+      // A failed delivery is never followed by form.js making the file itself while a challenge shows.
+      if (result === false && !ordinary()) result = "held";
       // Anything but Hunter's own delivery or a plain failure means the person (or the page) is at the field: the turn of the step that
       // asked ends there, never that of a later step this slow answer outlived.
       if (result !== true && result !== false && step === at) {
@@ -363,10 +368,12 @@
       else form.panel({ error: answer.error || "Hunter no respondió." });
       return { ok: false };
     }
+    // A challenge or a sign-in step that appeared while the answer was awaited is the person's: not one field is written.
+    if (!ordinary()) return { ok: false, quiet: true };
     let results;
     try {
       results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
-        { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at, current: () => mine === step && location.href === page, stop: () => endedAtReview() || mine !== step || location.href !== page });
+        { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at, current: () => mine === step && location.href === page, stop: () => endedAtReview() || mine !== step || location.href !== page || !ordinary() });
     } catch (error) {
       if (window === window.top && mine === step) confirmedAt = "";  // a fill that failed gives no permission to read the step again
       throw error;
@@ -385,6 +392,9 @@
                       upload: sent("resume") ? answer.file : null, noteUpload: sent("note") ? answer.note_file : null,
                       warnings: answer.warnings || [], check: window === window.top ? form.check : undefined };
     for (const item of left) if (item.action === "file") item.target = form.targetOf(item.id);
+    // A challenge that appeared during the batch ends it: the notice already on the panel stays, the fill is not reported as
+    // complete and the agent does not start.
+    if (!ordinary()) { show(summary); return { ok: false, quiet: true }; }
     show({ ...summary, notice: stopLine && stopLine.id === stepAt ? stopLine.text : undefined, after: undefined, sending: undefined });
     const settled = answer.agente && window === window.top
       ? agent(summary, asked, page, mine).catch(() => { if (step === mine && form.panelOpen()) show(summary); }) : null;
@@ -447,12 +457,12 @@
     for (const item of summary.left) if (item.id) item.target = form.targetOf(item.id);
     form.describe({ windowOnly: true });  // the same reading as the fill's: the snapshot compares what both described
     if (endedAtReview()) return stopped("Llegaste a Revisión: el agente no escribió nada.");
-    const map = stale() ? null : form.rebind(snap, answer.fields.map((d) => d.id));
+    const map = stale() || !ordinary() ? null : form.rebind(snap, answer.fields.map((d) => d.id));
     if (!map) return stopped(changedWords);
     const was = new Map([...map].map(([old, now]) => [now, old]));
     const fields = answer.fields.map((d) => ({ ...d, id: map.get(d.id) }));
     const results = await form.apply(fields, {}, { onlyEmpty: true, track: true, vacancy: summary.vacancy, page, strict: true,
-      stop: (d) => epoch !== asked || stale() || endedAtReview() });
+      stop: (d) => epoch !== asked || stale() || endedAtReview() || !ordinary() });
     const done = results.filter((r) => r.done);
     done.forEach((r) => form.mark(r.id, true, undefined, true));
     const ids = new Set(done.map((r) => was.get(r.id)));  // the summary still lists the first description's numbers
@@ -470,13 +480,59 @@
     return result;
   };
 
-  // A page asking for a password is a sign-in or an account page: the pass waits for the form behind it.
   // A Workday Review that shows only its summary, Edit and Submit has no field: it still gets the manual check.
   const summaryOnly = () => window === window.top && /(^|\.)myworkdayjobs\.com$/.test(location.hostname) && Boolean(globalThis.HunterAvanzar) && globalThis.HunterAvanzar.reviewed();
   // A Review can keep the inputs of the steps before it in the page, hidden: what it shows is what decides whether it has a field to read.
   const fieldsShown = () => [...document.querySelectorAll("input:not([type=hidden]), textarea, select, button[aria-haspopup=listbox]")]
     .some((n) => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden");
-  const ready = () => (form.hasForm() || summaryOnly()) && !document.querySelector("input[type=password]");
+
+  // One reading of the sign-in signals of the page, shared by the ordinary fill and the sign-in look: a password field, a code
+  // prompt, a captcha, or the email-only first step of a sign-in. Whichever shows, the page is the person's (or the sign-in
+  // script's), never the ordinary fill's. The first step is told by its own form: its own submit control or the heading right before it says it signs in.
+  const CODE_FIELD = /otp|one[-_ ]?time|verification|verify[-_ ]?code|c[oó]digo|2fa|mfa|totp|passcode/i;
+  const NOT_AUTH = /postal|zip|post[-_ ]?code|area|country|promo|coupon|referral/i;  // a postal or promotional code is no sign-in code
+  const authCode = (name) => CODE_FIELD.test(name) && !NOT_AUTH.test(name);
+  // A form whose own submit control or heading says it signs in (a secondary «Already applied? Sign in» link inside an application form is neither).
+  const SIGN_IN = /^\s*(?:sign[ -]?in|log[ -]?in|iniciar sesi[oó]n|inicia sesi[oó]n|entrar|ingresar|acceder)(?![\p{L}\p{N}])/iu;
+  const shown = (el) => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
+  // A visible submit that shows sign-in words is reason enough to stop the ordinary fill, even when its accessible name is disputed: the window
+  // is then asked to look, and a page with no password field (an email-only first step) is left to the person, nothing typed or pressed.
+  // Only the words it shows count, never a hidden span.
+  const label = (c) => String(c.tagName === "INPUT" ? c.value : c.innerText || "").replace(/\s+/g, " ").trim();
+  const signInAction = (form) => [...form.elements].some((c) => c.type === "submit" && shown(c) && SIGN_IN.test(label(c)))
+    || [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].some((h) => SIGN_IN.test(h.innerText || "") && shown(h) && (h.nextElementSibling === form || h.closest("form") === form));
+  const signals = () => {
+    const box = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    const fields = [...document.querySelectorAll("input")].filter(box);
+    const purposeOf = (el) => { const terms = String(el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).filter(Boolean);
+      if (/^section-/.test(terms[0] || "")) terms.shift();
+      if (terms[0] === "shipping" || terms[0] === "billing") terms.shift();
+      if (terms.length === 2 && terms[1] === "webauthn") terms.pop();
+      return terms.length === 1 && !/^section-/.test(terms[0]) && !["shipping", "billing", "webauthn", "on", "off"].includes(terms[0]) ? terms[0] : ""; };
+    const otp = (el) => String(el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).includes("one-time-code");
+    const password = fields.some((el) => el.type === "password" && !otp(el));
+    const code = fields.some((el) => otp(el)
+      || (el.type !== "password" && authCode(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
+    // A challenge a person can see (an invisible badge is none).
+    // The same kinds and the same test as the sign-in script's (tooling/entrar_ventana.js captchaShown).
+    const captcha = [...document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], iframe[src*='arkoselabs'], iframe[src*='funcaptcha'], .g-recaptcha, .h-captcha, .cf-turnstile")]
+      .some((el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+        return el.isConnected && s.display !== "none" && s.visibility !== "hidden" && !el.closest(".grecaptcha-badge") && r.width >= 100 && r.height >= 50; });
+    // Cheap gate first: an email-only sign-in step needs sign-in words on a shown control or heading, and a page without them is never
+    // measured further (no form or field value is read for it).
+    const words = [...document.querySelectorAll("input[type=submit], button, h1, h2, h3, h4, h5, h6")]
+      .some((c) => shown(c) && SIGN_IN.test(String(c.tagName === "INPUT" ? c.getAttribute("value") : c.innerText || "").replace(/\s+/g, " ").trim()));
+    const staged = words && !password && fields.some((el) => /^(email|text)$/.test(el.type) && el.form
+      && (["username", "email"].includes(purposeOf(el)) || (!purposeOf(el) && /user|email|correo|login/i.test(`${el.name} ${el.id}`))
+        || (!purposeOf(el) && el.type === "email"))
+      && [...el.form.elements].filter((other) => other.tagName === "INPUT" && box(other)).length <= 3
+      && signInAction(el.form));
+    return { fields, password, code, captcha, staged, otp };
+  };
+  // The ordinary fill starts only when none of those shows, at the start and at every later step (Workday's watcher too).
+  const ordinary = () => { const now = signals(); return !now.password && !now.code && !now.captcha && !now.staged; };
+  // A Workday Review that shows only its summary has no field, yet it still gets the manual check; the sign-in signals keep the page the person's.
+  const ready = () => (form.hasForm() || summaryOnly()) && ordinary();
   let started = false;
   function start() {
     if (started || !ready()) return false;
@@ -487,7 +543,7 @@
       if (!result.ok) trySend().catch(() => null);
       if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) {
         // A title or a lone question is a step of its own only on the top frame's confirmed page (the latest fill's), for as long as that page is the one showing.
-        form.watchSteps(() => (endedAtReview() ? null : fill(true).then(advance, () => null)), { titled: () => Boolean(confirmedAt) && location.href === confirmedAt,
+        form.watchSteps(() => (endedAtReview() || !ordinary() ? null : fill(true).then(advance, () => null)), { titled: () => Boolean(confirmedAt) && location.href === confirmedAt,
           questions: () => (globalThis.HunterAvanzar && confirmedAt && location.href === confirmedAt ? globalThis.HunterAvanzar.questions() : null), baseline: result.readKey });
       }
       if (result.ok) { wasFilled = true; advance(result); trySend().catch(() => null); }
@@ -504,5 +560,47 @@
     });
     observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
     setTimeout(() => observer.disconnect(), 30 * 60 * 1000);
+  }
+  // Mis portales: the top frame tells the window when a sign-in view shows, so it can look at the page for a saved portal's
+  // sign-in, a create-account page or a challenge (a code, a captcha). A look is asked for each new shape of the page: the
+  // password fields shown, a code prompt, a captcha, a valid email typed in a shown email field (the create-account view only
+  // offers a password once it knows whose). At most three looks per load; the window and Hunter's server decide everything,
+  // and what comes back is one line to show.
+  if (window === window.top) {
+    const seen = new Set();
+    let asking = false;
+    const shape = () => {
+      const now = signals();
+      const passwords = now.fields.filter((el) => el.type === "password" && !now.otp(el)).length;
+      if (!(passwords || now.code || now.captcha || now.staged)) return "";
+      const mail = now.fields.some((el) => /^(email|text)$/.test(el.type) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(el.value.trim()));
+      return passwords || now.code || now.captcha || now.staged ? `${passwords}|${now.code}|${now.captcha}|${mail}|${now.staged}` : "";
+    };
+    let dirty = false, timer = 0;
+    const stop = () => { observer.disconnect(); document.removeEventListener("change", poke, true); clearTimeout(timer); };
+    const look = async () => {
+      if (asking) { dirty = true; return; }  // a change while the window answers is looked at afterwards, never lost
+      if (seen.size >= 3) { stop(); return; }
+      const now = shape();
+      if (!now || seen.has(now)) return;
+      seen.add(now);
+      asking = true;
+      try {
+        const answer = await native.postMessage({ type: "entrar", paso: "pedir" });
+        if (answer && answer.line) globalThis.HunterPuente.result(answer.line);
+      } catch { /* the window stays quiet */ }
+      asking = false;
+      if (seen.size >= 3) stop();
+      else if (dirty) { dirty = false; poke(); }
+    };
+    // Changes are grouped: one look at most every 400 ms, and none once three looks have been asked.
+    function poke() {
+      if (timer || seen.size >= 3) return;
+      timer = setTimeout(() => { timer = 0; look(); }, 400);
+    }
+    const observer = new MutationObserver(poke);
+    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+    document.addEventListener("change", poke, true);
+    look();
   }
 })();

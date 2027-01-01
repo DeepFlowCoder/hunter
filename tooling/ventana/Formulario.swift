@@ -1,5 +1,5 @@
 // Hunter's form window: the application page of one role, in the WebKit of the Mac, filled on load with the same
-// form.js the Chrome extension uses. The person reviews it and presses Enviar, or has given Hunter a permission for that one role (see tratarEnvio); nothing else here submits or clicks.
+// form.js the Chrome extension uses. The person reviews it and presses Enviar, or has given Hunter a permission for that one role (see tratarEnvio); nothing else here submits or clicks, except the one Sign In of a company portal the person saved a password for (FormularioEntrar.swift, once per portal, after Touch ID).
 // The page runs in WebKit's page world. form.js and puente_ventana.js run in a content world of their own, the only
 // one with a message handler, so the page cannot reach it. Each fill is asked of Hunter's server with the credential the
 // launcher handed this window (Servidor), never from the page, and with the address WebKit reports, never one the page gave.
@@ -47,6 +47,10 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     let web: WKWebView
     /// Which page load of this window is on screen: the server spends one pass per role and load.
     private(set) var carga = UUID().uuidString
+    /// Set when the window closes: no sign-in attempt that was waiting (Touch ID, the Keychain, the server) goes on after it.
+    private(set) var cerrada = false
+    /// The result line of a sign-in attempt whose page went on before the line could be shown: a later page shows it, without any press.
+    var avisoPendiente: String?
     var alCerrar: ((VentanaFormulario) -> Void)?
     /// The toolbar's arrows, kept so they can mirror WebKit's history: with nowhere to go they are dim, as in the main window.
     private(set) var botonAtras: NSToolbarItem?
@@ -154,6 +158,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     }
 
     func windowWillClose(_ n: Notification) {
+        cerrada = true
         detenerTurno()
         web.navigationDelegate = nil
         web.uiDelegate = nil
@@ -198,6 +203,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     // MARK: navigation: https only, never LinkedIn, no downloads
 
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) { detenerTurno(); carga = UUID().uuidString; archivos = [:] }
+
+    func webView(_ w: WKWebView, didFinish n: WKNavigation!) { mostrarAvisoPendiente() }
 
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let u = a.request.url else { decisionHandler(.cancel); return }
@@ -254,6 +261,11 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         if m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], let tipo = cuerpo["type"] as? String,
            VentanaFormulario.mensajesDeEnvio.contains(tipo) {
             tratarEnvio(tipo, cuerpo, m, replyHandler)
+            return
+        }
+        // A saved portal's sign-in, or a create-account page (FormularioEntrar.swift): the top frame asks, Hunter's server and this window decide.
+        if m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], cuerpo["type"] as? String == "entrar" {
+            tratarEntrada(m, replyHandler)
             return
         }
         guard m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], let tipo = cuerpo["type"] as? String,
@@ -339,7 +351,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
             }
         }
     }
-    private func sinFragmento(_ u: URL) -> String {
+    func sinFragmento(_ u: URL) -> String {
         var partes = URLComponents(url: u, resolvingAgainstBaseURL: false)
         partes?.fragment = nil
         return partes?.string ?? u.absoluteString

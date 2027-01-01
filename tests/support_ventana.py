@@ -214,13 +214,14 @@ def run_harness(harness, scenario, servidor, folder, plazo=None, timeout=60, nom
         raise
     left = stop_vive(folder)
     lines = [l for l in out.splitlines() if l.startswith("{")]
-    assert lines, (proc.returncode, out, err)
+    # A harness that printed no result says how it ended and how much it wrote, never what: its output can hold a page's fields.
+    assert lines, f"the harness printed no result (exit {proc.returncode}, {len(out)} characters out, {len(err)} err)"
     done = subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
     done.left = left
     got = json.loads(lines[0])
-    assert got["enPantalla"] == 0, got  # no test window is on the screen of whoever runs the suite
+    assert got["enPantalla"] == 0  # no test window is on the screen of whoever runs the suite
     # Nor does it take their keyboard: a key typed into their own app would reach the scenario (Delete goes back a page).
-    assert got["pidioFoco"] == 0, got
+    assert got["pidioFoco"] == 0
     return got, done
 
 

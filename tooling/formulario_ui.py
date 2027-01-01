@@ -8,6 +8,7 @@ the known systems. Such a page takes the pass only on the site of the role's own
 host answers 409 naming it, and the window fills there only after the person says yes to that host in a native dialog
 the page cannot press (`confirm`). The person's standing answers (`respuestas_fijas`) apply only here, never to the extension. Nothing here submits a form or reads one;
 the three doors about sending (`enviar`, `medida`, `resultado`) belong to `envio_ui`, which this module only hands the window's checked request.
+The two about company sign-ins (`entrar`, `portal`) belong to `portales_ui`: the password never comes here, only a host and an outcome word.
 
 `agente` is the form agent's turn (`agente_formulario`): once per load, only after that load's own fill and only while its
 pass lasts, for the main frame. The model runs outside the app lock; what comes back are decisions the page applies onto
@@ -46,6 +47,7 @@ class Views:
     def __init__(self, app, prefill_views):
         self.app, self.prefill = app, prefill_views
         self.sending: Any = None  # envio_ui.Views, set by app.make_handler: the doors that decide a send
+        self.portals: Any = None  # portales_ui.Views, set by app.make_handler: the sign-in doors (`entrar`, `portal`)
         # (role, load) -> {"kept", "until", "used"}: the one agent turn of a load. The entry stays after its turn, so a later
         # fill of the same load (Workday's next step) cannot open a second billable turn.
         self.waiting, self.lock = {}, threading.Lock()
@@ -94,6 +96,8 @@ class Views:
             handler.update({"/llenar/ventana/enviar": self.sending.enviar, "/llenar/ventana/medida": self.sending.medida,
                             "/llenar/ventana/clic": self.sending.clic,
                             "/llenar/ventana/resultado": self.sending.resultado})
+        if self.portals:
+            handler.update({"/llenar/ventana/entrar": self.portals.entrar, "/llenar/ventana/portal": self.portals.portal})
         handler = handler.get(path)
         if handler is None:
             return self._json(h, 404, error="No existe esa dirección.")
@@ -107,7 +111,7 @@ class Views:
         except LookupError as exc:
             return self._json(h, 404, error=str(exc))
         except PermissionError as exc:  # no pass: the window stays quiet, it is no failure of the page
-            return self._json(h, 403, error=str(exc))
+            return self._json(h, 403, error=str(exc), **({"retirada": True} if getattr(exc, "withdrawn", False) else {}))
         except (ValueError, OSError) as exc:
             return self._json(h, 422, error=str(exc))
 

@@ -32,6 +32,7 @@ pytest_plugins = [
     "tests.support_avanzar_workday",
     "tests.support_agente_tarjeta",
     "tests.support_discover",
+    "tests.support_entrar",
     "tests.support_gmail_alerts",
     "tests.support_mail_process",
     "tests.support_respuestas_ventana",
@@ -105,7 +106,7 @@ def pipeline(tmp_path, monkeypatch):
 _STUB_SECURITY = r'''#!/usr/bin/env python3
 # Test stub for macOS `security`: a JSON file stands in for the Keychain. `-i` reads commands from stdin, one per line
 # split like a shell, as the real tool does; each command is logged, and each process's own arguments apart.
-import json, os, shlex, sys
+import json, os, shlex, sys, time
 store, log = os.environ["STUB_KEYCHAIN"], os.environ["STUB_KEYCHAIN_LOG"]
 with open(log + ".argv", "a") as f:
     f.write(json.dumps(sys.argv[1:]) + "\n")
@@ -116,6 +117,8 @@ def run(args):
     def opt(flag):
         return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else None
     key = f"{opt('-s')}|{opt('-a')}"
+    if opt('-a') is None:  # by service alone, as the real tool does: the first item of that service
+        key = next((k for k in data if k.startswith(f"{opt('-s')}|")), key)
     cmd = args[0] if args else ""
     if cmd == "find-generic-password":
         if key not in data:
@@ -124,11 +127,19 @@ def run(args):
         if "-w" in args:
             print(data[key])
     elif cmd == "add-generic-password":
+        if os.environ.get("STUB_KEYCHAIN_FAIL_ADD"):  # a Keychain that refuses to write
+            return 1
         if key in data and "-U" not in args:
             return 45
+        if os.environ.get("STUB_KEYCHAIN_KEEP_OLD") and key in data:  # accepts the update and keeps the value it had
+            return 0
         data[key] = opt("-w")
         json.dump(data, open(store, "w"))
+        with open(log + ".add", "a") as f:  # when a write landed, in ns, never its value
+            f.write(str(time.time_ns()) + "\n")
     elif cmd == "delete-generic-password":
+        if os.environ.get("STUB_KEYCHAIN_FAIL_DELETE"):  # a Keychain that refuses to delete
+            return 1
         if data.pop(key, None) is None:
             return 44
         json.dump(data, open(store, "w"))

@@ -121,6 +121,13 @@ NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunching
     while Date() < fin { if await cond() { return true }; try? await Task.sleep(nanoseconds: cada) }
     return false
 }
+/// Mis portales' status line once an operation has answered: not empty, not a line still ending in «…», and not the line of the operation before.
+@MainActor func esperarEstadoDefinitivo(antes: String = "") async -> Bool {
+    await esperar(20) {
+        let estado = await js("document.querySelector('[data-portal-estado]').textContent")
+        return !estado.isEmpty && !estado.hasSuffix("…") && estado != antes
+    }
+}
 @MainActor func elementos() -> [NSMenuItem] { NSApp.mainMenu!.items.flatMap { $0.submenu?.items ?? [] } }
 @MainActor func tecla(_ c: String, _ code: UInt16, _ mod: NSEvent.ModifierFlags = .command) -> Bool {
     let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mod, timestamp: 0,
@@ -964,17 +971,82 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         }
         try? await Task.sleep(nanoseconds: 30_000_000_000)
         exit(9)  // the way out did not end the app
+    case "portales-guardar", "portales-reemplaza", "portales-reemplaza-igual", "portales-niega":
+        // Mis portales in Hunter's own window: the form hands the password to the window, which writes the Keychain item.
+        // «reemplaza»: the list already holds another email of the host, so Touch ID comes first and the old item goes.
+        // «niega»: the same, with Touch ID refused: nothing is read and nothing changes.
+        let entorno = ProcessInfo.processInfo.environment
+        Portales.seguridad = entorno["HUNTER_SEGURIDAD"]!
+        Portales.desbloqueado = { true }
+        registro["toques"] = 0
+        Portales.autenticar = { _, fin in registro["toques"] = ((registro["toques"] as? Int) ?? 0) + 1; fin(escenario != "portales-niega") }
+        _ = await esperar(20) { v.web?.url?.path == "/" && v.servidorDeFormularios != nil }
+        registro["credencial"] = v.servidorDeFormularios != nil
+        v.web.load(URLRequest(url: URL(string: "/prellenado", relativeTo: v.web.url)!.absoluteURL))
+        _ = await esperar(15) { v.web.url?.path == "/prellenado" && !v.web.isLoading }
+        registro["visible"] = await js("String(!document.querySelector('[data-portales]').hidden)")
+        _ = await js("""
+        (() => { const r = document.querySelector('[data-portales]');
+          r.querySelector('[data-portal-host]').value = 'acme.wd1.myworkdayjobs.com';
+          r.querySelector('[data-portal-cuenta]').value = '\(escenario == "portales-guardar" || escenario == "portales-reemplaza-igual" ? "ana@example.com" : "bob@example.com")';
+          r.querySelector('[data-portal-clave]').value = 'Correct Horse "9" Battery!';
+          r.querySelector('[data-portal-guardar]').click(); })()
+        """)
+        _ = await esperarEstadoDefinitivo()
+        if escenario != "portales-niega" { _ = await esperar(20) { await js("document.querySelector('[data-portal-lista]').textContent").contains("acme.wd1.myworkdayjobs.com") } }
+        registro["claveTrasGuardar"] = await js("document.querySelector('[data-portal-clave]').value")
+        registro["estado"] = await js("document.querySelector('[data-portal-estado]').textContent")
+        registro["lista"] = await js("document.querySelector('[data-portal-lista]').textContent")
+        if escenario != "portales-guardar" { imprimirYSalir() }
+        // Olvidar: the window deletes its Keychain item first, then tells the server.
+        let antesDeOlvidar = await js("document.querySelector('[data-portal-estado]').textContent")
+        _ = await js("document.querySelector('[data-portal-lista] button:nth-of-type(2)').click()")
+        _ = await esperarEstadoDefinitivo(antes: antesDeOlvidar)
+        _ = await esperar(20) { !(await js("document.querySelector('[data-portal-lista]').textContent")).contains("acme.wd1.myworkdayjobs.com") }
+        registro["listaTrasOlvidar"] = await js("document.querySelector('[data-portal-lista]').textContent")
+        imprimirYSalir()
+    case "portales-olvida":
+        // «Olvidar este portal» for a portal the list does not hold: every Keychain item of its host goes, by the host alone.
+        let entorno = ProcessInfo.processInfo.environment
+        Portales.seguridad = entorno["HUNTER_SEGURIDAD"]!
+        Portales.desbloqueado = { true }
+        _ = await esperar(20) { v.web?.url?.path == "/" && v.servidorDeFormularios != nil }
+        registro["credencial"] = v.servidorDeFormularios != nil  // presence only, never its value
+        v.web.load(URLRequest(url: URL(string: "/prellenado", relativeTo: v.web.url)!.absoluteURL))
+        _ = await esperar(15) { v.web.url?.path == "/prellenado" && !v.web.isLoading }
+        _ = await js("""
+        (() => { const r = document.querySelector('[data-portales]');
+          r.querySelector('[data-portal-host]').value = 'acme.wd1.myworkdayjobs.com';
+          r.querySelector('[data-portal-olvidar]').click(); })()
+        """)
+        _ = await esperarEstadoDefinitivo()
+        registro["estado"] = await js("document.querySelector('[data-portal-estado]').textContent")
+        imprimirYSalir()
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
          "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono",
          "formulario-cv", "formulario-cv-salir", "formulario-cv-ocupado", "formulario-cv-avanza",
-         "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo", "envio-manual":
+         "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo", "envio-manual",
+         "entrar-guardada", "entrar-cancela", "entrar-crear", "entrar-otro-host", "entrar-revoca":
         // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
         // so the window's address rule lets loopback through and reports the employer address the server knows the role by.
         let entorno = ProcessInfo.processInfo.environment
         let base = URL(string: entorno["HUNTER_FORM_BASE"]!)!
         let pagina = entorno["HUNTER_FORM_PAGE"] ?? "greenhouse.html"
         let logica = URL(string: entorno["HUNTER_FORM_LOGICAL"]!)!
-        let esEnvio = escenario.hasPrefix("envio-")
+        let esEnvio = escenario.hasPrefix("envio-") || escenario.hasPrefix("entrar-")
+        if escenario.hasPrefix("entrar-") {
+            // Mis portales: a stand-in for /usr/bin/security (a folder of items), the person's Touch ID and their yes to a generated password.
+            Portales.seguridad = entorno["HUNTER_SEGURIDAD"]!
+            Portales.desbloqueado = { true }
+            Portales.autenticar = { motivo, fin in
+                anotar("touchId", motivo)
+                // entrar-revoca: the person presses Olvidar (here, the server's own forget) while Touch ID is being answered.
+                if escenario == "entrar-revoca", let servidor = v.servidorDeFormularios {
+                    servidor.pedir("/llenar/ventana/portal", ["accion": "olvidada", "host": logica.host ?? ""]) { _, _ in fin(true) }
+                } else { fin(escenario != "entrar-cancela") }
+            }
+            Portales.confirmarCreacion = { host in anotar("ofrecio", host); return true }
+        }
         let confirmationPath = logica.appendingPathComponent("confirmacion").path
         _ = await esperar(20) { v.web?.url?.path == "/" && v.servidorDeFormularios != nil }
         registro["credencial"] = v.servidorDeFormularios != nil
@@ -1143,6 +1215,40 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             }
             registro["envioNativo"] = await jsF("typeof HunterEnviar", mundo: VentanaFormulario.mundo)
             registro["envioEnLaPagina"] = await jsF("typeof HunterEnviar")
+        case "entrar-guardada", "entrar-cancela", "entrar-crear", "entrar-otro-host", "entrar-revoca":
+            // The page is a loopback fixture mapped onto the address the test gives; the sign-in script runs in the window's own world.
+            // The press is awaited where it shows (the page counts it); the script then ends at once, because the fixture hides its
+            // form, and the outcome report follows. The scenarios that press nothing get a fixed time to (wrongly) do it.
+            // The create-account page offers a password once the person has typed their email.
+            if escenario == "entrar-crear" {
+                _ = await jsF("(() => { const e = document.getElementById('email'); e.value = 'ana@example.com'; e.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()")
+            }
+            if escenario == "entrar-guardada" { _ = await esperar(40) { await jsF("window.pressed") == "1" } }
+            try? await Task.sleep(nanoseconds: escenario == "entrar-guardada" ? 3_000_000_000 : 6_000_000_000)
+            registro["enviado"] = await jsF("JSON.stringify(window.seen || [])")
+            registro["campos"] = await jsF(valoresDelFormulario)
+            registro["contadores"] = await jsF("[window.pressed, window.created].join('|')")
+            registro["claveEnLaPagina"] = await jsF("typeof HunterEntrar")
+            registro["claveEnSuMundo"] = await jsF("typeof HunterEntrar", mundo: VentanaFormulario.mundoEntrar)
+            registro["claveEnElMundoDelLlenado"] = await jsF("typeof HunterEntrar", mundo: VentanaFormulario.mundo)
+            registro["primeraEscritura"] = await jsF("String(window.firstTyped || '')")
+            if escenario == "entrar-revoca" {
+                // The portal goes on to another page: the line about the withdrawn password shows there, and nothing is clicked.
+                f.web.load(URLRequest(url: base.appendingPathComponent("siguiente.html")))
+                // The other document of the same fictitious portal: its own marker and its own counter, then the notice it shows.
+                let llego = await esperar(20) {
+                    guard f.web.url?.path == "/siguiente.html", !f.web.isLoading else { return false }
+                    return await jsF("window.marker") == "siguiente"
+                }
+                registro["segundoDocumento"] = llego ? "siguiente" : ""
+                func textoVisible() async -> String {
+                    guard let datos = try? await f.web.pdf(), let texto = PDFDocument(data: datos)?.string else { return "" }
+                    return texto.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                }
+                _ = await esperar(40) { await textoVisible().contains("dejó de estar vigente") }
+                registro["avisoSiguiente"] = await textoVisible()
+                registro["clicsSiguiente"] = await jsF("String(window.pressed)")
+            }
         case "formulario-dos-veces":
             registro["lleno"] = await esperar(15) { await panel() }
             registro["flechasAlAbrir"] = [f.botonAtras?.isEnabled ?? true, f.botonAdelante?.isEnabled ?? true]

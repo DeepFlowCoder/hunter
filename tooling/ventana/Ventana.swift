@@ -263,6 +263,8 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         let c = WKWebViewConfiguration()
         c.userContentController.add(self, name: "hunter")
         c.userContentController.add(self, name: "llenar")
+        c.userContentController.add(self, name: "portales")
+        c.userContentController.addScriptMessageHandler(ListaDeMisPortales(self), contentWorld: .page, name: "portalesLista")
         // The page pads its sidebar under the traffic lights (`html.ventana` in ui_base.CSS); the browser and the
         // phone never load this script.
         c.userContentController.addUserScript(WKUserScript(source: "document.documentElement.classList.add('ventana')",
@@ -317,9 +319,10 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
 
     // MARK: lo que dicen las pantallas de estado
 
-    /// Only the state pages talk to the window; a Hunter page (http) reaches `llenar` and nothing else.
+    /// Only the state pages talk to the window; a Hunter page (http) reaches `llenar`, and Mis datos' own page `portales` (its origin and path are checked there), nothing else.
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         if m.name == "llenar" { llenarEnHunter(m); return }
+        if m.name == "portales" { portales(m); return }
         guard mostrando != nil, m.frameInfo.isMainFrame, m.frameInfo.request.url?.scheme == "about" || m.frameInfo.request.url == nil,
               let accion = m.body as? String else { return }
         switch accion {
@@ -749,8 +752,8 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         // Mac rebuilds or keeps for itself is never sent, so its links (the transcription environment's bin/python) are no reason to refuse.
         let carpetasFuera: Set<String> = ["respaldos", "models", "transcription-env", "tmp", "__pycache__", "ofertas-cifradas", "antes-de-importar"]
         let sufijosFuera = [".lock", ".log", ".tmp", ".saving"]
-        let prefijosFuera = [".private-"]
-        let deEstaMac: Set<String> = ["data/gmail_state.json", "data/phone.json", "data/apns.json", "data/prellenado/navegador.json", "data/prellenado/envio/permisos.json", "data/prellenado/envio/intentos.json", "data/import_record.json"]
+        let prefijosFuera = [".private-", "portales.json.corrupt-", "portales_uso.jsonl.corrupt-"]
+        let deEstaMac: Set<String> = ["data/gmail_state.json", "data/phone.json", "data/apns.json", "data/prellenado/navegador.json", "data/prellenado/envio/permisos.json", "data/prellenado/envio/intentos.json", "data/prellenado/portales.json", "data/prellenado/portales_uso.jsonl", "data/import_record.json"]
         let fm = FileManager.default
         guard let it = fm.enumerator(at: carpeta, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey]) else { return nil }
         let base = carpeta.standardizedFileURL.path

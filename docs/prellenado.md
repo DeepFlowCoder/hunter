@@ -438,6 +438,53 @@ judges every frame's address. `App.mint_entry` writes `entrada-ventana` before t
 `confirmarSitio` answers the off-site question, `temporal` puts the copies in the scenario's folder and `elegirArchivos`
 records any panel the person would have seen.
 
+## Mis portales (sign-in to a company's site, the form window only)
+
+Some company portals ask for a sign-in before the application (Workday first). **Mis datos → Mis portales** lists each portal by its
+exact host, with **Reemplazar**, **Olvidar** and, after a stop, **Reanudar**; the form to save a password is folded away until asked.
+Only a portal that names one company is offered: that company's own Workday, Eightfold, Teamtailor or BambooHR address. A host several
+companies share (Greenhouse, Lever, Ashby) cannot tell whose account a password is, so signing in there stays yours.
+
+- **Where the password lives.** The Llavero of the Mac, one item of Hunter's own per host (service `hunter.portal.<host>`, account = the
+  email, never another program's item), made by the window's native code with `security -i` and the command on standard input, never in
+  argv, a file, a log, a receipt, Tus datos or a model send. The page's field has no `name` and is no part of a POST form: it posts to
+  the window's own message handler, which checks it was asked by Mis datos' own origin and path, writes the item, checks it is there (a replacement, after Touch ID, reads the value back), and
+  tells Hunter's server only the host, the email and the outcome. A replaced password keeps the old pair until the new one is verified
+  and noted, and is restored if it cannot be; Olvidar deletes every Keychain item of the host first (so none is left without an entry) and keeps the entry unless the Keychain confirmed none is left; the same «Olvidar este portal» action, by the host alone and reading no value, recovers a Keychain item that never got an entry. A failed save whose previous value cannot be confirmed back says so for that save alone. A locked
+  Keychain is never asked to open: Hunter says so and types nothing. The list is read through the window's credentialed door, so the
+  page a browser or the phone loads holds no portal, email or use.
+- **Typing it.** Only the window's native code reads it, after the person's fingerprint (`LocalAuthentication`, biometrics only: the Mac's password is never a way in, and with no sensor or a cancelled prompt nothing is read), and passes it as an argument
+  of `callAsyncJavaScript` to `tooling/entrar_ventana.js` in a content world of its own (`hunter-entrar`), **top frame** only, whose https
+  host equals the saved host exactly and is the host of the role the pass opened. The window runs only the script whose SHA-256 it pins
+  (`Portales.huellaDelGuion`, tied to the file by `tests/test_enviar_estatico.py`), so the server cannot choose what receives the value.
+  The script types the password into the one usable password field, and only the saved account (never the password) into an empty email field, never a field only robots see (hidden, off-screen,
+  transparent or inert ancestors, trap names or labels), and presses the **Sign In of that password's own form**, which sends only to the
+  page's own origin. A page that already shows another email is left untouched.
+- **Once.** Before the press the window asks the server to reserve it: the host is paused first, so no reload, other window, lost result or
+  navigation ever makes a second try; **Reanudar** or replacing the password is the way back. A wrong password, a code, a two-step sign-in,
+  a captcha or a page that did not answer ends with one line on the form window. A refused Touch ID types nothing. A refusal the door names as a withdrawal (a password forgotten, replaced or paused since the look) tells the person the password is no longer current. An account that merely differs from the saved one, with nothing changed, is a neutral refusal, and so is a missing answer (an expired pass, a server cut): Hunter says it could not confirm the password. Neither types or presses, and when the result cannot be reported the window shows a fixed line of its own.
+  Every wait (Touch ID, Keychain, server) is followed by a check that the window is open, the page is the same load and origin (port included) and the server still agrees;
+  the reservation names the operation and the exact saved entry the look saw, and is used once, so a password forgotten, replaced or added meanwhile is never typed.
+  A sign-in with no `<form>` that sends by POST to the portal's own origin (the method and address the browser really resolves, button overrides included) stays manual, and the
+  email field receives only the saved account; the password goes only into the password field. A first step that only asks for an email ends with the same one line (the ordinary fill of the window also waits for it, for an authentication-code prompt (a postal, area or promotional code is none), for a visible captcha and for a password field, and it tells that first step by its own form and the heading right before it, never by a «Sign in» link elsewhere on the page); when the page navigates, the line is shown on the page the window shows then.
+- **Changes to the saved password.** Replacing reads the old item only after Touch ID, takes the previous email from the saved entry (never the page), and says «Guardada» only
+  once the old item's removal is verified (a list that shows the portal proves nothing about this save: without Hunter's own yes the line says «Guardado sin confirmar» and points to «Olvidar este portal»); Olvidar keeps the entry unless the Keychain confirmed the item is gone. One change per portal runs at a time (a new account included),
+  and the list is the reply to the page's own request (a message handler with a reply), so it can only reach the document that asked.
+- **Create Account.** On one create-account form (two new-password fields of the same POST form, its email, no password change) Hunter offers a
+  generated password meeting the limits of both fields, only when every condition the page states is one it accounts for: a sentence that states a requirement must be wholly a length, a maximum, one of a kind of character or the allowed symbols; anything else in it (a word like «tilde», a sign like «+», a figure like «24 digits», a prohibition, a count above one) leaves it to the
+  person, asks first, checks again for the same email and rules before saving and before typing, **saves it to the Llavero first** (nothing is typed if the save or its
+  note fails; if the window closes or the fill fails before any field holds it, the item is removed and checked first and the entry only after that, and when removal cannot be confirmed the line says so; a fill that reached one field only, or whose answer was lost after writing began or whose page changed after both fields were written, keeps both and says so, claiming «one field» only when that was checked; a save whose clean-up cannot be confirmed says so and points to «Olvidar este portal» of that portal) and fills both fields, checking again between the two that they are still the same controls; a paused portal is never given a new password. «Create Account», the terms and the email check stay
+  the person's.
+- **What is asked.** The window tells the server the host and an outcome word, never the page's path or query.
+- **What is recorded.** Each use leaves a line (host, date, outcome) in `data/prellenado/portales_uso.jsonl`, never the value; the hosts are in
+  `portales.json`. Both, and the `.corrupt-…` copies of a repaired file, are per-Mac and stay out of Tus datos (`datos_zip`, `Ventana.primerNoRegular`).
+- **Where it is built.** `portales.py` (store, lines, offers), `portales_ui.py` (the empty section and the doors `/llenar/ventana/entrar` and
+  `/llenar/ventana/portal`), `puente_ventana.js` (asks for each new shape of a sign-in view, at most three looks a load),
+  `entrar_ventana.js`, and in `tooling/ventana/` `Portales.swift`, `FormularioEntrar.swift`, `VentanaPortales.swift`.
+  Tests: `tests/test_portales.py`, `tests/test_entrar_browser.py` (real Chrome over synthetic pages opened from files, the bridge included),
+  `tests/test_enviar_estatico.py` (the one click of the script and its pin) and, on a Mac, the scenarios `entrar-*` and `portales-guardar` of
+  `tests/test_formulario_ventana.py` over a fictional Workday company.
+
 ## Mis respuestas fijas (the form window only)
 
 Some questions `prefill.plan` always leaves to you: consents, voluntary demographics and expected salary. Under

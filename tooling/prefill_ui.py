@@ -16,6 +16,7 @@ import re
 import secrets
 import threading
 import urllib.parse
+from typing import Any
 
 from tooling import ui_text
 
@@ -82,6 +83,7 @@ class Views:
     def __init__(self, app, rows, sources, find_row, today, score):
         self.app, self.rows, self.sources = app, rows, sources
         self.find_row, self.today, self.score = find_row, today, score
+        self.portals: Any = None  # portales_ui.Views, set by app.make_handler: «Mis portales» on Mis datos
         self.code = None     # (code, expires_at): single use, minted only from a session
 
     # ---- pairing code ----
@@ -545,6 +547,8 @@ class Views:
                'abajo para esa misma pregunta.</p></div></div><div class=row><button class=p>Guardar</button></div></form>']
         out.append(self.cv_html(data))
         out.append(self.browser_html(h))
+        if self.portals is not None:
+            out.append(self.portals.section(h))
         out.append('<div class=box><h3>Agente del formulario</h3><p class=hint>Cuando «Llenar en Hunter» deja preguntas con otra '
                    'redacción que las reglas no conocen, un modelo que tú eliges puede nombrar cuál de tus datos o respuestas guardadas '
                    'va en cada una; Hunter pone el valor. Al modelo solo van esas preguntas y los nombres de tus datos, no su valor; la solicitud no la envía nadie más que tú.</p><div class=row><a class="btn t" href=/formulario/activar>'
