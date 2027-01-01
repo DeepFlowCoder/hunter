@@ -167,7 +167,7 @@ function describe() {
   const pws = passwords();
   if (codePrompt()) return { tipo: "codigo" };
   // A sign-in field whose words cannot be verified is not an absent field: the whole sign-in is the person's, whichever other field is readable.
-  const signForms = new Set([...document.querySelectorAll("input[type=password]")].filter((el) => visible(el) && !el.disabled && !el.readOnly).map((el) => el.form).filter(Boolean));
+  const signForms = new Set(pws.map((el) => el.form).filter(Boolean));
   const accountLike = (el) => ["text", "email", "tel", ""].includes(el.type) && (el.type === "email" || ["username", "email"].includes(purpose(el)) || /user|email|correo|login/i.test(`${el.name} ${el.id}`));
   // Only the form of the sign-in's own usable password can put it in doubt: an unreadable field of another form (a newsletter's) is none of its business.
   const passwordDoubt = [...document.querySelectorAll("input")].some((el) => el.type === "password" && visible(el) && unreadable(el));
@@ -206,8 +206,8 @@ const FILLER = /^(?:a|an|or|of|to|in|be|is|it|as|by|on|password|passwords|must|s
 // visible Create Account button, once per button, is left out.
 // A word of the filler that names what a password holds is a condition, not glue: what no rule of the line consumed stays unaccounted.
 const CONTENT = /^(?:uppercase|lowercase|upper|lower|letters?|numbers?|digits?|special|symbols?|characters?|chars?|may[uú]sculas?|min[uú]sculas?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|especial(?:es)?|letras?|car[aá]cter|caracteres?)$/i;
-// «must be a number» says what the password is, not what it holds: a claim Hunter does not check, whatever rule sits beside it.
-const IS_A = /\b(?:be|is|are|ser|es|sea)\s+(?:an?|un|una|one|1)\s+(?:uppercase|lowercase|upper|lower|capital)?\s*(?:letter|character|number|digit|numeral|symbol|special|may[uú]scula|min[uú]scula|n[uú]mero|d[ií]gito|s[ií]mbolo|car[aá]cter)/;
+// A copula («must be», «is», «es») states what the password is, not what it holds: Hunter checks that only for a length («must be at least 8 characters»).
+const COPULA = /^(?:be|is|are|ser|es|sea)$/;
 const OPENS = /(?:requirements?|requisitos?)\s*:?\s*$|:\s*$/i;
 function unaccounted(words, captions = new Map()) {
   // "waiting": the opener was read and nothing of its list yet, so a blank line between them (a paragraph break) does not end it.
@@ -244,10 +244,12 @@ function unaccountedLine(line, inBlock) {
     if (plain && !/password|contrase[ñn]a/i.test(line)) return false;
     if (plain && isName(line)) return false;
     const original = line.toLowerCase();
-    if (IS_A.test(original)) return true;
+    // Each rule read leaves a marker, so what comes right after a copula is known.
     let rest = original;
-    for (const known of KNOWN) rest = rest.replace(known, " ");
+    KNOWN.forEach((known, i) => { rest = rest.replace(known, i < 2 ? " \u0001len " : " \u0001has "); });
     const left = rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).filter(Boolean);
+    if (left.some((token, i) => COPULA.test(token) && left[i + 1] !== "\u0001len")) return true;
+    for (let i = left.length - 1; i >= 0; i--) if (left[i].startsWith("\u0001")) left.splice(i, 1);
     // Whatever is left (a word, a figure, a sign) must be filler of the sentence; anything else is a condition Hunter cannot check.
     if (left.some((token) => !FILLER.test(token) || CONTENT.test(token))) return true;
     // A sentence that states a condition of which no part is one Hunter checks («Password must be uppercase») is not explained by
