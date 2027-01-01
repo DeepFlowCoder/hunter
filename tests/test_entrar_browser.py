@@ -361,6 +361,13 @@ def test_the_window_bridge_asks_for_a_sign_in_a_code_a_captcha_and_a_create_acco
     page.eval(BRIDGE)
     page.eval("new Promise((done) => setTimeout(done, 700))", wait=True)
     assert page.eval("window.asked") == []
+    page, _ = open_page(entrar_chrome, "entrar-dos-pasos.html")  # a submit whose value says Sign In but whose shown words say Submit is not the sign-in's action
+    page.eval("document.querySelector('h1').remove(); const g = document.getElementById('go'); g.setAttribute('value', 'Sign In'); g.textContent = 'Submit'")
+    page.eval(NATIVE)
+    page.eval(WINDOW_JS)
+    page.eval(BRIDGE)
+    page.eval("new Promise((done) => setTimeout(done, 700))", wait=True)
+    assert page.eval("window.asked") == []
     for hide in ("document.querySelector('h1').style.visibility = 'hidden'", "document.getElementById('go').style.visibility = 'hidden'"):
         page, _ = open_page(entrar_chrome, "entrar-dos-pasos.html")  # a hidden heading or a hidden submit that keeps its width says nothing
         page.eval("document.getElementById('go').textContent = 'Sign in'" if "'go'" in hide else "void 0")

@@ -407,8 +407,8 @@
   // A form whose own submit control or heading says it signs in (a secondary «Already applied? Sign in» link inside an application form is neither).
   const SIGN_IN = /^\s*(?:sign[ -]?in|log[ -]?in|iniciar sesi[oó]n|inicia sesi[oó]n|entrar|ingresar|acceder)(?![\p{L}\p{N}])/iu;
   const shown = (el) => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
-  const signInAction = (form) => [...form.elements].some((c) => c.type === "submit" && shown(c) && SIGN_IN.test(c.tagName === "INPUT" ? c.value : c.textContent || ""))
-    || [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].some((h) => SIGN_IN.test(h.textContent) && shown(h) && (h.nextElementSibling === form || h.closest("form") === form));
+  const signInAction = (form) => [...form.elements].some((c) => c.type === "submit" && shown(c) && SIGN_IN.test(c.tagName === "INPUT" ? c.value : c.innerText || ""))
+    || [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].some((h) => SIGN_IN.test(h.innerText || "") && shown(h) && (h.nextElementSibling === form || h.closest("form") === form));
   const signals = () => {
     const box = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const fields = [...document.querySelectorAll("input")].filter(box);

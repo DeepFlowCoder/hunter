@@ -14,7 +14,14 @@
 "use strict";
 const state = globalThis.HunterEntrar || (globalThis.HunterEntrar = { pressed: false });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const text = (el) => String(el.getAttribute("aria-label") || el.value || el.textContent || "").replace(/\s+/g, " ").trim();
+// What a control announces: an input's value, any other control's rendered text (never its submit value, never a hidden span). An
+// accessible name that contradicts that text is no label Hunter can trust: nothing.
+const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+const text = (el) => {
+  const shownText = norm(el.tagName === "INPUT" ? el.value : (el.innerText ?? el.textContent));
+  const aria = norm(el.getAttribute("aria-label"));
+  return aria && shownText && aria.toLowerCase() !== shownText.toLowerCase() ? "" : aria || shownText;
+};
 // The words the rest of Hunter uses for a field only robots see (extension/form.js ROBOTS, tooling/respuestas_datos.py).
 const ROBOTS = /\bfor\s+robots?\s+only\b|\brobots?\s+only\b|\b(?:this|the)\s+(?:input|field)\s+is\s+for\s+robots?\b|\bif\s+you(?:'|\u2019)?re\s+(?:a\s+)?human\b/i;
 const TRAP = /honey|\bhp[-_]|robot|\bbot\b|leave[-_ ]?blank|do[-_ ]?not[-_ ]?fill|\bwebsite\b|\burl\b|fax/i;
@@ -248,7 +255,10 @@ function unaccountedLine(line, inBlock) {
     let rest = original;
     KNOWN.forEach((known, i) => { rest = rest.replace(known, i < 2 ? " \u0001len " : " \u0001has "); });
     const left = rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).filter(Boolean);
-    if (left.some((token, i) => COPULA.test(token) && left[i + 1] !== "\u0001len")) return true;
+    // A mark of its own in the portal's words could pass for a rule read: abstain.
+    if (original.includes("\u0001")) return true;
+    const ARTICLE = /^(?:a|an|the|un|una)$/;
+    if (left.some((token, i) => COPULA.test(token) && left[ARTICLE.test(left[i + 1]) ? i + 2 : i + 1] !== "\u0001len")) return true;
     for (let i = left.length - 1; i >= 0; i--) if (left[i].startsWith("\u0001")) left.splice(i, 1);
     // Whatever is left (a word, a figure, a sign) must be filler of the sentence; anything else is a condition Hunter cannot check.
     if (left.some((token) => !FILLER.test(token) || CONTENT.test(token))) return true;

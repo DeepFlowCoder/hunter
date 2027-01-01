@@ -62,7 +62,7 @@ def test_a_visible_code_field_is_a_challenge_even_when_it_cannot_be_typed_into(e
     assert holds
 
 
-@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("Contraseña nueva; escribe *", False), ("Password must contain a digit; add a tilde (~)", False), ("Password must contain a digit", True), ("Password must be uppercase", False), ("Password must be a number", False), ("Password must be one digit", False), ("Password must be: one digit", False), ("Password must be at most 40 characters", True), ("Password must be uppercase with at least one digit", False), ("Password must be uppercase and contain a digit", False), ("Password must contain a digit and be uppercase", False), ("Contraseña en mayúsculas", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
+@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("Contraseña nueva; escribe *", False), ("Password must contain a digit; add a tilde (~)", False), ("Password must contain a digit", True), ("Password must be uppercase", False), ("Password must be a number", False), ("Password must be one digit", False), ("Password must be: one digit", False), ("Password must be at most 40 characters", True), ("Password must be a maximum of 13 characters", True), ("Password must be \u0001len", False), ("Password must be uppercase with at least one digit", False), ("Password must be uppercase and contain a digit", False), ("Password must contain a digit and be uppercase", False), ("Contraseña en mayúsculas", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
 def test_a_password_instruction_outside_a_list_is_never_left_unchecked_and_a_plain_field_name_is_no_instruction(entrar_chrome, sentence, offered):
     page, world = open_page(entrar_chrome, "entrar-crear.html")
     page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('afterbegin', '<p>{sentence}</p>')")
@@ -254,4 +254,18 @@ def test_a_password_the_page_flags_as_a_decoy_never_gives_its_form_an_account_in
     page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=g><input type=email name=nm aria-labelledby=gone><input type=password name=honeypot_pw></form>')")
     got = run(page, world, "leer")["tipo"]
     holds = got == "entrar"
+    assert holds
+
+
+@pytest.mark.parametrize("edit,expected", [
+    ("go.setAttribute('value', 'Sign In'); go.textContent = 'Submit'", "sin_boton"),
+    ("go.innerHTML = 'Sign <span style=display:none>In</span>'", "sin_boton"),
+    ("go.setAttribute('aria-label', 'Submit')", "sin_boton"),
+    ("go.setAttribute('value', 'Submit')", "entrar"),
+])
+def test_a_button_is_judged_by_the_words_it_shows_never_by_its_submit_value(entrar_chrome, edit, expected):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("const go = document.getElementById('go'); " + edit)
+    got = run(page, world, "leer")["tipo"]
+    holds = got == expected
     assert holds
