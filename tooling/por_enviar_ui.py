@@ -10,6 +10,8 @@ never reach a request.
 A batch (`?elegir=1`) applies to several roles at once through decision.decide, the one gate every door
 uses, and then prepares only those roles. Sending stays the person's: the page opens one company form at a
 time in Hunter's window, presses its Submit only under the person's permit for that role (envio_ui), and moves on only when the person says it was sent.
+While the person works on one, «Adelantar sin ti hasta Revisión» has a second window take the walk's next Workday roles, one
+at a time, up to Review (tooling/adelanto.py); Submit stays the person's there too.
 """
 import datetime
 import re
@@ -20,8 +22,8 @@ from tooling import ui_text
 from tooling.cards_html import score_html
 from tooling.ui_base import _fmt, fill_here_html, head_html
 
-from tooling import (app_core as core, applications, bank_ui as ui, caso, cv_gen, datos, decision, drafting, evaluator, failures,
-                     grouping, linkedin_connections, outreach, prefill, providers, referrals, second_reader)
+from tooling import (adelanto, app_core as core, applications, bank_ui as ui, caso, cv_gen, datos, decision, drafting, evaluator,
+                     failures, grouping, linkedin_connections, outreach, paso_workday, prefill, providers, referrals, second_reader)
 
 from tooling import rutas
 
@@ -29,6 +31,7 @@ e, hidden = ui.e, ui.hidden
 PAIR_HINT = ' · empareja la extensión en Prellenado para llenarlo.'
 OPEN_HINT = ' · ábrelo con la extensión para llenarlo.'
 SYSTEMS = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby"}
+AHEAD_SCRIPT = "(() => { const w = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.llenar; if (w) w.postMessage({adelantar: true}); })();"
 COPY_SCRIPT = """
 document.querySelectorAll('[data-copy-from]').forEach(button => button.addEventListener('click', async () => {
   const text = document.getElementById(button.dataset.copyFrom);
@@ -64,6 +67,19 @@ STEP_NAMES = {'cv': 'CV para la vacante', 'nota': 'nota y cambios a tu variante'
 ON_MASTER = {**STEP_NAMES, 'nota': 'nota y cambios a tu CV maestro'}  # the master stands in for a missing variant
 GATE_STOPS = {'cv': 'Claude escribió líneas que tu CV maestro no respalda; no guardé ese CV.',
               'respuestas': 'Una respuesta traía afirmaciones sin respaldo; no guardé las respuestas.'}
+# How far a role's window got working ahead, in the words of tooling/adelanto.py.
+AHEAD_LINES = {
+    'cola': 'En fila: su ventana se abre cuando termine la anterior.',
+    'trabajando': 'Hunter la llena ahora en una ventana detrás de la tuya.',
+    'sin_noticias': 'Su ventana lleva 15 minutos sin avisar: mírala con «Llenar en Hunter».',
+    'revision': 'En Revisión: su ventana te espera para que revises y pulses Submit tú.',
+    'entrar': 'Se detuvo en el inicio de sesión: entra tú en su ventana, o guarda ese portal en Mis portales.',
+    'preguntas': 'Se detuvo antes de Revisión: {n} por contestar tú en su ventana.',
+    'detenida': 'Se detuvo antes de Revisión: sigue tú en su ventana.',
+    'tuya': 'La tomaste tú: Hunter ya no avanza en su ventana.',
+    'cerrada': 'Su ventana se cerró antes de que la enviaras.',
+    'no_abrio': 'Hunter no pudo abrir su página.',
+}
 
 
 class Views:
@@ -74,6 +90,7 @@ class Views:
             rutas.Route("GET", "/por-enviar/siguiente", self.next_role),
             rutas.Route("GET", "/por-enviar/recorrido", self.walk),
             rutas.Route("POST", "/por-enviar/saltar", self.skip),
+            rutas.Route("POST", "/por-enviar/adelantar", self.ahead, mac_only="Solo desde la Mac."),
             rutas.Route("POST", "/por-enviar/revisar", self.review),
             rutas.Route("POST", "/por-enviar/redactar", self.create),
             rutas.Route("POST", "/por-enviar/postular", self.apply_chosen),
@@ -449,7 +466,7 @@ class Views:
                    ' <span class=hint>Las vacantes siguen en Por enviar; solo deja de agruparlas.</span></form></section>')
         return ''.join(out)
 
-    def next_form_html(self, h, row, mac, walk=False):
+    def next_form_html(self, h, row, mac, walk=False, ahead=''):
         """Step 5, one role at a time: its form opens in Hunter's window on the Mac (one pass per role) and the screen
         moves on only when the person says they sent it (or, in the walk, skips it). On the phone, the copy panel of
         its Borrador."""
@@ -465,7 +482,7 @@ class Views:
         return (f'<div class=box><h3>Siguiente formulario: {e(row.get("company"))} · {e(row.get("title"))}</h3>'
                 f'<p>Nota y cambios a {edited} aprobados.{waiting} Revisa la página de la empresa y presiona Enviar tú; '
                 'Hunter nunca la envía.</p>'
-                + (f'<p><b>{e(self.walk_line(row))}</b></p>' if walk else '')
+                + (f'<p><b>{e(ahead or self.walk_line(row))}</b></p>' if walk else '')
                 + f'{opens}<p><a href="/borrador?k={_key(row)}">Abrir su borrador para copiar la nota</a></p>'
                 f'<form method=post action=/etapa class=row>{hidden(h, k=row["key"], etapa="Applied", actual=row["status"], volver=back)}'
                 f'<b>¿Ya la enviaste?</b> <button class=t>Sí, la envié</button></form>{skip}</div>')
@@ -518,7 +535,9 @@ class Views:
                          'dices «Sí, la envié» o «Saltar esta».')]
         if ready:
             out.append(f'<p class=hint>Quedan {len(ready)}{f" · saltadas: {skipped}" if skipped else ""}.</p>'
-                       + self.next_form_html(h, ready[0], mac, walk=True))
+                       + self.next_form_html(h, ready[0], mac, walk=True, ahead=self.ahead_line(ready[0])))
+            if mac:
+                out.append(self.ahead_html(h, ready))
         else:
             out.append('<div class=box>No queda ninguna lista para abrir.</div>')
         if to_approve:
@@ -530,7 +549,45 @@ class Views:
             out.append('<section class=box><h3>Sin página oficial verificada</h3><p>Hunter no adivina direcciones ni abre '
                        f'linkedin.com: estas las abres tú.</p><ul>{items}</ul></section>')
         out.append('<p><a href="/por-enviar">Volver a Por enviar</a></p>')
+        if mac and self.app.adelanto.waiting():  # Hunter's window opens the next one; it asks its server which, and the page names none
+            out.append(f'<script nonce="{h.nonce}">{AHEAD_SCRIPT}</script>')
         h.page('/en-curso', 'Llenar las que elegí', ''.join(out))
+
+    # ---------- working ahead: «Adelantar sin ti hasta Revisión» ----------
+    def ahead_line(self, row):
+        state = self.app.adelanto.state(row['key'])
+        return AHEAD_LINES[state[0]].format(n=ui_text.n(state[1], 'pregunta', 'preguntas')) if state else ''
+
+    @staticmethod
+    def ahead_rows(ready):
+        """The walk's next Workday roles after the one on screen, as many as one run takes: the only system that keeps an
+        application's steps in the person's account, so a window can leave it on Review for later."""
+        return [r for r in ready[1:] if paso_workday.first_step(r)][:adelanto.MAX]
+
+    def ahead_html(self, h, ready):
+        """Inside Hunter's window only: the roles a second window can take to Review while the person works on this one,
+        how far each got, and the press that sends the ones no window holds."""
+        rows = self.ahead_rows(ready)
+        if not rows:
+            return ''
+        items, free = [], 0
+        for row in rows:
+            state = self.app.adelanto.state(row['key'])
+            free += state is None or state[0] in adelanto.GONE
+            line = self.ahead_line(row)
+            items.append(f'<li>{e(row.get("company"))} · {e(row.get("title"))}{f": {e(line)}" if line else ""}</li>')
+        press = (f'<form method=post action=/por-enviar/adelantar class=row>{hidden(h)}'
+                 f'<button class=t>Adelantar {ui_text.n(free, "vacante", "vacantes")}</button></form>' if free else '')
+        return ('<section class=box data-solo-ventana><h3>Adelantar sin ti hasta Revisión</h3>'
+                '<p class=hint>Workday guarda tu avance entre pasos, así que Hunter abre estas una a la vez en una ventana detrás '
+                'de esta, entra con Touch ID si guardaste el portal en Mis portales y pulsa «Save and Continue» hasta Revisión. '
+                'Submit lo pulsas tú.</p>'
+                f'<ul>{"".join(items)}</ul>{press}</section>')
+
+    def ahead(self, h, form):
+        rows = self.ahead_rows(self.walk_split(h, self.roles())[0])
+        self.app.adelanto.start([r['key'] for r in rows], h.sid)
+        h._redirect('/por-enviar/recorrido')
 
     def skip(self, h, form):
         key = form.get('k', '')

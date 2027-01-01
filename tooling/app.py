@@ -52,7 +52,7 @@ import urllib.parse
 import http.server
 import http.cookies
 from typing import BinaryIO
-from tooling import apns, correo_proceso_ui, claude_code, filevault, discover, expiry, gmail_alerts, mail_llm, linkedin_alerts, pipeline_db, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, portales_ui, envio_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, agente_formulario_ui, respuestas_fijas_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
+from tooling import adelanto, apns, correo_proceso_ui, claude_code, filevault, discover, expiry, gmail_alerts, mail_llm, linkedin_alerts, pipeline_db, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, portales_ui, envio_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, agente_formulario_ui, respuestas_fijas_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
 from tooling.phone_pairing import PairingMixin, tokens_match
 from tooling import app_core as core
 from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
@@ -246,6 +246,7 @@ class App(PairingMixin):
         self.entry_file_token = None  # the token currently written in the entry file
         self.init_pairing()
         self.passes = prefill.Passes()  # «Llenar en Hunter»: one fill per role and page load
+        self.adelanto = adelanto.Adelanto()  # «Adelantar sin ti hasta Revisión»: the roles a second form window prepares
         self.window_credentials = []  # what the launcher handed the Mac window next to its entry link; newest last
         self.oauth = {}               # state -> (pending, expires_at, id of the session that asked, asked from Hunter's window)
         self.search = Search(self)

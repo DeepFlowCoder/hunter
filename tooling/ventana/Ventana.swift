@@ -88,6 +88,9 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     var formularios: [VentanaFormulario] = []
     /// Roles whose form window was asked of the server and has not opened yet.
     var formulariosPedidos: Set<String> = []
+    /// «Adelantar sin ti hasta Revisión»: the role a window behind the person's is working on, one at a time ("" while the
+    /// server is asked which); the next opens once it tells how far it got, fails to open or closes.
+    var adelantando: String?
 
     // What touches the person's Mac outside this window. The app uses the defaults;
     // tests/ventana_harness replaces them to observe the same code without panels or a browser.
@@ -339,39 +342,77 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     func llenarEnHunter(_ m: WKScriptMessage) {
         guard mostrando == nil, m.frameInfo.isMainFrame, m.webView === web, let base = inicio,
               let pagina = m.frameInfo.request.url, Destino.para(pagina, inicio: base) == .dentro,
-              let cuerpo = m.body as? [String: Any], let clave = cuerpo["clave"] as? String else { return }
+              let cuerpo = m.body as? [String: Any] else { return }
+        // The walk asks for the run it keeps on Hunter's server: the page names no role, the server says which is next.
+        if cuerpo["adelantar"] as? Bool == true { adelantar(); return }
+        guard let clave = cuerpo["clave"] as? String else { return }
         abrirFormulario(clave: clave, visita: cuerpo["visita"] as? String ?? "")
     }
 
-    func abrirFormulario(clave: String, visita: String = "") {
+    /// Opens the next role of «Adelantar sin ti hasta Revisión», unless a window is already working ahead.
+    func adelantar() {
+        guard adelantando == nil, mostrando == nil, let servidor = servidorDeFormularios else { return }
+        adelantando = ""
+        servidor.pedir("/llenar/ventana/adelanto", ["paso": "siguiente"]) { [self] estado, json in
+            guard estado == 200, let clave = json["key"] as? String, !clave.isEmpty else { adelantando = nil; return }
+            adelantando = clave
+            abrirFormulario(clave: clave, adelante: true)
+        }
+    }
+
+    /// The window working ahead on `clave` is done with Hunter for now: the next role opens.
+    func adelantoTermino(_ clave: String) {
+        guard adelantando == clave else { return }
+        adelantando = nil
+        adelantar()
+    }
+
+    /// A role of the run that gets no window of its own: the server is told why, then the next one opens.
+    private func saltarAdelanto(_ clave: String, _ estado: String) {
+        guard let servidor = servidorDeFormularios else { adelantoTermino(clave); return }
+        servidor.pedir("/llenar/ventana/adelanto", ["paso": "estado", "key": clave, "estado": estado]) { [self] _, _ in adelantoTermino(clave) }
+    }
+
+    /// `adelante`: for «Adelantar», behind the person's windows; a failure shows nothing and the run goes on.
+    func abrirFormulario(clave: String, visita: String = "", adelante: Bool = false) {
         // One window per role: a second press brings the open one forward and fills nothing again. A press while the first
-        // one is still being asked of Hunter's server counts as open too.
-        if let abierta = formularios.first(where: { $0.clave == clave }) { abierta.traerAlFrente(traerAlFrente); return }
-        guard !formulariosPedidos.contains(clave) else { return }
+        // one is still being asked of Hunter's server counts as open too. A role the person already has open is theirs.
+        if let abierta = formularios.first(where: { $0.clave == clave }) {
+            if adelante { saltarAdelanto(clave, "tuya") } else { abierta.traerAlFrente(traerAlFrente) }
+            return
+        }
+        guard !formulariosPedidos.contains(clave) else { if adelante { saltarAdelanto(clave, "tuya") }; return }
         guard let servidor = servidorDeFormularios else {
-            avisar("Esta ventana no tiene permiso para llenar formularios. Cierra Hunter y ábrelo de nuevo con su icono.")
+            if !adelante { avisar("Esta ventana no tiene permiso para llenar formularios. Cierra Hunter y ábrelo de nuevo con su icono.") }
             return
         }
         formulariosPedidos.insert(clave)
-        servidor.pedir("/llenar/ventana/abrir", ["key": clave, "visita": visita]) { [self] estado, json in
+        servidor.pedir("/llenar/ventana/abrir", ["key": clave, "visita": visita, "adelanto": adelante]) { [self] estado, json in
             formulariosPedidos.remove(clave)
             guard estado == 200, let texto = json["url"] as? String, let url = URL(string: texto),
                   let scripts = json["scripts"] as? [String] else {
-                avisar((json["error"] as? String) ?? "Hunter no pudo abrir el formulario.")
+                if adelante { saltarAdelanto(clave, "no_abrio") } else { avisar((json["error"] as? String) ?? "Hunter no pudo abrir el formulario.") }
                 return
             }
             let titulo = [json["company"], json["title"]].compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: " · ")
             let f = VentanaFormulario(servidor: servidor, clave: clave, titulo: titulo.isEmpty ? "Hunter" : "Hunter · " + titulo,
-                                      scripts: scripts, almacen: almacenDeFormularios)
+                                      scripts: scripts, almacen: almacenDeFormularios, adelantada: adelante)
             f.abrirExterno = abrirExterno
             f.avisar = { [weak self] in self?.avisar($0) }
+            f.alAdelantar = { [weak self] en in self?.adelantoTermino(en.clave) }
             f.alCerrar = { [weak self] cerrada in
                 self?.formularios.removeAll { $0 === cerrada }
-                self?.preguntarSiLaEnviaste(clave)
+                // A window that worked ahead and was never in front held nothing the person could have sent.
+                if cerrada.mostrada { self?.preguntarSiLaEnviaste(clave) }
+                if cerrada.adelantada { self?.adelantoTermino(clave) }
             }
             configurarFormulario(f)
             formularios.append(f)
-            f.abrir(urlDelFormulario(url), colocar: colocarFormulario, traerAlFrente: traerAlFrente)
+            if adelante {
+                f.abrirDetras(urlDelFormulario(url), colocar: colocarFormulario)
+            } else {
+                f.abrir(urlDelFormulario(url), colocar: colocarFormulario, traerAlFrente: traerAlFrente)
+            }
         }
     }
 

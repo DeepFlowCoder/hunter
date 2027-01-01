@@ -432,8 +432,19 @@ pass, «Llenar en Hunter») plus one line from the fill's own receipt: «Lista p
 llenar tú…». Only **Sí, la envié** (`POST /etapa`, back to the walk) or **Saltar esta** (`POST /por-enviar/saltar`, kept
 in the session) opens the next; Hunter never presses Submit, never marks Applied itself and leaves the send permit as it
 is. Apart, with why: roles whose draft still waits for approval, and approved roles with no verified official page
-(Hunter never guesses an address nor opens linkedin.com). Not built yet, because the parts they need are not: signing in
-to portals, advancing Workday's steps, and the second-window «todas-sin-ti» working ahead.
+(Hunter never guesses an address nor opens linkedin.com). The form window of each role signs in to a portal saved in Mis
+portales and advances Workday's steps as any «Llenar en Hunter» window does (`docs/prellenado.md`).
+
+**Adelantar sin ti hasta Revisión** (a section of the walk, in Hunter's window only; `por_enviar_ui.ahead_html`,
+`tooling/adelanto.py`) lists the walk's next Workday roles after the one on screen, at most five, with one line each of how far
+its window got. One press (`POST /por-enviar/adelantar`) puts the ones no window holds in the run; the walk's page then asks the
+window to work, and the window asks its server for one role at a time (`/llenar/ventana/adelanto`), so the page never names a
+role. Each opens behind the person's windows at the posting's own `/apply/applyManually` (`paso_workday.first_step`), signs in,
+fills and presses «Save and Continue» as above, and stops on Review; the window reports one word (on Review, stopped at a
+sign-in, questions left, stopped elsewhere, taken by the person, closed) and the next role opens. Only Workday keeps an
+application's steps in the person's account, so a single-page form is filled only when the person opens it. When the role comes
+up on the walk, «Llenar en Hunter» brings its window forward; Submit, «Sí, la envié» and the send permit stay as they are. The
+run lives in memory, as the windows do.
 
 **Conocidos** (`/por-enviar/conocidos`) da un mensaje por persona: «Hola {nombre},» se agrega en la Mac y el
 cuerpo es el de `outreach.draft` o un borrador de referencia de Claude ya trazado, sin nombres. **Copiar**

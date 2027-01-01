@@ -617,7 +617,8 @@ POSTING = "https://exampleco.wd5.myworkdayjobs.com/en-US/Careers/job/Mexico-City
 OTHER_POSTING = "https://exampleco.wd5.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Other-Role_JR-77"
 
 
-def advance_window(harness, running, role, employer, tmp_path, monkeypatch, case, address=POSTING + "/apply/autofillWithResume"):
+def advance_window(harness, running, role, employer, tmp_path, monkeypatch, case, address=POSTING + "/apply/autofillWithResume",
+                   scenario="formulario-cv-avanza"):
     """The form window on a replica of a Workday application that answers `address` (WebKit's own simulated load: no network, no
     account), the role saved with the link POSTING and a saved answer to the menu. -> the harness record."""
     import sqlite3
@@ -626,13 +627,15 @@ def advance_window(harness, running, role, employer, tmp_path, monkeypatch, case
     if case != "sin-menu":  # that case leaves the menu with no saved answer
         assert b.post(BASE, {"csrf": b.csrf(), "demo_gender": "prefer_not"})[0] == 303
     sqlite3.connect(running.db).execute("UPDATE opportunities SET url=? WHERE key=?", (POSTING, role)).connection.commit()
+    if scenario == "formulario-adelanta":  # the person pressed «Adelantar» on the walk with this role next
+        running.app.adelanto.start([role], "")
     html = tmp_path / "workday-nativo.html"
     source = (FIXTURES / "workday-nativo.html").read_text(encoding="utf-8")
     html.write_text(source.replace("@CASO@", case).replace("@HARNESS@", (FIXTURES / "harness.js").read_text(encoding="utf-8")), encoding="utf-8")
     monkeypatch.setenv("HUNTER_AVANZA_HTML", str(html))
     monkeypatch.setenv("HUNTER_AVANZA_URL", address)
     monkeypatch.setenv("HUNTER_AVANZA_CASO", case)
-    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-cv-avanza", logical=address)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, scenario, logical=address)
     assert got["replica"], got  # the replica was read: the window never loads the tenant's real address
     return got
 
@@ -653,6 +656,24 @@ def test_the_window_fills_a_workday_replica_and_presses_save_and_continue_twice_
     # Editing from Review is the person's: a field the journey proved filled (LinkedIn), emptied after Edit, is not filled again, and nothing is pressed.
     assert after["paso"] == 2 and after["enviado"] == 0 and len(after["clicks"]) == len(state["clicks"]), after
     assert got["linkedinAntes"] == "https://www.linkedin.com/in/ana-ficticia" and got["linkedinTrasEditar"] == "" and got["apodoTrasEditar"] == "", got
+
+
+def test_working_ahead_opens_the_role_behind_the_persons_windows_and_leaves_it_on_review(harness, running, role, employer, tmp_path, monkeypatch):
+    """Intent (the approved plan, «Adelanta varias sin ti hasta Revisión»): with a role in the run, Hunter's window asks its server
+    which role is next and opens that role's own Workday first step behind the person's windows, never taking the keyboard or
+    bringing Hunter forward; it fills and presses «Save and Continue» up to Review, never Submit, and tells the server it is on
+    Review. Closing a window the person never had in front asks nothing of the main window."""
+    told = []
+    report = running.app.adelanto.report
+    monkeypatch.setattr(running.app.adelanto, "report", lambda key, word, n=0: told.append((key, word)) or report(key, word, n))
+    got = advance_window(harness, running, role, employer, tmp_path, monkeypatch, "dos-avances", POSTING + "/apply/applyManually",
+                         scenario="formulario-adelanta")
+    assert got["direccion"] == POSTING + "/apply/applyManually" and got["adelantada"], got
+    assert got["llegoARevision"] and got["informo"], got
+    state = json.loads(got["enRevision"])
+    assert state["paso"] == 3 and state["enviado"] == 0 and state["clicks"].count("Save and Continue") == 2 and "Submit" not in state["clicks"], state
+    assert got["detras"] and not got["teclado"] and not got["mostrada"] and got["pidioFoco"] == 0, got
+    assert told == [(role, "revision"), (role, "cerrada")] and got["paginaPrincipal"] == "/", (told, got)
 
 
 @pytest.mark.parametrize("case, address", [

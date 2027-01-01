@@ -158,7 +158,7 @@ extension VentanaFormulario {
             self.correrEntrada(guion, marco, ["modo": "comprobar", "clave": nueva, "cuenta": cuenta]) { vista in
                 guard vista?["resultado"] as? String == "ok", self.vigente(host, cargaPedida, marco) else { fin("no_creada"); return }
                 // The person is asked only once there is a password the page's rules are known to accept.
-                guard Portales.confirmarCreacion(host) else { fin("no_creada"); return }
+                guard !self.enSegundoPlano, Portales.confirmarCreacion(host) else { fin("no_creada"); return }
                 guard self.vigente(host, cargaPedida, marco) else { fin("nada"); return }
                 // Saved first: if the server no longer says yes, the Keychain refuses, or Hunter cannot note it, nothing is typed.
                 self.reservar(host, cuenta, "crear", cargaPedida) { estadoReserva, _ in

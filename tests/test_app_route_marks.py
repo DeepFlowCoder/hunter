@@ -71,6 +71,7 @@ PINNED = {
     ("POST", "/envio/permitir"): {"mac_only": "Solo desde la Mac."},
     ("POST", "/envio/quitar"): {"mac_only": "Solo desde la Mac."},
     ("POST", "/envio/tope"): {"mac_only": "Solo desde la Mac."},
+    ("POST", "/por-enviar/adelantar"): {"mac_only": "Solo desde la Mac."},
     ("POST", "/conversacion/pendientes"): {"mac_only": "Esto se marca solo desde la Mac."},
     ("POST", "/capturar/navegador"): {"mac_only": "Esto solo se puede hacer desde la Mac."},
 }
