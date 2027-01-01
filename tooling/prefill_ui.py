@@ -20,7 +20,7 @@ import urllib.parse
 from tooling import ui_text
 
 from tooling import app_core as core, applications, bank_ui as ui, capture, datos, decision, discover, documents, fit_ui, grouping
-from tooling import linkedin_alerts as li, paquete, prefill, respuestas_fijas, second_reader, triage, uploads
+from tooling import linkedin_alerts as li, paquete, paso_workday, prefill, respuestas_fijas, second_reader, triage, uploads
 
 from tooling import rutas
 
@@ -455,7 +455,8 @@ class Views:
         `keep`, when given, receives what the form agent needs to continue from this plan and never leaves the server:
         the descriptors, the decisions and Mis datos.
         `read`, when given, receives the exact inputs this plan was made from, so a send is bound to them and not to a second reading.
-        `standing` is the form window's alone: the person's saved answers by type (respuestas_fijas) fill what the plan left."""
+        `standing` is the form window's alone, for its top frame: the person's saved answers by type (respuestas_fijas) fill what
+        the plan left, on the role's own application form or Workday step (paso_workday), which the window is then told of."""
         result = self.score(row)
         saved = applications.packet(row)
         variant = saved[1]["variant"] if saved else applications.variant(row, result)
@@ -486,17 +487,19 @@ class Views:
         raw_pdf = pdf.read_bytes() if pdf and read is not None else None
         if read is not None:
             read.update(pdf=raw_pdf or b"", note=note, data=data)
+        step = paso_workday.page(row, url) if standing and system == "workday" else None
         decisions = prefill.plan(fields, data, row["key"], system, note=note, note_reason=note_reason,
                                  pdf=bool(pdf), pdf_reason=pdf_reason, note_pdf=bool(note_file))
         if system == prefill.ANY_SYSTEM:
             decisions = prefill.restrict(fields, decisions)
-        elif standing and prefill.vacancy(row, url):  # only the role's own application page, by the strict check
+        elif standing and (prefill.vacancy(row, url) or step):  # only the role's own application page, by the strict check
             try:
                 rules = [x for x in data["answers"] if x.get("origin") and x.get("scope") in {"all", row["key"]}]
-                for label in respuestas_fijas.conflicts(fields, decisions, rules):
+                for label in respuestas_fijas.conflicts(fields, decisions, rules, system == "workday"):
                     warnings.append(f"Guardaste dos respuestas distintas para «{label[:80]}»: usé la normal, no tu regla de la ventana. "
                                     "Borra una en Mis datos.")
-                decisions = respuestas_fijas.apply(fields, decisions, data.get("standing"), row["key"], rules, row.get("company") or "")
+                decisions = respuestas_fijas.apply(fields, decisions, data.get("standing"), row["key"], rules, row.get("company") or "",
+                                                   menus=system == "workday")
             except ValueError as exc:  # a damaged block: the form fills without it and the panel says why
                 warnings.append(str(exc))
         upload = note_upload = None
@@ -516,8 +519,8 @@ class Views:
         out["fields"] = decisions
         if version is None and system != prefill.ANY_SYSTEM:
             found = prefill.vacancy(row, url)  # the form window reads only a form that sends to the role's own application address
-            if found:
-                out["vacancy"] = found
+            if found or step:  # or, on a Workday step that has no form, only the page this answer names
+                out["vacancy"] = {**(found or {}), **({"page": step} if step else {})}
         return out
 
     # ---- «Mis datos» ----

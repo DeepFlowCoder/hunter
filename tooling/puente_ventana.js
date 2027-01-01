@@ -312,7 +312,7 @@
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
     const summary = { company: answer.company, title: answer.title, vacancy: answer.vacancy, filled, left, chosen,
                       upload: sent("resume") ? answer.file : null, noteUpload: sent("note") ? answer.note_file : null,
-                      warnings: answer.warnings || [], check: window === window.top ? form.inspect : undefined };
+                      warnings: answer.warnings || [], check: window === window.top ? form.check : undefined };
     for (const item of left) if (item.action === "file") item.target = form.targetOf(item.id);
     show({ ...summary, notice: undefined, after: undefined, sending: undefined });
     if (answer.agente && window === window.top) {

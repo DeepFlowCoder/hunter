@@ -11,9 +11,11 @@ the extension's /llenar/valores.
 Never converted: «¿usaste IA?» and any legal text (arbitration, background check, non-compete, confidentiality), whatever
 else the label says; a consent that is negated, names two types or no saved type; a certification that is not the whole
 affirmative declaration that the application's information is true; a required-consent box the page does not mark
-required; a label too long to read whole; a menu whose options the server cannot see; free-text salary; and any page that
-is not positively the role's own form (the door decides that). Eligibility is saved through `prefill.save_answer` with
-origin «regla», which only this window reads.
+required; a label too long to read whole; a menu whose options the server cannot see, except Workday's own lists; free-text
+salary; and any page that is not positively the role's own form or Workday step (the door decides that). A Workday list
+shows its options only while it is open, so its conversion names the option texts that say the saved answer (`choices`) and
+the browser chooses the one option of the list whose whole text is one of them, or nothing. Eligibility is saved through
+`prefill.save_answer` with origin «regla», which only this window reads.
 """
 import re
 
@@ -99,18 +101,18 @@ DEMOGRAPHIC_TYPES = (
     ("gender", _rx(r"gender\w*", r"genero", r"sex", r"sexo")),
 )
 ASKS_ELSE = _rx(r"accommodat\w*", r"adaptacion\w*", r"ajustes?", r"assistance", r"transgender", r"lgbt\w*", r"spouse", r"family")
-DECLINE = {_N(x) for x in (
+DECLINE = (
     "Prefer not to say", "I prefer not to say", "Prefer not to answer", "I prefer not to answer",
     "I do not wish to answer", "I don't wish to answer", "I don't want to answer", "Decline to self identify",
     "I decline to self identify", "I do not want to answer", "Decline to answer",
     "Choose not to disclose", "I choose not to disclose", "Prefiero no decir", "Prefiero no responder",
-    "Prefiero no contestar", "No deseo responder", "Rather not say")}
-YES = {_N(x) for x in ("Yes", "Sí", "Si", "I agree", "Agree", "I consent", "I accept", "Accept", "Acepto", "I acknowledge")}
-NO = {_N(x) for x in ("No", "I do not agree", "I disagree", "Disagree", "I do not consent", "Decline", "No acepto")}
+    "Prefiero no contestar", "No deseo responder", "Rather not say")
+YES = ("Yes", "Sí", "Si", "I agree", "Agree", "I consent", "I accept", "Accept", "Acepto", "I acknowledge")
+NO = ("No", "I do not agree", "I disagree", "Disagree", "I do not consent", "Decline", "No acepto")
 EXPECTED = _rx(r"expected", r"desired", r"target", r"esperad\w*", r"deseado", r"pretension\w*", r"expectativas?", r"expectations?")
 SALARY_TERMS = _rx(r"salar\w*", r"sueldo\w*", r"compensation", r"compensacion", r"remuneraci\w*", r"pay", r"expectativas? economicas?")
 PRESENT = _rx(r"current", r"present", r"previous", r"last", r"actual", r"anterior")
-CHOICE = {"select", "radio", "buttons"}  # a menu's options are drawn by the page and unseen here: never filled from a rule
+CHOICE = {"select", "radio", "buttons"}  # a menu's options are drawn by the page and unseen here: never filled from a rule, but see `_menu`
 
 
 def consent_setting(standing, kind):
@@ -215,12 +217,27 @@ def _converted(field, **extra):
     return {"id": field["id"], "label": field["label"], "origin": ORIGIN, **extra}
 
 
+def _menu(field, menus):
+    """Workday's own list (a button that opens it), whose options exist only while it is open: none reach the server."""
+    return menus and field["kind"] == "menu" and field.get("type") == "listbox" and not field["options"]
+
+
+def _pick(field, menus, texts, **extra):
+    """The fill that chooses the one option saying the saved answer, by its wordings `texts`: among the page's own options
+    here, or for a Workday list in the browser, which keeps to `choices` and chooses nothing when no option or two say it."""
+    texts = [t for t in texts if _N(t)]
+    if texts and _menu(field, menus):
+        return _converted(field, action="fill", value=texts[0], choices=texts, **extra)
+    option = _option(field["options"], {_N(t) for t in texts}) if field["kind"] in CHOICE else None
+    return _converted(field, action="fill", value=option, **extra) if option else None
+
+
 def _vetoed(label):
     text = prefill._clean(label)
     return bool(LEGAL.search(_N(label)) or (prefill.AI_TERMS.search(text) and prefill.AI_USE.search(text)))
 
 
-def _consent(field, standing, reason, company=""):
+def _consent(field, standing, reason, company="", menus=False):
     marked = bool(field.get("required")) or str(field["label"]).rstrip().endswith(("*", "\u2731"))
     kind = consent_kind(field["label"], required=marked, company=company)
     if reason == "desconocida" and kind != "certify_truth":
@@ -230,47 +247,40 @@ def _consent(field, standing, reason, company=""):
         return None
     if field["kind"] == "checkbox" and not field["options"] and field["type"] == "checkbox":
         return _converted(field, action="tick" if answer == "yes" else "off", category=kind)
-    if field["kind"] in CHOICE:
-        option = _option(field["options"], YES if answer == "yes" else NO)
-        if option:
-            return _converted(field, action="fill", value=option, category=kind)
-    return None
+    return _pick(field, menus, YES if answer == "yes" else NO, category=kind)
 
 
-def _demographic(field, standing):
+def _demographic(field, standing, menus=False):
     kind = demographic_kind(field)
     saved = (standing.get("demographic") or {}).get(kind or "")
-    if not saved or field["kind"] not in CHOICE:
+    if not saved:
         return None
-    wanted = DECLINE if saved == PREFER_NOT else {_N(saved)}
-    option = _option(field["options"], wanted)
-    return _converted(field, action="fill", value=option, category="demografica") if option else None
+    return _pick(field, menus, DECLINE if saved == PREFER_NOT else (saved,), category="demografica")
 
 
-def _salary(field, standing, role_key):
+def _salary(field, standing, role_key, menus=False):
     text = (standing.get("salary") or {}).get(role_key)
     label = _N(field["label"])
     if (not text or not (SALARY_TERMS.search(label) and EXPECTED.search(label)) or PRESENT.search(label)
             or not _only(re.sub(r"[^\w]+", " ", label), SALARY_TERMS, EXPECTED, SALARY_WORDS)):
         return None
-    option = _option(field["options"], {_N(text)}) if field["kind"] in CHOICE else None
-    return _converted(field, action="fill", value=option, category="sueldo") if option else None
+    return _pick(field, menus, (text,), category="sueldo")
 
 
-def _eligibility(field, answers):
+def _eligibility(field, answers, menus=False):
     """A rule-saved eligibility answer for the very question the page asks, when exactly one option equals it."""
-    if field["kind"] not in CHOICE:
+    if field["kind"] not in CHOICE and not _menu(field, menus):
         return None
     for saved in reversed(answers):
         if saved.get("kind") == "choice" and _N(saved.get("question")) == _N(field["label"]):
-            option = _option(field["options"], {_N(saved.get("answer"))})
-            return _converted(field, action="fill", value=option, category="elegibilidad") if option else None
+            return _pick(field, menus, (str(saved.get("answer") or ""),), category="elegibilidad")
     return None
 
 
-def apply(fields, decisions, standing, role_key, answers=(), company=""):
+def apply(fields, decisions, standing, role_key, answers=(), company="", menus=False):
     """The plan with the left fields the saved answers cover turned into «regla» fills; the rest unchanged. The vetoes
-    (AI use, legal texts, a label cut short) come before every conversion."""
+    (AI use, legal texts, a label cut short) come before every conversion. `menus`: the page is a Workday one, whose own
+    lists the browser chooses in by exact option text (see `_pick`)."""
     standing = clean(standing)
     out = []
     for field, decision in zip(fields, decisions):
@@ -278,19 +288,19 @@ def apply(fields, decisions, standing, role_key, answers=(), company=""):
         found = None
         if reason and not field.get("cut") and not _vetoed(field["label"]):
             if reason in {"consentimiento", "desconocida"}:
-                found = _consent(field, standing, reason, company)
+                found = _consent(field, standing, reason, company, menus)
             elif reason == "demografica":
-                found = _demographic(field, standing)
+                found = _demographic(field, standing, menus)
             elif reason == "sueldo":
-                found = _salary(field, standing, role_key)
+                found = _salary(field, standing, role_key, menus)
 
             if not found and reason in {"elegibilidad", "opcion", "desconocida"}:
-                found = _eligibility(field, answers)
+                found = _eligibility(field, answers, menus)
         out.append(found or decision)
     return out
 
 
-def conflicts(fields, decisions, answers):
+def conflicts(fields, decisions, answers, menus=False):
     """Labels where the plan already filled an ordinary saved answer and a window rule for the same question differs: the
     ordinary answer wins (Chrome's behaviour is unchanged) and the person is told, to keep one of them."""
     out = []
@@ -299,7 +309,7 @@ def conflicts(fields, decisions, answers):
             continue
         for saved in answers:
             same = _N(saved.get("question")) == _N(field["label"])
-            if same and field["kind"] in CHOICE and _N(saved.get("answer")) != _N(decision.get("value")):
+            if same and (field["kind"] in CHOICE or _menu(field, menus)) and _N(saved.get("answer")) != _N(decision.get("value")):
                 out.append(field["label"])
                 break
     return out

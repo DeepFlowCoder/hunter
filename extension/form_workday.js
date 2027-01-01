@@ -57,9 +57,11 @@ globalThis.MiBusquedaWorkday = (k) => {
     return answer && name.length > answer.length && name.endsWith(` ${answer}`) ? clean(name.slice(0, -answer.length)) : "";
   }
 
-  // The one option of a Workday list whose whole text is the wanted one, by the equality the standing answers use.
+  // The one option of a Workday list whose whole text is the wanted one, by the equality the standing answers use. A standing answer
+  // may name several wordings of one answer (every way to say «prefer not to say»): still exactly one option may say any of them.
+  const says = (text, value) => [].concat(value).some((v) => same(text, v));
   function exactOption(box, value) {
-    const found = [...box.querySelectorAll("[role=option]")].filter((o) => same(o.textContent, value));
+    const found = [...box.querySelectorAll("[role=option]")].filter((o) => says(o.textContent, value));
     return found.length === 1 && pressable(found[0]) ? found[0] : null;
   }
 
@@ -118,14 +120,14 @@ globalThis.MiBusquedaWorkday = (k) => {
       return false;
     }
     await pause(50);
-    return same(button.textContent, value);
+    return says(button.textContent, value);
   }
 
   // Workday's multiselect prompt: type exactly the wanted text in an empty search box, then choose the one new option that shows
   // it. The text goes nowhere else. Anything the person does meanwhile (a key of their own in the box, an option chosen, the question
   // replaced) ends the attempt without choosing, and the text is taken back out only while it is still the one Hunter typed.
   async function choosePrompt(input, value, label, stop = () => false, asked = label, pass = {}) {
-    const owner = promptOf(input);
+    const owner = typeof value === "string" ? promptOf(input) : null;  // only one text is ever typed
     // The control still being this prompt's box and still asking this question, as of right now: asked again after focus(), which a page may answer by reusing the box.
     const ours = () => input.isConnected && promptOf(input) === owner && usable(input) && !input.readOnly && !isDate(input, asked) && same(labelOf(input, true), asked);
     if (!owner || !ours() || input.value !== "" || owner.querySelector(SELECTED)) return false;
@@ -173,6 +175,13 @@ globalThis.MiBusquedaWorkday = (k) => {
   const present = () => inWorkday() && (buttons().length > 0
     || [...document.querySelectorAll("[data-automation-id=searchBox]")].some((n) => promptOf(n) && visible(n) && labelOf(n, true) && !left(n)));
   const signature = (el) => (el instanceof HTMLButtonElement ? dropdownLabel(el) : promptOf(el) ? labelOf(el) : null);
+  // Whether the person has pressed this list's button since the call (a key that activates a button gives a click too): Hunter's own
+  // presses are untrusted events. A list opened by an arrow key alone is not seen, so its change is reported as the page's.
+  function opened(t) {
+    let theirs = false;
+    if (isDropdown(t)) for (const type of ["pointerdown", "mousedown", "click"]) t.addEventListener(type, (e) => { if (e.isTrusted) theirs = true; }, true);
+    return () => theirs;
+  }
   return { isDropdown, isPrompt: (n) => Boolean(promptOf(n)), left, type: (n) => (isDropdown(n) ? "listbox" : promptOf(n) ? "prompt" : ""), isMenu: (n) => isDropdown(n) || Boolean(promptOf(n)), dropdowns, label: (t) => dropdownLabel(t, true),
-    answered, shown, choose, present, signature };
+    answered, shown, choose, present, signature, opened, chosen: (t, value) => isDropdown(t) && says(t.textContent, value) };
 };

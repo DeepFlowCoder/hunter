@@ -77,10 +77,28 @@ globalThis.MiBusquedaWindow = (k) => {
   // chosen, is not an attached CV that leaves with the application: the person is asked, nothing is sent to find out.
   const ofThisVacancy = (form) => isApplicationRoute(form.getAttribute("action"), form);
 
+  // A Workday application step draws no form, so it is the vacancy's own only by its address: the one the fill's answer named
+  // (the server granted it for the tenant's exact host and the role's own posting path plus /apply/<step>), shown in the top
+  // frame of a Workday tenant's page, letter case and query included. The password check stays apart (see isApplicationPage)
+  // so «Comprobar» can say why it stops.
+  function onStep(given, page = location.href) {
+    if (!given || typeof given.page !== "string" || window !== window.top || page !== location.href) return false;
+    if (!/^[a-z0-9][a-z0-9-]{0,62}\.wd[0-9]{1,3}\.myworkdayjobs\.com$/.test(location.hostname)) return false;
+    let wanted;
+    try { wanted = new URL(given.page); } catch { return false; }
+    return `${wanted.origin}${wanted.pathname}${wanted.search}` === `${location.origin}${location.pathname}${location.search}`;
+  }
+  // A password field anywhere means a sign-in or an account page, never a step of the application.
+  const hasPassword = () => [...document.querySelectorAll("input")].some((n) => n.type === "password");
+  const isApplicationPage = (given, page) => onStep(given, page) && !hasPassword();
+  // A rule's question on such a step: its controls sit in no form at all (a native form beside them is not the step's).
+  const onPage = (items, given, page) => items.every((n) => ownedBy(n, null)) && isApplicationPage(given, page);
+
   // A reading on request for the person's «Comprobar»: what is required and still empty, what the page flags, and which
   // buttons send or advance. Labels only, never a value or page text; it writes, presses and renumbers nothing (describe()
-  // would renumber the ids the panel links to). state: filling | help | missing | check | step | ready.
-  function inspect(wantSend = false, ownerOnly = false) {
+  // would renumber the ids the panel links to). state: filling | help | missing | check | step | ready. `onAStep`: the panel's own
+  // «Comprobar» alone may read a Workday step that has no form; the send permit's reading and the press read only the form.
+  function inspect(wantSend = false, ownerOnly = false, onAStep = false) {
     const result = (state, extra = {}) => ({ state, missing: [], flagged: [], reason: "", ...extra });
     if (k.guards > 0) return result("filling");
     // The application is the form Hunter attached the CV to whose own action is an application address the app
@@ -92,12 +110,18 @@ globalThis.MiBusquedaWindow = (k) => {
     // A browser leaves out a disabled control (its fieldset too) and one with no name, so a CV there never leaves with the send.
     if (form && ofThisVacancy(form) && (form.enctype !== "multipart/form-data"
       || (file && file.form === form && (file.matches(":disabled") || !file.getAttribute("name"))))) return result("help", { reason: "upload" });
-    if (!form || location.href !== k.applicationPage || !ofThisVacancy(form) || !file || !file.isConnected || file.form !== form || !visible(form)
+    const formless = !form || location.href !== k.applicationPage || !ofThisVacancy(form) || !file || !file.isConnected || file.form !== form || !visible(form)
       || [...document.querySelectorAll("input[type=file]")].some((f) => f !== file && f.form && f.form !== form && visible(f.form))
-      || file.files.length === 0) return result("help", { reason: "forms" });
-    const owned = [...ownerList.call(form)];
-    if (owned.some((n) => n.type === "password")) return result("help", { reason: "password" });
-    if ([...form.querySelectorAll(BLOCKERS)].some(visible)) return result("help", { reason: "captcha" });
+      || file.files.length === 0;
+    // Without that form, a Workday step the fill identified by its address (onStep) is read as the page itself: its controls in no
+    // form. The send button and the attached file stay the form's alone, so that reading never returns either.
+    const step = formless && onAStep && !wantSend && !ownerOnly && k.pagePage === location.href && onStep(k.pageVacancy, k.pagePage);
+    if (formless && !step) return result("help", { reason: "forms" });
+    const own = step ? null : form;
+    const owned = own ? [...ownerList.call(own)] : [...document.querySelectorAll("input, select, textarea, button")].filter((n) => n.form === null);
+    if (owned.some((n) => n.type === "password") || (step && hasPassword())) return result("help", { reason: "password" });
+    if (step && [...document.querySelectorAll("input, select, textarea")].some((n) => n.form && visible(n))) return result("help", { reason: "forms" });
+    if ([...(own || document).querySelectorAll(BLOCKERS)].some(visible)) return result("help", { reason: "captcha" });
     if (ownerOnly) return result("check"); // only who owns the file: no answer, label or warning is read
     const missing = [];
     const flagged = [];
@@ -106,11 +130,12 @@ globalThis.MiBusquedaWindow = (k) => {
       const control = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement;
       const type = (el.type || "").toLowerCase();
       const name = el.getAttribute("name") || el.getAttribute("data-automation-id") || el.id || "";
-      // The browser refuses a send for any control it validates, whether Hunter reads or fills it or not.
+      // The browser refuses a send for any control it validates, whether Hunter reads or fills it or not. A step sends by script:
+      // nothing there is validated by the browser, so what the person cannot see is not read.
       const unseen = !control || SKIP.has(type) || IGNORE.test(name) || IGNORE.test(el.className || "")
         || !(type === "file" || (!el.readOnly && visible(el)));
       if (unseen || el.matches(":disabled")) {
-        if (el.willValidate && !el.validity.valid) flagged.push(control ? "un campo que no veo" : "un botón de la página");
+        if (own && el.willValidate && !el.validity.valid) flagged.push(control ? "un campo que no veo" : "un botón de la página");
         continue;
       }
       if (type === "radio" || (type === "checkbox" && name && document.getElementsByName(name).length > 1)) {
@@ -135,16 +160,16 @@ globalThis.MiBusquedaWindow = (k) => {
         || items.some((el) => el.closest("[aria-invalid=true]"))) flagged.push(label);
     }
     // Elements of this form by its real owner: the form attribute counts, not where the element sits in the tree.
-    const inForm = (selector) => [...new Set([...form.querySelectorAll(selector), ...owned.filter((n) => n.matches(selector))])]
-      .filter((n) => ownedBy(n, form) && visible(n));
+    const inForm = (selector) => [...new Set([...(own || document).querySelectorAll(selector), ...owned.filter((n) => n.matches(selector))])]
+      .filter((n) => ownedBy(n, own) && visible(n));
     // A required question drawn with custom controls (buttons, ARIA widgets): answered only if its own state says so;
-    // with no state to read the reading cannot tell and asks for help instead of calling the form ready.
-    const custom = inForm("[aria-required=true]").filter((n) => !n.matches("input, select, textarea"));
+    // with no state to read the reading cannot tell and asks for help instead of calling the form ready. Workday's lists are read below.
+    const custom = inForm("[aria-required=true]").filter((n) => !n.matches("input, select, textarea") && !k.wd.isDropdown(n));
     const yesNo = new Set();
     for (const button of inForm("button")) {
       const parent = button.parentElement;
       if (!parent || yesNo.has(parent) || !YES_NO.test(clean(button.textContent))) continue;
-      const group = [...parent.querySelectorAll("button")].filter((b) => ownedBy(b, form));
+      const group = [...parent.querySelectorAll("button")].filter((b) => ownedBy(b, own));
       if (group.length < 2 || !group.every((b) => YES_NO.test(clean(b.textContent)))) continue;
       yesNo.add(parent);
       if (!custom.includes(parent) && /[*\u2731]/.test(nearby(parent, group))) custom.push(parent);
@@ -152,7 +177,7 @@ globalThis.MiBusquedaWindow = (k) => {
     for (const node of custom) {
       const states = (node.matches("[aria-checked], [aria-pressed], [aria-selected]") ? [node]
         : [...node.querySelectorAll("[aria-checked], [aria-pressed], [aria-selected], input[type=radio], input[type=checkbox]")])
-        .filter((n) => ownedBy(n, form) && (node.getAttribute("aria-required") !== "true" || n.closest("[aria-required=true]") === node));
+        .filter((n) => ownedBy(n, own) && (node.getAttribute("aria-required") !== "true" || n.closest("[aria-required=true]") === node));
       const current = states.filter((n) => !n.matches(":disabled") && !n.closest("[aria-disabled=true], [inert]"));
       if (!current.length) return result("help", { reason: "custom" });
       const on = current.some((n) => n.checked === true || ["aria-checked", "aria-pressed", "aria-selected"]
@@ -161,34 +186,41 @@ globalThis.MiBusquedaWindow = (k) => {
       if (!on) missing.push(label);
       else if (node.getAttribute("aria-invalid") === "true" || node.closest("[aria-invalid=true]")) flagged.push(label);
     }
-    // A custom menu (a button that opens a list) marked required cannot be read, and Hunter never opens it to find out.
+    // A custom menu (a button that opens a list) marked required cannot be read, and Hunter never opens it to find out. A
+    // Workday list shows its answer on its button: required (an asterisk, or its name ending in «Required») and showing none is
+    // missing. Its question comes from Workday's own reading, never its name, which also holds the answer.
     for (const menu of inForm("button[aria-haspopup], [role=combobox]:not(input):not(select)")) {
-      if (isRequired([menu], checkLabel([menu], menu.parentElement))) return result("help", { reason: "custom" });
+      if (k.wd.isDropdown(menu)) {
+        const label = k.wd.label(menu) || "una pregunta";
+        if ((isRequired([menu], label) || /\brequired$/i.test(clean(menu.getAttribute("aria-label")))) && !k.wd.answered(menu)) missing.push(label);
+      } else if (isRequired([menu], checkLabel([menu], menu.parentElement))) return result("help", { reason: "custom" });
     }
     // A question the page marks invalid is flagged by its label even when it is optional or already answered.
     for (const node of inForm("[aria-invalid=true]")) {
       if (node.matches("input, select, textarea")) continue;
-      const label = checkLabel([node], node);
+      const label = k.wd.isDropdown(node) ? k.wd.label(node) || "una pregunta" : checkLabel([node], node);
       if (!flagged.includes(label)) flagged.push(label);
     }
     // The page's own notices are never copied: their text can hold what the person typed. A shown notice of any kind
     // (alert, assertive live region, error box) means the page rejected something this reading cannot classify.
     if (inForm(PAGE_ERRORS).some((n) => clean(n.textContent))) flagged.push("un aviso de la página");
-    const buttons = buttonsOf(form);
+    // A step's buttons all send by script, if at all: there they are told apart by their text alone, and none is ever returned.
+    const buttons = own ? buttonsOf(own) : [...document.querySelectorAll("button, [role=button], input[type=submit], input[type=button]")]
+      .filter((b) => ownedBy(b, null) && usable(b)).map((b) => ({ el: b, text: textOf(b), submit: true, elsewhere: false }));
     // A dialog form only closes its dialog: whatever its button says, it sends nothing.
-    if (buttons.some((b) => b.elsewhere) || (form.getAttribute("method") || "").toLowerCase() === "dialog") {
+    if (buttons.some((b) => b.elsewhere) || (own && (own.getAttribute("method") || "").toLowerCase() === "dialog")) {
       return result("help", { reason: "buttons" });
     }
     const sends = buttons.filter((b) => b.submit && SENDS.test(b.text)).length;
     const moves = buttons.filter((b) => MOVES.test(b.text)).length;
-    const other = buttons.some((b) => b.submit && !SENDS.test(b.text) && !MOVES.test(b.text));
+    const other = Boolean(own) && buttons.some((b) => b.submit && !SENDS.test(b.text) && !MOVES.test(b.text));
     const base = { missing, flagged };
     if (sends > 1 || (sends === 1 && (other || moves > 0))) return result("help", { reason: "buttons" });
     if (sends === 0) return result(moves > 0 && !other ? "step" : "help", { ...base, reason: moves > 0 && !other ? "" : "no-send" });
     if (missing.length) return result("missing", base);
     if (flagged.length) return result("check", base);
     // The element leaves this function only when the reading says ready and only to `finalButton`, whose one caller is
-    // enviar_ventana.js: the panel's own use of inspect() asks for nothing.
+    // enviar_ventana.js: the panel's own check asks for nothing.
     return result("ready", wantSend ? { send: buttons.find((b) => b.submit && SENDS.test(b.text)).el } : {});
   }
 
@@ -437,5 +469,5 @@ globalThis.MiBusquedaWindow = (k) => {
   // The one rule for «the page says the application arrived», shared by every script that asks.
   const RECEIVED = /\b(thank you for applying|application (has been )?(submitted|received)|we(['’]ve| have) received your application|gracias por postular|solicitud (enviada|recibida)|hemos recibido tu (solicitud|postulaci[oó]n))\b/i;
   const received = () => RECEIVED.test(document.body ? document.body.innerText : "");
-  return { buttonsOf, isApplicationRoute, ownRequired, expose: { inspect: () => inspect(), scopeIds, snapshot, rebind, intact, finalButton, sentSnapshot, hashFiles, verify, decidedCount: () => k.decided.size, forbids, received } };
+  return { buttonsOf, isApplicationRoute, onPage, ownRequired, expose: { inspect: () => inspect(), check: () => inspect(false, false, true), scopeIds, snapshot, rebind, intact, finalButton, sentSnapshot, hashFiles, verify, decidedCount: () => k.decided.size, forbids, received } };
 };
