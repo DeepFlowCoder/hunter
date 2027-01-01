@@ -416,6 +416,7 @@ def board_summary(report):
 
 
 RECOVERED = "Leída al reintentar al final de la búsqueda."
+RECONNECT = "Reconecta Gmail en Fuentes"  # how a search's Gmail line ends while Google asks to connect again
 
 
 def last_search(status, reports_dir, gmail_state):
@@ -425,18 +426,25 @@ def last_search(status, reports_dir, gmail_state):
     `status` is the app's own search, which keeps every source's line in memory. The 06:30 search runs in its own
     process (scheduled_daily.py) and leaves only its boards' report, which is also all that stays of the app's search
     after a restart. From the report come the lines the app's search writes for the boards (each failed board, then
-    the boards' count), led by Gmail's while its state at `gmail_state` says it needs reconnecting. The report wins
+    the boards' count), led by Gmail's while its state at `gmail_state` says it needs reconnecting; the app's own search
+    drops its Gmail line asking to reconnect once that state no longer does. The report wins
     when it was written after the app's search ended (`finished_at`; that search's own report is written before its
     end), and then the result carries `report: True`."""
     if status["running"]:
         return None
+    gmail = gmail_alerts.shown_state(gmail_state).get("needs_reconnect")
     day, report = latest_report(reports_dir) or ("", {})
     if not (report.get("time") and f"{day}T{report['time']}" > status.get("finished_at", "")):
-        return status if status["finished"] else None
+        if not status["finished"]:
+            return None
+        if gmail:
+            return status
+        # Gmail no longer waits to be connected again: that request of the search is done, as a report's would be.
+        return {**status, "lines": [(label, text, ok) for label, text, ok in status["lines"]
+                                    if not (label == "Gmail" and text.endswith(RECONNECT))]}
     failed = [f for f in report.get("failed") or [] if isinstance(f, dict) and f.get("company")]
     waiting = [f"Bolsa · {f['company']}" for f in failed if deferred(f)]
-    gmail = gmail_alerts.shown_state(gmail_state).get("needs_reconnect")
-    lines = ([("Gmail", "Reconecta Gmail en Fuentes", False)] if gmail else []) + [
+    lines = ([("Gmail", RECONNECT, False)] if gmail else []) + [
         (f"Bolsa · {f['company']}", plain_failure(f.get("error"), deferred(f), f.get("retry_at")), False) for f in failed]
     lines.append(board_summary({**report, "failed": failed}))
     lines.extend((f"Bolsa · {r['company']}", RECOVERED, True) for r in report.get("retried") or [] if r.get("recovered"))

@@ -27,6 +27,7 @@ PINNED = {
     ("GET", "/documentos/archivo"): {"lock": "own"},
     ("GET", "/postulacion/archivo"): {"lock": "own"},
     ("GET", "/grabaciones/audio"): {"lock": "own"},
+    ("GET", "/gmail/estado"): {"lock": "own"},
     ("POST", "/capturar"): {"lock": "own"},
     ("POST", "/pegar"): {"lock": "own"},
     ("POST", "/alerta"): {"lock": "own"},

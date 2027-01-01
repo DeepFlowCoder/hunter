@@ -140,7 +140,7 @@ class Search:
             with self._source("Gmail"):
                 gm = gmail_alerts.load_state(a.gmail_state)
             if gm.get("needs_reconnect"):
-                self._line("Gmail", "Reconecta Gmail en Fuentes", False)
+                self._line("Gmail", sources.RECONNECT, False)
             if gm.get("connected"):
                 with self._source("Gmail"):
                     try:
@@ -155,7 +155,7 @@ class Search:
                                      "opportunity": "oportunidad"}[e["kind"]]
                             self._line("Correo", f"{e.get('company') or 'un reclutador'}: {label}")
                     except gmail_alerts.Revoked as e:
-                        self._error("Gmail", e, "Google cerró el acceso: Reconecta Gmail en Fuentes")
+                        self._error("Gmail", e, f"Google cerró el acceso: {sources.RECONNECT}")
                 with self._source("Tus correos Vacante"):
                     http = a.capture_client_factory()
                     def submit(form):
@@ -247,7 +247,7 @@ class App(PairingMixin):
         self.init_pairing()
         self.passes = prefill.Passes()  # «Llenar en Hunter»: one fill per role and page load
         self.window_credentials = []  # what the launcher handed the Mac window next to its entry link; newest last
-        self.oauth = {}               # state -> (pending, expires_at)
+        self.oauth = {}               # state -> (pending, expires_at, id of the session that asked)
         self.search = Search(self)
         self.caso_auto = caso_auto.Runner(self)  # the finished case, prepared in the background once activated
         self.fit_run = fit_ui.Run()   # «Leer con el modelo» on /comparar
@@ -777,7 +777,7 @@ def make_handler(app):
                             f"<main id=contenido tabindex=-1>{library}{flash}{claude_link}{body}</main></div>"
                             f"<nav class=mobile-tabs aria-label=Pestañas>"
                             + "".join(f'<a{current(href, section)} href="{href}">{NAV_ICONS[href]}<span>{label}</span></a>' for href, label in NAV)
-                            + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + GUARD_SCRIPT + SHEET_SCRIPT + VIEWS_SCRIPT + UNDO_STAGE_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT + script}</script></body></html>")
+                            + f"</nav>{sheet}<script nonce=\"{self.nonce}\">{COPY_SCRIPT + GUARD_SCRIPT + SHEET_SCRIPT + VIEWS_SCRIPT + UNDO_STAGE_SCRIPT + recordings_ui.SCRIPT + uploads.SCRIPT + uploads.CARPETA_SCRIPT + sources_ui.GMAIL_RETURN_SCRIPT + script}</script></body></html>")
 
         def _view_counts(self, section):
             """How many items each view of Biblioteca holds, by route: what the frame draws beside its name. The
@@ -803,9 +803,9 @@ def make_handler(app):
         def _gmail_reconnect(self):
             if not gmail_alerts.shown_state(app.gmail_state).get("needs_reconnect"):
                 return ""
-            return ("<p class=warn><b>Reconecta Gmail.</b> Google cierra el acceso cada 7 días mientras "
-                    "tu proyecto de Google sigue en prueba; la lectura de alertas queda en pausa hasta que "
-                    "reconectes. <a class=\"btn t\" href=/gmail/conectar>Reconecta Gmail</a></p>")
+            return ("<p class=warn><b>Reconecta Gmail.</b> Google cerró el acceso de Hunter a tu Gmail; la lectura de "
+                    "alertas queda en pausa hasta que reconectes. Si Google lo cierra cada 7 días, "
+                    f"<a href=/gmail/guia>así lo evitas</a>. {sources_ui.connect_link(self, 'Reconecta Gmail', 't')}</p>")
 
         def _example_warning(self):
             if private_profiles():
