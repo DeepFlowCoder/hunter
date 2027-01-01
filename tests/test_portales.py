@@ -103,7 +103,8 @@ def test_an_entry_changed_after_the_look_is_a_withdrawal_and_nothing_else_is(run
     portales.pause(HOST)  # another window pauses the entry after the look: the authorization itself is gone
     changed = ask(running, role, paso="reservar", op="entrar", cuenta="ana@example.com")
     assert changed[0] == 403 and changed[1].get("retirada") is True
-    assert ask(running, role, load="L2", paso="reservar", op="entrar", cuenta="ana@example.com")[1].get("retirada") is not True  # no look of that load
+    nothing = ask(running, role, load="L2", paso="reservar", op="entrar", cuenta="ana@example.com")  # no look of that load
+    assert nothing[0] == 403 and "retirada" not in nothing[1]  # refused, and not blamed on the person
 
 
 def test_a_press_is_reserved_first_and_no_load_window_or_outcome_makes_a_second_try(running, role):
@@ -112,6 +113,7 @@ def test_a_press_is_reserved_first_and_no_load_window_or_outcome_makes_a_second_
     assert ask(running, role)[1]["estado"] == "disponible"
     refused = ask(running, role, paso="reservar", op="entrar", cuenta="otra@example.com")
     assert refused[0] == 403 and "retirada" not in refused[1]  # only the account differs and nothing changed: a neutral refusal
+    assert refused[1]["error"] == "Esa cuenta no es la guardada para este portal."  # with its own cause, never an empty answer
     assert "pausado" not in portales.load()[HOST]
     assert ask(running, role, paso="reservar", op="entrar", cuenta="ana@example.com")[0] == 200
     assert portales.load()[HOST]["pausado"] is True  # paused before the press, whatever happens next

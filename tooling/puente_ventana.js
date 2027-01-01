@@ -179,6 +179,7 @@
   // -> true when the field took the PDF the window handed it, "manual" when the person put a file there instead, false
   // when the hand-off failed on its own (form.js then makes the file itself).
   async function handOff(input, file, which, noted) {
+    if (!ordinary()) return "held";  // a challenge or a sign-in step is showing: no delivery, the window's or form.js's own
     const mark = String(++marks);
     let took = false;
     let unsure = false;  // a file is in the field that neither the person (a trusted input) nor Hunter's own picker put there
@@ -199,7 +200,9 @@
     // A file the page announced itself is attributed to nobody: it stays, and stays pending.
     const outcome = () => {
       if (state.occupied) unsure = true;
-      const result = state.manual ? "manual" : state.cancelled ? "held" : took ? (confirmed ? true : "manual") : choosing || unsure ? "held" : false;
+      let result = state.manual ? "manual" : state.cancelled ? "held" : took ? (confirmed ? true : "manual") : choosing || unsure ? "held" : false;
+      // A failed delivery is never followed by form.js making the file itself while a challenge shows.
+      if (result === false && !ordinary()) result = "held";
       // Anything but Hunter's own delivery or a plain failure means the person (or the page) is at the field: the turn of the step that
       // asked ends there, never that of a later step this slow answer outlived.
       if (result !== true && result !== false && step === at) {
@@ -317,6 +320,8 @@
                       warnings: answer.warnings || [], check: window === window.top ? form.check : undefined };
     for (const item of left) if (item.action === "file") item.target = form.targetOf(item.id);
     show({ ...summary, notice: undefined, after: undefined, sending: undefined });
+    // A challenge that appeared during the batch ends it: the fill is not reported as complete and the agent does not start.
+    if (!ordinary()) return { ok: false, quiet: true };
     if (answer.agente && window === window.top) {
       agent(summary, asked, page, mine).catch(() => { if (step === mine && form.panelOpen()) show(summary); });
     }

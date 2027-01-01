@@ -147,14 +147,23 @@ const KNOWN = [
   /(?:at least\s+)?(?:one|1|an?|un|una)\s+(?:uppercase|lowercase|upper|lower|capital)?\s*(?:letter|character|number|digit|numeral|symbol|special(?: character)?|may[uú]scula|min[uú]scula|n[uú]mero|d[ií]gito|s[ií]mbolo|car[aá]cter(?: especial)?)/g,
 ];
 const FILLER = /^(?:a|an|or|of|to|in|at|be|is|it|as|by|on|password|passwords|must|should|need|needs|required?|requires|requirements?|include|includes|contain|contains|have|has|with|and|the|your|for|new|least|most|one|uppercase|lowercase|upper|lower|letters?|numbers?|digits?|special|symbols?|characters?|chars?|contrase[ñn]a|debe|debes|tener|incluir|incluye|contener|contiene|necesita|requiere|requisitos?|una?|con|los|las|del|para|tu|nueva|caracteres?|car[aá]cter|may[uú]sculas?|min[uú]sculas?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|especial(?:es)?|letras?)$/i;
+// A line that only opens a list of requirements («Password requirements:», «Password must contain:») makes every line after it
+// up to the next blank one a requirement too, cue words or not.
+const OPENS = /(?:requirements?|requisitos?)\s*:?\s*$|:\s*$/i;
 function unaccounted(words) {
-  return words.split(/[.\n;]+/).some((line) => {
-    if (!CUE.test(line)) return false;
+  let block = false;
+  return words.split("\n").some((whole) => {
+    const wasBlock = block;
+    block = whole.trim() ? (block || (CUE.test(whole) && OPENS.test(whole.trim()))) : false;
+    return whole.split(/[.;]+/).some((line) => unaccountedLine(line, wasBlock));
+  });
+}
+function unaccountedLine(line, inBlock) {
+    if (!inBlock && !CUE.test(line)) return false;
     let rest = line.toLowerCase();
     for (const known of KNOWN) rest = rest.replace(known, " ");
     // Whatever is left (a word, a figure, a sign) must be filler of the sentence; anything else is a condition Hunter cannot check.
     return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).some((token) => token && !FILLER.test(token));
-  });
 }
 function rules(pws, root) {
   const words = String(root.innerText || "").slice(0, 6000);
@@ -168,7 +177,8 @@ function rules(pws, root) {
   // rules() reads one minimum, one maximum and one list of symbols: a page that states two of any of them is not fully understood.
   const lower = words.toLowerCase();
   const twice = [0, 1, 2].some((i) => (lower.match(KNOWN[i]) || []).length > 1);
-  return { unchecked: UNCHECKED.test(words) || twice || unaccounted(words), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
+  const closed = pws.some((pw) => pw.maxLength === 0);  // maxlength="0" admits no password at all
+  return { unchecked: UNCHECKED.test(words) || twice || closed || unaccounted(words), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
 }
 function random(limit) {

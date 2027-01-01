@@ -21,12 +21,13 @@ import time
 from email.parser import BytesParser
 from email.policy import default as email_policy
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from tests.support_formulario_ui import PDF, credential
 from tests.support_prefill import FIXTURES, FORM_URL
+from tests.support_privacidad import assert_files_clean, assert_no_leak, leaks
 from tests.support_ventana import _remove_harness_plist, run_harness, write_vive
 from tooling import app_core, documents, envio_auto, envio_ui, formulario_ui, portales, portales_ui, prefill, prefill_ui
 
@@ -223,7 +224,8 @@ def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, pa
     finally:
         subprocess.run(["defaults", "delete", "hunter-harness-" + tmp_path.name], capture_output=True)
         _remove_harness_plist("hunter-harness-" + tmp_path.name)
-    assert got["credencial"] and (main_window or got["abierta"]), got  # the `&v=` of the launcher line reached the window, which opened the form
+    opened = bool(got["credencial"] and (main_window or got["abierta"]))  # the `&v=` of the launcher line reached the window, which opened the form
+    assert opened
     return got, calls
 
 
@@ -628,10 +630,10 @@ def workday_role(monkeypatch, stub, tmp_path, saved=True):
         (tmp_path / "stub-keychain.json").write_text(json.dumps({f"hunter.portal.{HOST}|ana@example.com": base64.b64encode(SECRET.encode()).decode()}))
 
 
-def keychain_traffic(stub):
-    """Everything that crossed `security`'s command line or standard input, and every stored value: the value itself and its
-    base64 may be stored, never sit in argv."""
-    return json.dumps(stub.argv())
+def keychain_arguments(stub):
+    """The arguments each `security` process was started with (what `ps` shows), as the stub logged them: the value, whatever its
+    form, must never sit there. Its standard input (`calls()`) and the store are another channel and not observed by this."""
+    return stub.argv()
 
 
 def test_the_window_types_the_saved_password_after_touch_id_and_presses_sign_in_once(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
@@ -641,7 +643,7 @@ def test_the_window_types_the_saved_password_after_touch_id_and_presses_sign_in_
     asked = bool(got["touchId"])  # the person was asked once, before the value was read
     typed = json.loads(got["enviado"]) == [SECRET] and got["contadores"] == "1|0"  # what the page's own submit saw
     isolated = got["claveEnLaPagina"] == "undefined" and got["claveEnElMundoDelLlenado"] == "undefined"  # no other world sees the script
-    quiet = not carries(keychain_traffic(stub_credential_store), SECRET)
+    quiet = not leaks(keychain_arguments(stub_credential_store), SECRET)
     assert asked and typed and isolated and quiet
     assert portales.load()[HOST]["pausado"] is True  # the host was paused before the press: no second try without Reanudar
     assert [u["host"] for u in portales.uses()] == [HOST]
@@ -670,12 +672,22 @@ def test_replacing_the_email_asks_touch_id_first_and_leaves_one_item_and_one_ent
     workday_role(monkeypatch, stub_credential_store, tmp_path)
     received = observe_server(monkeypatch)
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-reemplaza", main_window=True)
-    clean = bool(received) and not leaks(received, TYPED)  # the replacement's request never carries the password
-    assert clean
+    assert_no_leak(received, TYPED)  # the replacement's request never carries the password
     assert got["toques"] == 2 and "Guardada" in got["estado"]  # once before reading the old item, once before the read-back of the new one
     assert list(stub_credential_store.items()) == [NEW_KEY]  # the old email's item is gone, verified (names only)
     assert portales.load()[HOST]["cuenta"] == "bob@example.com"
-    assert not carries(keychain_traffic(stub_credential_store), TYPED)
+    assert_no_leak(keychain_arguments(stub_credential_store), TYPED, seen=False)
+
+
+def test_replacing_for_the_same_email_is_never_announced_when_the_keychain_kept_the_old_value(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path)
+    monkeypatch.setenv("STUB_KEYCHAIN_KEEP_OLD", "1")  # the write is accepted, the value does not change
+    before = dict(stub_credential_store.items())
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-reemplaza-igual", main_window=True)
+    announced = "Guardada" in got["estado"]
+    assert not announced and got["estado"]  # a line says something, and it is not a success
+    unchanged = stub_credential_store.items() == before  # the previous pair stays (value compared, never printed)
+    assert unchanged and portales.load()[HOST]["cuenta"] == "ana@example.com"
 
 
 def test_a_refused_touch_id_on_a_replacement_reads_and_changes_nothing(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
@@ -692,16 +704,14 @@ def test_mis_portales_saves_lists_and_forgets_through_the_window_and_the_passwor
     workday_role(monkeypatch, stub_credential_store, tmp_path, saved=False)
     received = observe_server(monkeypatch)
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-guardar", main_window=True)
-    clean = bool(received) and not leaks(received, TYPED)  # the save's request never carries the password
-    assert clean
+    assert_no_leak(received, TYPED)  # the save's request never carries the password
     assert got["claveTrasGuardar"] == "" and "Guardada" in got["estado"] and HOST in got["lista"]
     assert HOST not in got["listaTrasOlvidar"]  # Olvidar deleted the Keychain item, then the entry
     emptied = stub_credential_store.items() == {}
     assert emptied
     assert portales.load() == {}
-    assert not carries(keychain_traffic(stub_credential_store), TYPED)
-    every = "".join(p.read_text(errors="ignore") for p in tmp_path.rglob("*") if p.is_file() and p.name != "stub-keychain.log")
-    assert not carries(every, TYPED)
+    assert_no_leak(keychain_arguments(stub_credential_store), TYPED, seen=False)
+    assert_files_clean([p for p in tmp_path.rglob("*") if p.is_file() and p.name != "stub-keychain.log"], TYPED)
 
 
 def test_a_portal_forgotten_while_touch_id_is_answered_is_never_typed(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
@@ -721,48 +731,6 @@ def saved_before_typed(saved_ns, typed_ms):
     return bool(saved_ns) and bool(typed_ms) and saved_ns < typed_ms * 1_000_000
 
 
-def _texts(node):
-    """Every decoded string inside a received body (keys and values, at any depth)."""
-    if isinstance(node, str):
-        yield node
-    elif isinstance(node, dict):
-        for key, item in node.items():
-            yield from _texts(key)
-            yield from _texts(item)
-    elif isinstance(node, (list, tuple)):
-        for item in node:
-            yield from _texts(item)
-
-
-def carries(text, value):
-    """Whether a text holds the value in the clear, as base64 or percent-encoded: a boolean, never the text."""
-    return any(form in text for form in (value, base64.b64encode(value.encode()).decode(), quote(value), quote(value, safe="")))
-
-
-def leaks(bodies, value):
-    """Whether any body the server received holds the value: its decoded strings (a JSON dump would escape a quote inside the
-    value and hide it) and the dump itself, in every form `carries` knows."""
-    return any(carries(text, value) for body in bodies for text in (*_texts(body), json.dumps(body)))
-
-
-def test_the_privacy_observer_sees_a_value_with_quotes_in_every_operation_it_watches():
-    body = {"accion": "guardar", "host": HOST, "cuenta": "ana@example.com"}
-    for operation in ("guardar", "reemplazar"):
-        for field in ("clave", "valor"):
-            assert leaks([{**body, "accion": operation, field: TYPED}], TYPED)  # in the clear, quotes and all
-            assert leaks([{**body, "accion": operation, field: base64.b64encode(TYPED.encode()).decode()}], TYPED)
-            assert leaks([{**body, "accion": operation, field: quote(TYPED)}], TYPED)
-        assert not leaks([{**body, "accion": operation}], TYPED)
-
-
-def test_a_failing_privacy_assertion_prints_neither_the_value_nor_its_encodings():
-    bodies = [{"clave": TYPED, "nota": [TYPED]}]
-    clean = not leaks(bodies, TYPED)  # a real leak: the assertion below must fail without showing what it found
-    with pytest.raises(AssertionError) as caught:
-        assert clean
-    assert not carries(str(caught.value), TYPED) and "Correct Horse" not in str(caught.value)
-
-
 def observe_server(monkeypatch):
     """Record, in memory, every body the window sends to the sign-in and portal doors."""
     received = []
@@ -780,13 +748,12 @@ def test_a_sign_up_is_saved_first_and_both_fields_get_the_generated_password(har
     filled = bool(fields["password"]) and fields["password"] == fields["verifyPassword"] and got["contadores"] == "0|0"  # Create Account stays the person's
     assert filled
     assert list(stub_credential_store.items()) == [f"hunter.portal.{HOST}|ana@example.com"] and HOST in portales.load()
-    assert not carries(keychain_traffic(stub_credential_store), fields["password"])
+    assert_no_leak(keychain_arguments(stub_credential_store), fields["password"], seen=False)
     # What the Keychain holds is the very value the fields received (the item stores its base64), and the save was attempted.
     stored = base64.b64decode(stub_credential_store.items()[f"hunter.portal.{HOST}|ana@example.com"]).decode() == fields["password"]
     assert stored
     assert [u["outcome"] for u in portales.uses()] == ["creada"]
-    clean = bool(received) and not leaks(received, fields["password"])  # the server learns hosts and outcome words only
-    assert clean
+    assert_no_leak(received, fields["password"])  # the server learns hosts and outcome words only
     # The Keychain write landed before the first character reached the page (timestamps only, no value); a missing signal is no yes.
     saved = int((tmp_path / "stub-keychain.log.add").read_text().split()[0])
     typed = float(got["primeraEscritura"])

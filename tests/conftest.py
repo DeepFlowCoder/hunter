@@ -129,6 +129,8 @@ def run(args):
             return 1
         if key in data and "-U" not in args:
             return 45
+        if os.environ.get("STUB_KEYCHAIN_KEEP_OLD") and key in data:  # accepts the update and keeps the value it had
+            return 0
         data[key] = opt("-w")
         json.dump(data, open(store, "w"))
         with open(log + ".add", "a") as f:  # when a write landed, in ns, never its value

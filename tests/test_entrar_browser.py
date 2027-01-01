@@ -392,6 +392,8 @@ def test_both_fields_moved_together_into_another_form_are_never_certified_as_one
       document.body.append(g); const m = document.createElement('input'); m.type = 'email'; m.autocomplete = 'username'; m.value = 'ana@example.com';
       const b = document.createElement('button'); b.textContent = 'Create Account'; g.append(m, document.getElementById('pw'), document.getElementById('pw2'), b); }, { once: true });""")
     assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}
+    # Observed, not inferred from the word: the second field was never written and nothing was submitted.
+    assert page.eval("document.getElementById('pw2').value") == "" and page.eval("window.created") == 0
 
 
 def test_a_visible_funcaptcha_frame_is_a_challenge_for_the_bridge_and_a_challenge_that_appears_while_the_fill_waits_writes_nothing(chrome):
@@ -412,3 +414,35 @@ def test_a_visible_funcaptcha_frame_is_a_challenge_for_the_bridge_and_a_challeng
     page.eval("document.getElementById('f').insertAdjacentHTML('afterbegin', '<div class=g-recaptcha style=\"width:304px;height:78px\">captcha</div>')")
     page.eval("new Promise((done) => setTimeout(done, 1500))", wait=True)
     assert "fill" in page.eval("window.types") and page.eval("document.querySelector('[name=full_name]').value") == ""
+
+
+@pytest.mark.parametrize("challenge, expected", [(False, 1), (True, 0)])
+def test_a_resume_delivery_already_waiting_is_never_made_by_the_page_itself_once_a_challenge_shows(chrome, challenge, expected):
+    page, _ = open_page(chrome, "entrar-dos-pasos.html")
+    page.eval("document.querySelector('h1').remove(); document.getElementById('f').insertAdjacentHTML('afterbegin', "
+              "'<label>Full name <input name=full_name type=text></label><label>Resume <input type=file name=resume id=cv></label>')")
+    page.eval("""window.types = []; window.webkit = {messageHandlers: {hunter: {postMessage: (m) => { window.types.push(m.type);
+      if (m.type === 'attach') return new Promise((done) => setTimeout(() => done({handed: false}), 600));
+      if (m.type !== 'fill') return Promise.resolve({ok: false, quiet: true});
+      const cv = m.fields.find((d) => d.kind === 'file');
+      return Promise.resolve({ok: true, vacancy: 'v', file: {name: 'cv.pdf', data: btoa('%PDF-1.4')}, fields: [{...cv, action: 'file', which: 'resume'}]}); }}}};""")
+    page.eval(WINDOW_JS)
+    page.eval(BRIDGE)
+    page.eval("new Promise((done) => setTimeout(done, 300))", wait=True)
+    if challenge:  # the delivery is already waiting on the window when the challenge shows
+        page.eval("document.getElementById('f').insertAdjacentHTML('afterbegin', '<div class=g-recaptcha style=\"width:304px;height:78px\">captcha</div>')")
+    page.eval("new Promise((done) => setTimeout(done, 1500))", wait=True)
+    assert "attach" in page.eval("window.types") and page.eval("document.getElementById('cv').files.length") == expected
+
+
+def test_a_requirements_block_is_read_whole_and_a_zero_maxlength_gives_no_password(chrome):
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>Password requirements:<br>A tilde (~)</p>')")
+    assert run(page, world, "proponer") == {"resultado": "no_creada"}  # the line after the heading has no cue word of its own
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.querySelector('#f p').remove(); document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', "
+              "'<p>Password requirements:<br>At least 12 characters<br>One uppercase letter<br>One number<br>One special character</p>')")
+    assert run(page, world, "proponer")["resultado"] == "propuesta"  # a block fully explained is still offered
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').setAttribute('maxlength', '0')")
+    assert run(page, world, "proponer") == {"resultado": "no_creada"}

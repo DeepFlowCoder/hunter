@@ -218,9 +218,9 @@ def run_harness(harness, scenario, servidor, folder, plazo=None, timeout=60, nom
     done = subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
     done.left = left
     got = json.loads(lines[0])
-    assert got["enPantalla"] == 0, got  # no test window is on the screen of whoever runs the suite
+    assert got["enPantalla"] == 0  # no test window is on the screen of whoever runs the suite
     # Nor does it take their keyboard: a key typed into their own app would reach the scenario (Delete goes back a page).
-    assert got["pidioFoco"] == 0, got
+    assert got["pidioFoco"] == 0
     return got, done
 
 

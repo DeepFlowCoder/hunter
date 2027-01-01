@@ -971,7 +971,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         }
         try? await Task.sleep(nanoseconds: 30_000_000_000)
         exit(9)  // the way out did not end the app
-    case "portales-guardar", "portales-reemplaza", "portales-niega":
+    case "portales-guardar", "portales-reemplaza", "portales-reemplaza-igual", "portales-niega":
         // Mis portales in Hunter's own window: the form hands the password to the window, which writes the Keychain item.
         // «reemplaza»: the list already holds another email of the host, so Touch ID comes first and the old item goes.
         // «niega»: the same, with Touch ID refused: nothing is read and nothing changes.
@@ -988,7 +988,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         _ = await js("""
         (() => { const r = document.querySelector('[data-portales]');
           r.querySelector('[data-portal-host]').value = 'acme.wd1.myworkdayjobs.com';
-          r.querySelector('[data-portal-cuenta]').value = '\(escenario == "portales-guardar" ? "ana@example.com" : "bob@example.com")';
+          r.querySelector('[data-portal-cuenta]').value = '\(escenario == "portales-guardar" || escenario == "portales-reemplaza-igual" ? "ana@example.com" : "bob@example.com")';
           r.querySelector('[data-portal-clave]').value = 'Correct Horse "9" Battery!';
           r.querySelector('[data-portal-guardar]').click(); })()
         """)
