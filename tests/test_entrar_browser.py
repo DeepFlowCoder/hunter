@@ -873,12 +873,19 @@ def test_a_field_named_for_robots_by_a_linked_label_or_note_is_never_filled_and_
     clave = run(page, world, "proponer").get("clave", "")
     bound = 12 <= len(clave) <= 13
     assert bound
-    for attachment in ["", "<label style=display:block>CV <input type=file></label>"]:
-        page, world = open_page(chrome, "entrar-crear.html")  # the paragraph break before the button's caption survives an unrelated label: same answer with and without it
-        page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
-                  + json.dumps("<p>Password requirements:</p><p>One uppercase letter</p>" + attachment) + ")")
+    for attachment, margin in [(a, m) for a in ["", "<label style=display:block>CV <input type=file></label>"] for m in ["", "margin:0"]]:
+        page, world = open_page(chrome, "entrar-crear.html")  # the button's caption is told apart by its own element, margins or not: same answer with and without an unrelated label
+        page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').style.display = 'inline-block'; "
+                  "document.getElementById('go').insertAdjacentHTML('beforebegin', "
+                  + json.dumps(f"<p style={margin or 'x:y'}>Password requirements:</p><p style={margin or 'x:y'}>One uppercase letter</p>" + attachment) + ")")
         offered = run(page, world, "proponer").get("resultado") == "propuesta"
         assert offered, attachment
+    for attachment in ["", "<label style=display:block>CV <input type=file></label>"]:
+        page, world = open_page(chrome, "entrar-crear.html")  # the lines of one pre-line block stay lines: the heading opens its list, so «A tilde (~)» is read and refused
+        page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+                  + json.dumps("<div style='white-space:pre-line'>Password requirements:\nOne uppercase letter.\nA tilde (~).</div>" + attachment) + ")")
+        refused = run(page, world, "proponer") == {"resultado": "no_creada"}
+        assert refused, attachment
     page, world = open_page(chrome, "entrar-crear.html")  # the same heading written again for another control removes that control's own, never the password's
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
               "'<p>Password requirements:</p><p>A tilde (~)</p><label style=display:block>Password requirements: <input type=file></label>')")

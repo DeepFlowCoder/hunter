@@ -185,16 +185,18 @@ function textWithout(root, skip) {
   let out = "";
   const walk = (node) => {
     // A hidden element's own text is not read, but a child may be visible again, so its children are still walked.
-    if (node.nodeType === 3) { if (getComputedStyle(node.parentNode).visibility !== "hidden") out += node.nodeValue.replace(/\s+/g, " "); return; }
+    if (node.nodeType === 3) { if (getComputedStyle(node.parentNode).visibility !== "hidden") { const text = node.nodeValue; out += /^(?:pre|pre-line|pre-wrap|break-spaces)$/.test(getComputedStyle(node.parentNode).whiteSpace) ? text.replace(/[ \t\r\f]+/g, " ") : text.replace(/\s+/g, " "); } return; }
     if (node.nodeType !== 1 || skip.has(node) || /^(?:script|style|noscript|template)$/i.test(node.tagName)) return;
     const style = getComputedStyle(node);
     if (style.display === "none") return;
     if (node.tagName === "BR") { out += "\n"; return; }
     const block = !/^(?:inline|inline-block|inline-flex|inline-grid|inline-table|contents)$/.test(style.display);
     // A block with a margin is a paragraph of its own: it leaves the blank line the rules' reader tells paragraphs apart by.
-    if (block) out += parseFloat(style.marginTop) > 0 ? "\n\n" : "\n";
+    // A button is a paragraph of its own whatever its margins: its caption is told apart from a requirement by its own element.
+    const apart = node.tagName === "BUTTON";
+    if (block || apart) out += apart || parseFloat(style.marginTop) > 0 ? "\n\n" : "\n";
     for (const child of node.childNodes) walk(child);
-    if (block) out += parseFloat(style.marginBottom) > 0 ? "\n\n" : "\n";
+    if (block || apart) out += apart || parseFloat(style.marginBottom) > 0 ? "\n\n" : "\n";
   };
   walk(root);
   const lines = [];
@@ -239,7 +241,7 @@ function rules(pws, root) {
   }
   const outer = [...counted].filter((node) => ![...counted].some((other) => other !== node && other.contains(node)));
   if (outer.some((node) => owned.some((o) => node.contains(o)))) lost = true;
-  const formText = outer.length ? textWithout(root, new Set(outer)) : String(root.innerText || "");
+  const formText = textWithout(root, new Set(outer));
   const whole = [formText, ...owned.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
   const mine = new Set();
   for (const node of owned) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) mine.add(line.trim());
