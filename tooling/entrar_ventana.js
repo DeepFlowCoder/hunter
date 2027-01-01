@@ -189,6 +189,7 @@ function rules(pws, root) {
   const min = Math.max(...pws.map((pw) => (pw.minLength > 0 ? pw.minLength : 0)),
     number(/(?:at least|minimum(?: of)?|m[ií]nimo(?: de)?|al menos)\s*(\d{1,3})\s*(?:characters?|chars?|caracteres)/i));
   const said = number(/(?:no more than|maximum(?: of)?|at most|m[aá]ximo(?: de)?)\s*(\d{1,3})\s*(?:characters?|chars?|caracteres)/i);
+  const saidZero = /(?:no more than|maximum(?: of)?|at most|m[aá]ximo(?: de)?)\s*0{1,3}\s*(?:characters?|chars?|caracteres)/i.test(words);  // an explicit zero is no password, never no limit
   const max = Math.min(...pws.map((pw) => (pw.maxLength > 0 ? pw.maxLength : Infinity)), said || Infinity);
   const allowed = words.match(/(?:allowed|permitid[oa]s?|accepted)[^\n:]{0,40}:\s*(\S+)/i);
   const symbols = allowed ? [...SYMBOLS].filter((c) => allowed[1].includes(c)).join("") : SYMBOLS;
@@ -202,8 +203,11 @@ function rules(pws, root) {
     const caption = String(el.innerText || el.value || "").trim().toLowerCase();
     if (shown(el) && CREATE.test(caption)) captions.set(caption, (captions.get(caption) || 0) + 1);
   }
-  const closed = pws.some((pw) => pw.maxLength === 0);  // maxlength="0" admits no password at all
-  return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || unaccounted(words, captions) || described.some((line) => line.split(/[\n.;]+/).some((part) => unaccountedLine(part, true))), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
+  const closed = saidZero || pws.some((pw) => pw.maxLength === 0);  // a maximum of zero, in the text or in maxlength, admits no password at all
+  // A list of allowed characters is only read as a list of symbols when it holds none but symbols; letters or digits in it limit the
+  // alphabet, which the generator does not honour, so it abstains.
+  const alphabet = allowed && /[A-Za-z0-9]/.test(allowed[1]);
+  return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || alphabet || unaccounted(words, captions) || described.some((line) => line.split(/[\n.;]+/).some((part) => unaccountedLine(part, true))), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
 }
 function random(limit) {
