@@ -188,22 +188,25 @@ function rules(pws, root) {
   const described = elements.map((el) => String(el.innerText || ""));
   // A label that only names the field («Confirm password *») says nothing to check; anything else in it is a condition.
   const NAMING = /\b(?:confirm\w*|repeat|re-?enter|re-?type|verify|create|choose|enter|current|confirmar|repetir|repite|nueva|crear|elige|escribe|verificar)\b/gi;
-  const named = labels.map((el) => String(el.innerText || "").replace(/[*:]/g, " ").replace(NAMING, " "));
+  const named = labels.map((el) => String(el.innerText || "").replace(/\*/g, " ").replace(NAMING, " "));
   const whole = [String(root.innerText || ""), ...owned.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
   // Text that belongs to another control (the label or description of an attachment, a checkbox, any field that is not one of the
-  // two passwords) is that control's, whatever words it holds; what the password fields point to as their description is theirs.
-  const foreign = new Set();
+  // two passwords) is that control's: each such element takes away one occurrence of each of its lines from the form's text, so the
+  // same words written again as the password's own rule, or as its own label, stay.
+  const foreign = new Map();
   for (const el of root.querySelectorAll("input, select, textarea")) {
     if (pws.includes(el)) continue;
     const own = [...(el.labels || [])];
     for (const id of String(el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)) { const d = document.getElementById(id); if (d) own.push(d); }
-    for (const node of own) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) foreign.add(line.trim());
+    for (const node of new Set(own)) {
+      if (!root.contains(node) || owned.includes(node)) continue;
+      for (const line of String(node.innerText || "").split("\n")) if (line.trim()) foreign.set(line.trim(), (foreign.get(line.trim()) || 0) + 1);
+    }
   }
-  // What the two passwords' own labels and descriptions say is theirs, even when another control's text is the same phrase.
   const mine = new Set();
-  for (const node of owned) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) { mine.add(line.trim()); foreign.delete(line.trim()); }
-  // Every reader below (lengths, maximum, prohibitions, lists) reads the same lines: the ones no other control owns.
-  const words = whole.split("\n").filter((line) => !foreign.has(line.trim())).join("\n").slice(0, 6000);
+  for (const node of owned) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) mine.add(line.trim());
+  // Every reader below (lengths, maximum, prohibitions, lists) reads the same lines.
+  const words = whole.split("\n").filter((line) => { const n = foreign.get(line.trim()) || 0; if (n > 0) { foreign.set(line.trim(), n - 1); return false; } return true; }).join("\n").slice(0, 6000);
   const number = (rx) => { const m = words.match(rx); return m ? Number(m[1]) : 0; };
   const min = Math.max(...pws.map((pw) => (pw.minLength > 0 ? pw.minLength : 0)),
     number(/(?:at least|minimum(?: of)?|m[ií]nimo(?: de)?|al menos)\s*(\d{1,3})\s*(?:characters?|chars?|caracteres)/i));

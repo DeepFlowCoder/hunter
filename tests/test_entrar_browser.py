@@ -774,3 +774,23 @@ def test_labels_of_the_password_fields_are_their_rules_wherever_they_sit(chrome)
     offered = run(page, world, "proponer").get("resultado") == "propuesta"
     assert offered
 
+
+
+def test_the_same_words_as_another_controls_label_and_as_the_passwords_own_rule_both_count_and_a_symbol_list_reads_alike_as_label_or_description(chrome):
+    page, world = open_page(chrome, "entrar-crear.html")  # the attachment's label repeats the rule's words: only the attachment's occurrence is left out
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+              "'<label style=display:block>At most 13 characters <input type=file></label><p>At most 13 characters</p>')")
+    clave = run(page, world, "proponer").get("clave", "")
+    bound = 12 <= len(clave) <= 13
+    assert bound
+    for how in ["label", "description"]:
+        page, world = open_page(chrome, "entrar-crear.html")
+        if how == "label":
+            html = "document.getElementById('pw').id = 'pwx'; document.getElementById('go').insertAdjacentHTML('beforebegin', '<label for=pwx style=display:block>Allowed special characters: !@#</label>')"
+        else:
+            html = "document.getElementById('pw').setAttribute('aria-describedby', 'tip'); document.getElementById('f').insertAdjacentHTML('beforeend', '<p id=tip>Allowed special characters: !@#</p>')"
+        page.eval("document.getElementById('email').value = 'ana@example.com'; " + html)
+        offered = run(page, world, "proponer")
+        clave = offered.get("clave", "")
+        fine = offered.get("resultado") == "propuesta" and any(c in "!@#" for c in clave) and all(c.isalnum() or c in "!@#" for c in clave)
+        assert fine, how
