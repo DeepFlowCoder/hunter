@@ -182,6 +182,7 @@ globalThis.MiBusquedaWorkday = (k) => {
     if (isDropdown(t)) for (const type of ["pointerdown", "mousedown", "click"]) t.addEventListener(type, (e) => { if (e.isTrusted) theirs = true; }, true);
     return () => theirs;
   }
-  return { isDate, isDropdown, buttons: () => buttons().filter((b) => !EMPTY_MENU.test(clean(b.textContent)) && dropdownLabel(b, true)), isPrompt: (n) => Boolean(promptOf(n)), left, type: (n) => (isDropdown(n) ? "listbox" : promptOf(n) ? "prompt" : ""), isMenu: (n) => isDropdown(n) || Boolean(promptOf(n)), dropdowns, label: (t) => dropdownLabel(t, true),
+  return { isDate, isDropdown, buttons: () => [...buttons().filter((b) => !EMPTY_MENU.test(clean(b.textContent)) && dropdownLabel(b, true)),
+      ...[...document.querySelectorAll("[data-automation-id=searchBox]")].filter((n) => promptOf(n) && visible(n) && labelOf(n, true) && promptOf(n).querySelector(SELECTED) !== null && !isDate(n, labelOf(n, true) || ""))], isPrompt: (n) => Boolean(promptOf(n)), left, type: (n) => (isDropdown(n) ? "listbox" : promptOf(n) ? "prompt" : ""), isMenu: (n) => isDropdown(n) || Boolean(promptOf(n)), dropdowns, label: (t) => dropdownLabel(t, true),
     answered, shown, choose, present, signature, opened, chosen: (t, value) => isDropdown(t) && says(t.textContent, value) };
 };

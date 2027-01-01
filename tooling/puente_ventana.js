@@ -162,9 +162,9 @@
   const handing = new Map();
   let marks = 0;
   globalThis.HunterEntrega = (mark) => {
-    const input = handing.get(mark);
+    const { input, gone } = handing.get(mark) || {};
     handing.delete(mark);
-    if (!(input instanceof HTMLInputElement) || !input.isConnected || endedAtReview()) return false;  // Review ended the journey: nothing more is handed over
+    if (!(input instanceof HTMLInputElement) || !input.isConnected || gone()) return false;  // Review ended the journey: nothing more is handed over
     // The person chose a file before the window's call arrived: the picker must not open over their choice.
     if (receiving.has(input) && receiving.get(input).cancelled) return false;
     const state = receiving.get(input);
@@ -212,6 +212,9 @@
     let took = false;
     let unsure = false;  // a file is in the field that neither the person (a trusted input) nor Hunter's own picker put there
     const at = step;
+    const where = location.href;
+    const gone = () => endedAtReview() || step !== at || location.href !== where;  // the fill that asked is no longer the newest, or Review or another page came
+    if (gone()) return "held";
     const state = { name: file.name.normalize(), manual: false, cancelled: false, started: false };
     // Read at WebKit's own input and change events, in the capture phase on the window, before any handler of the page, which may
     // upload the file and empty the field. Only a file that arrives while the window's own picker is open can be Hunter's: the same name alone proves nothing.
@@ -230,7 +233,7 @@
       if (state.occupied) unsure = true;
       if (!took && input.files.length > 0) unsure = true;  // a file is in the field that nothing here put there
       let result = state.manual ? "manual" : state.cancelled ? "held" : took ? (confirmed ? true : "manual") : choosing || unsure ? "held" : false;
-      if (result === false && endedAtReview()) result = "held";  // Review ended the journey: form.js never writes its own copy
+      if (result === false && gone()) result = "held";  // the journey moved on: form.js never writes its own copy
       // Anything but Hunter's own delivery or a plain failure means the person (or the page) is at the field: the turn of the step that
       // asked ends there, never that of a later step this slow answer outlived.
       if (result !== true && result !== false && step === at) {
@@ -254,7 +257,7 @@
     };
     window.addEventListener("input", saw, true);
     window.addEventListener("change", saw, true);
-    handing.set(mark, input);
+    handing.set(mark, { input, gone });
     receiving.set(input, state);
     try {
       const answer = await native.postMessage({ type: "attach", which, token: mark });
@@ -350,7 +353,7 @@
       return { ok: false, quiet: true };  // what follows is the person's
     }
     await knownClick();
-    if (mine !== step) return { ok: false, quiet: true };
+    if (mine !== step || location.href !== page) return { ok: false, quiet: true };
     if (!answer.ok) {
       // A click on record is what the panel keeps saying: a failed pass (a later step of a stepped form included) never replaces it with its error.
       if (unknownText) show({});
@@ -360,7 +363,7 @@
     let results;
     try {
       results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
-        { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at, current: () => mine === step, stop: () => endedAtReview() || mine !== step });
+        { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at, current: () => mine === step && location.href === page, stop: () => endedAtReview() || mine !== step || location.href !== page });
     } catch (error) {
       if (window === window.top && mine === step) confirmedAt = "";  // a fill that failed gives no permission to read the step again
       throw error;
@@ -371,8 +374,8 @@
     const filled = results.filter((r) => r.action !== "leave" && r.done && r.done !== "manual");
     const noteOf = (r) => (r.action === "file" && foreign.has(form.targetOf(r.id))
       ? "Apareció un archivo que no elegiste: revisa que sea el que quieres enviar." : "No pude llenarlo: hazlo tú.");
-    const left = results.filter((r) => r.action === "leave" || !r.done)
-      .map((r) => (r.action === "leave" ? r : { ...r, note: r.note || noteOf(r) }));
+    const left = [...results.filter((r) => r.action === "leave" || !r.done)
+      .map((r) => (r.action === "leave" ? r : { ...r, note: r.note || noteOf(r) })), ...form.owedRows(results)];
     results.filter((r) => r.done !== "manual").forEach((r) => form.mark(r.id, r.action !== "leave" && r.done, r.origin, true));
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
     const summary = { company: answer.company, title: answer.title, vacancy: answer.vacancy, filled, left, chosen,
@@ -438,7 +441,7 @@
     // The same live questions the model was shown: when the page replaced, moved or relabelled any of them the whole turn is
     // dropped, never part of it.
     // describe() renumbers the controls: each pending question keeps the control it named, never the number it had.
-    for (const item of summary.left) item.target = form.targetOf(item.id);
+    for (const item of summary.left) if (item.id) item.target = form.targetOf(item.id);
     form.describe({ windowOnly: true });  // the same reading as the fill's: the snapshot compares what both described
     if (endedAtReview()) return stopped("Llegaste a Revisión: el agente no escribió nada.");
     const map = stale() ? null : form.rebind(snap, answer.fields.map((d) => d.id));
@@ -465,7 +468,9 @@
   };
 
   // A page asking for a password is a sign-in or an account page: the pass waits for the form behind it.
-  const ready = () => form.hasForm() && !document.querySelector("input[type=password]");
+  // A Workday Review that shows only its summary, Edit and Submit has no field: it still gets the manual check.
+  const summaryOnly = () => window === window.top && /(^|\.)myworkdayjobs\.com$/.test(location.hostname) && Boolean(globalThis.HunterAvanzar) && globalThis.HunterAvanzar.reviewed();
+  const ready = () => (form.hasForm() || summaryOnly()) && !document.querySelector("input[type=password]");
   let started = false;
   function start() {
     if (started || !ready()) return false;

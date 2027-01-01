@@ -122,6 +122,7 @@
   let reviewed = false;
   let leaving = null;  // set while a pressed step has not yet been seen to leave: no other step is pressed before it settles
   let busy = false;
+  let latest = null;  // the newest call that found another one still waiting: it is evaluated once that one lets go
   const pressed = new Set();
   const stop = (line) => { halted = true; if (bridge() && line) bridge().note(line); };
   // The journey ends the moment Review is seen, even if an editable step opens again after it: sending and editing from there are the person's.
@@ -132,13 +133,13 @@
   // Called after a step's fill with what that fill knew: the step's id, the page and the vacancy's step address the server confirmed, the
   // questions it read (`read`, from `shape()`), and a function giving the step's pending questions now. Returns "pressed", "stopped" or
   // "waiting" (the step is the person's to finish, or the next fill of a changed step decides). A page scrolled out of view is brought into it.
-  async function step(call = {}) {
+  async function attempt(call) {
     const { vacancy, page, id, read, pending, live } = call;
     if (halted) return "stopped";
     if (isReview()) { halted = true; reviewed = true; return "stopped"; }
     if (leaving && !(await leaving)) return "stopped";
     if (halted) return "stopped";
-    if (busy) return "waiting";
+    if (busy) { latest = call; return "waiting"; }
     if (!id || stepId() !== id || !vacancy || typeof vacancy.page !== "string" || page !== location.href || !sameShape(read, shape())) return "waiting";
     // The bridge counts the person's touches by step, and what happened between two titles goes to the step that opens next: one made before this step's fill, or under a title that was still changing, counts too.
     const untouched = () => Boolean(bridge()) && bridge().touches(id) === 0;
@@ -177,6 +178,16 @@
     } finally {
       release();
     }
+  }
+
+  // A fill that ends while the previous one still waits is heard when that one lets go, and only the newest is: a click already made is never repeated (`pressed`).
+  async function step(call = {}) {
+    latest = null;
+    const result = await attempt(call);
+    if (result === "pressed" || !latest || latest === call) return result;
+    const next = latest;
+    latest = null;
+    return step(next);
   }
 
   globalThis.HunterAvanzar = Object.freeze({ step, id: stepId, questions, has: (id) => Boolean(id) && allTitles().includes(id), shape, reviewed: () => reviewed });

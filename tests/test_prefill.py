@@ -62,6 +62,13 @@ def test_route_reads_the_five_new_systems_from_exact_hosts_only():
             prefill.route(bad)
 
 
+def test_a_field_name_never_outranks_a_label_that_asks_another_question():
+    field = {"name": "legalNameSection_firstName", "kind": "text", "type": "text"}
+    assert prefill._known({**field, "label": "First Name"}, "workday") == "first_name"
+    assert prefill._known({**field, "label": "Last Name"}, "workday") is None
+    assert prefill._known({**field, "label": "Portfolio Site"}, "workday") == "first_name"
+
+
 def test_match_needs_the_exact_role_in_a_preparing_or_sent_stage():
     rows = [{"key": "a", "url": FORM_URL, "status": "To Apply"},
             {"key": "b", "url": "https://jobs.lever.co/samplecorp/abc", "status": "Applied"}]

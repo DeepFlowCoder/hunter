@@ -257,7 +257,7 @@
     // A rule needs the page's application form to be certain: every described control sits in one and the same form, so the
     // address the door checked is that form's. Two forms (an alerts form beside it) or controls in none: nothing is written.
     // Menus that keep their selection are not described, but a reworded one still holds the earlier question's answer.
-    const held = [...out.map((entry) => [realControls(controls.get(entry.id))[0], answered(controls.get(entry.id))]), ...wd.buttons().map((b) => [b, true])];
+    const held = [...out.flatMap((entry) => realControls(controls.get(entry.id)).map((el) => [el, answered(controls.get(entry.id))])), ...wd.buttons().map((b) => [b, true])];
     for (const [el, has] of held) {
       if (!el) continue;
       const [now, was] = [questionOf(el), askedOf.get(el)];
@@ -306,6 +306,14 @@
     if (el instanceof HTMLSelectElement) return `${labelOf(el, true)}\n${[...el.options].map(optionText).join("|")}`;
     if (el instanceof HTMLButtonElement && el.parentElement && YES_NO.test(clean(el.textContent))) return nearby(el.parentElement, [...el.parentElement.querySelectorAll("button")]);
     return labelOf(el, true);
+  }
+
+  // The questions the page reused for another while they held an answer, as rows for «Te tocan» (those apply() already listed are left out).
+  function owedRows(results) {
+    const listed = new Set(results.flatMap((r) => (controls.has(r.id) ? realControls(controls.get(r.id)) : [])));
+    const rows = new Map();
+    for (const [el, now] of owed) if (el.isConnected && visible(el) && !listed.has(el) && !rows.has(now)) rows.set(now, { id: "", action: "leave", label: now.split("\n")[0], target: el, note: "La pregunta cambió y el campo conserva una respuesta: revísala tú." });
+    return [...rows.values()];
   }
 
   const sameList = (a, b) => a.length === b.length && a.every((el, i) => el === b[i]);
@@ -596,13 +604,15 @@
 
   // handOff: the form window's own way in (puente_ventana.js), which says whether the field took the PDF (or that the person chose a file there instead); WebKit then told
   // the page itself, as for a file the person picks. Without it, or when it fails, the file is made here.
-  async function attach(input, file, which, handOff) {  // handOff(input, file, which, noted): `noted` takes the File the window's delivery put in the field
+  async function attach(input, file, which, handOff, stale = () => false) {  // handOff(input, file, which, noted): `noted` takes the File the window's delivery put in the field
     if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.isConnected || !file) return false;
+    if (stale()) return false;
     let delivered = null;  // the first File the window's own picker put in; kept only once the window confirms the delivery
     const handed = handOff ? await handOff(input, file, which, (first) => { delivered = delivered || first; }) : false;
     if (handed === true) { written = { file: delivered }; return true; }
     if (handed === "held") return false;  // the person acted on the field and no file arrived: nothing is written over it, and it stays for them
     if (handed === "manual") return "manual";  // the person chose another file in that field: it stays, and is reported apart
+    if (stale()) return false;  // the fill or the question moved on while the window worked: no copy of Hunter's own is made
     const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
     const transfer = new DataTransfer();
     transfer.items.add(new File([bytes], file.name, { type: "application/pdf", lastModified: Date.now() }));
@@ -691,20 +701,20 @@
             }
             continue;
           }
-          const anchor = target ? realControls(target)[0] : null;
+          const members = target ? realControls(target) : [];  // any member of a group may be the one the page changed
           if (answered(target)) {
             // A control the page reused for another question: the answer it holds is the earlier question's unless it is what this one's saved answer says, so it stays with the person, on every later reading too.
-            if (owed.has(anchor)) {
-              if (d.action === "fill" && shownAnswer(target) === d.value) owed.delete(anchor);
+            if (members.some((el) => owed.has(el))) {
+              if (d.action === "fill" && shownAnswer(target) === d.value) members.forEach((el) => owed.delete(el));
               else results.push({ ...d, key, done: false, note: "La pregunta cambió y el campo conserva una respuesta: revísala tú." });
             }
             continue;
           }
-          owed.delete(anchor);
+          members.forEach((el) => owed.delete(el));
         }
         // The question is the one described: a control the page changed to another while Hunter waited is never written.
-        const asked = windowOnly && d.action !== "leave" && target ? realControls(target)[0] : null;
-        if (asked && askedOf.has(asked) && questionOf(asked) !== askedOf.get(asked)) {
+        const asked = windowOnly && d.action !== "leave" && target ? realControls(target) : [];
+        if (asked.some((el) => askedOf.has(el) && questionOf(el) !== askedOf.get(el))) {
           results.push({ ...d, key, done: false, note: "La pregunta cambió mientras Hunter trabajaba: revísala tú." });
           continue;
         }
@@ -723,7 +733,7 @@
           done = stale ? false : d.action === "fill" ? await fill(target, rule && d.choices ? d.choices : d.value, labels.get(d.id), () => stop(d) || replaced(), strict, rule, d.label || labels.get(d.id), pass)
             : d.action === "tick" ? windowOnly && tick(d.id, target)
             : d.action === "off" ? windowOnly && boxIsUsable(d.id, target) && !target.checked  // «keep it off»: a box the page already ticked is the person's to settle
-            : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
+            : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff, () => windowOnly && (stop(d) || realControls(target).some((el) => askedOf.has(el) && questionOf(el) !== askedOf.get(el)))) : false;
         } finally {
           writingNow = [];
           if (windowOnly && target) of(key).last = stateOf(target);  // the answer after this script's own write, so a person's change back to the earlier state still counts
@@ -1069,5 +1079,5 @@
     get applicationForm() { return applicationForm; }, get applicationPage() { return applicationPage; }, get vacancy() { return vacancy; }, get pageVacancy() { return pageVacancy; }, get pagePage() { return pagePage; }, wd,
     get decided() { return decided; }, typedIn, digests, labelOf, EDITABLE, IGNORE, PAGE_ERRORS, SKIP, YES_NO, agentSafe, alone, answered, clean, common, nearby, norm, optionLabel, ownLabelText, quietText, seen, usable, visible }) : { expose: {} };
 
-  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, pending: pendingCount, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, questionOf, identify, owedCount: () => [...owed.keys()].filter((el) => el.isConnected && visible(el)).length, update, targetOf: (id) => controls.get(id) });
+  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, pending: pendingCount, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, questionOf, identify, owedRows, owedCount: () => new Set([...owed].filter(([el]) => el.isConnected && visible(el)).map(([, question]) => question)).size, update, targetOf: (id) => controls.get(id) });
 })();

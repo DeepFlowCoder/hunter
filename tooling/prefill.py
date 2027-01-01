@@ -779,10 +779,10 @@ def descriptors(raw):
 
 def _known(field, system):
     by_name = NAMES.get(system, {}).get(field["name"].lower())
-    if by_name:
-        return by_name
     label = _clean(field["label"])
     found = next((key for key, labels in LABELS.items() if label in labels), None)
+    if by_name:
+        return by_name if found in (None, by_name) else None  # a page that kept the field's name but asked another question
     if found:
         return found
     if field["kind"] == "file" and RESUME_FILE.search(label) and not re.search(r"\bcover\b|\bcarta\b", label):

@@ -135,6 +135,24 @@ def test_a_step_changing_shape_while_the_press_waits_is_not_pressed(workday):
         page.close()
 
 
+def test_the_newest_fill_that_ends_while_the_previous_one_waits_is_still_heard(workday):
+    page, context = load(workday)
+    try:
+        page.eval("""(async () => {
+          await MiBusquedaForm.apply([], {}, {track: true, windowOnly: true, vacancy: {page: location.origin + location.pathname + location.search}, page: location.href});
+          let older = true;
+          const call = (live) => ({id: HunterAvanzar.id(), vacancy: {page: location.origin + location.pathname + location.search}, page: location.href, read: HunterAvanzar.shape(), pending: () => 0, live});
+          const first = HunterAvanzar.step(call(() => older));
+          await new Promise((r) => setTimeout(r, 100));
+          const second = HunterAvanzar.step(call(() => true));  // the newer fill ends while the first still waits
+          older = false;
+          globalThis.outcome = [await first, await second];
+        })()""", context, wait=True)
+        assert page.eval("window.clickLog") == ["Save and Continue"]
+    finally:
+        page.close()
+
+
 def test_an_answered_question_swapped_for_another_while_the_press_waits_is_not_pressed(workday):
     page, context = load(workday)
     try:
@@ -594,6 +612,22 @@ def test_a_cv_the_window_confirmed_is_not_written_by_the_form_script_when_review
         page.close()
 
 
+@pytest.mark.parametrize("change", [
+    "history.pushState(null, '', location.pathname + '?other=1')",                    # the address moves on inside the document
+    "document.querySelector('label[for=cvfile]').textContent = 'Portfolio upload'",   # the field is reused for another question
+], ids=["address", "question"])
+def test_a_cv_being_handed_over_is_not_written_once_the_page_or_the_question_moved_on(workday, change):
+    cv = "globalThis.cv = {name: 'CV_Ana.pdf', data: btoa('%PDF-1.4 x')}; document.getElementById('step1').insertAdjacentHTML('beforeend', '<div><label for=cvfile>Resume/CV</label><input id=cvfile type=file data-automation-id=file-upload-input-ref></div>');"
+    page, context = journey(workday, before="\n" + cv)
+    try:
+        page.wait("posted.some((m) => m.type === 'attach')", timeout=30, context=context)
+        page.eval(change)
+        settle(page, 3)
+        assert page.eval("document.getElementById('cvfile').files.length") == 0
+    finally:
+        page.close()
+
+
 def test_a_refusal_that_arrives_after_review_does_not_give_the_step_back_to_the_window(workday):
     page, context = journey(workday)
     try:
@@ -665,6 +699,18 @@ def test_a_request_that_already_shows_review_when_it_opens_is_not_filled(workday
         assert page.eval("MiBusquedaForm.panelOpen()", context) is True  # the panel, with its manual check, is drawn though nothing is written
         read = page.eval("MiBusquedaForm.check()", context)  # and the check the button runs knows the confirmed page
         assert read["reason"] != "forms", read  # the page is identified: the answer is about its Review, not about an unknown form
+    finally:
+        page.close()
+
+
+def test_a_request_that_opens_on_a_review_with_no_field_still_offers_the_manual_check(workday):
+    bare = "\ndocument.body.innerHTML = '<h1>Review</h1><p>Your answers</p><button type=button>Edit</button><button type=button>Submit</button>';"
+    page, context = journey(workday, before=bare)
+    try:
+        settle(page, 3)
+        assert page.eval("MiBusquedaForm.panelOpen()", context) is True
+        assert page.eval("MiBusquedaForm.check()", context)["reason"] != "forms"
+        assert [m["type"] for m in page.eval("posted", context)].count("attach") == 0
     finally:
         page.close()
 
@@ -747,10 +793,41 @@ def test_a_workday_menu_that_keeps_its_selection_under_another_question_is_owed_
         settle(page, 1)
         assert page.eval("MiBusquedaForm.owedCount()", context) == 0
         count = page.eval("posted.filter((m) => m.type === 'fill').length", context)
+        listed = page.eval("MiBusquedaForm.pending()", context)
         page.eval("document.getElementById('age-question').textContent = 'Are you age 21 or over?*'")
         page.wait(f"posted.filter((m) => m.type === 'fill').length === {count + 1}", timeout=10, context=context)
         settle(page, 1)
         assert page.eval("MiBusquedaForm.owedCount()", context) == 1  # not described (it holds an answer), yet the answer is the earlier question's
+        assert page.eval("MiBusquedaForm.pending()", context) == listed + 1  # and «Te tocan» lists it, so what blocks the press is visible
+    finally:
+        page.close()
+
+
+def test_a_search_that_keeps_its_chosen_option_under_another_question_is_owed_to_the_person(workday):
+    page, context = load_fixture(workday, "workday-menus")
+    try:
+        page.eval("document.querySelector('#hear [data-automation-id=selected]').innerHTML = '<div data-automation-id=selectedItem>LinkedIn</div>'")
+        page.eval("MiBusquedaForm.describe({windowOnly: true})", context)
+        assert page.eval("MiBusquedaForm.owedCount()", context) == 0
+        page.eval("document.querySelector('label[for=hear-search]').textContent = 'Which event did you attend?'; MiBusquedaForm.describe({windowOnly: true})", context)
+        assert page.eval("MiBusquedaForm.owedCount()", context) == 1
+    finally:
+        page.close()
+
+
+def test_a_group_whose_first_member_goes_away_with_its_question_is_owed_to_the_person(workday):
+    page, context = journey(workday)
+    try:
+        page.wait("!document.getElementById('step2').hidden", timeout=30)
+        page.eval("""document.getElementById('step2').insertAdjacentHTML('beforeend', '<fieldset id=contact><legend>Preferred contact</legend><label><input type=radio name=contact value=a>Mail</label><label><input type=radio name=contact value=b checked>Phone</label><label><input type=radio name=contact value=c>Text</label></fieldset>')""")
+        page.wait("posted.filter((m) => m.type === 'fill').length >= 2", timeout=20, context=context)
+        settle(page, 1)
+        assert page.eval("MiBusquedaForm.owedCount()", context) == 0
+        count = page.eval("posted.filter((m) => m.type === 'fill').length", context)
+        page.eval("document.querySelector('#contact legend').textContent = 'Preferred language'; document.querySelector('#contact input[value=a]').closest('label').remove()")
+        page.wait(f"posted.filter((m) => m.type === 'fill').length > {count}", timeout=10, context=context)
+        settle(page, 1)
+        assert page.eval("MiBusquedaForm.owedCount()", context) == 1
     finally:
         page.close()
 
