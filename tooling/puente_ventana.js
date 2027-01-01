@@ -418,7 +418,7 @@
       if (/^section-/.test(terms[0] || "")) terms.shift();
       if (terms[0] === "shipping" || terms[0] === "billing") terms.shift();
       if (terms.length === 2 && terms[1] === "webauthn") terms.pop();
-      return terms.length === 1 && !/^section-/.test(terms[0]) && !["shipping", "billing", "webauthn"].includes(terms[0]) ? terms[0] : ""; };
+      return terms.length === 1 && !/^section-/.test(terms[0]) && !["shipping", "billing", "webauthn", "on", "off"].includes(terms[0]) ? terms[0] : ""; };
     const otp = (el) => String(el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).includes("one-time-code");
     const password = fields.some((el) => el.type === "password" && !otp(el));
     const code = fields.some((el) => otp(el)

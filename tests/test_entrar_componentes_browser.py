@@ -61,7 +61,7 @@ def test_a_visible_code_field_is_a_challenge_even_when_it_cannot_be_typed_into(e
     assert holds
 
 
-@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("Contraseña nueva; escribe *", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
+@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("Contraseña nueva; escribe *", False), ("Password must contain a digit; add a tilde (~)", False), ("Password must contain a digit", True), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
 def test_a_password_instruction_outside_a_list_is_never_left_unchecked_and_a_plain_field_name_is_no_instruction(entrar_chrome, sentence, offered):
     page, world = open_page(entrar_chrome, "entrar-crear.html")
     page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('afterbegin', '<p>{sentence}</p>')")
@@ -157,3 +157,22 @@ def test_a_declared_email_wins_over_an_earlier_field_whose_name_only_hints_at_a_
               "document.getElementById('email').removeAttribute('autocomplete')")
     manual = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] != "entro" and (page.eval("window.pressed") or 0) == 0
     assert manual
+
+
+def test_a_visible_account_that_cannot_be_edited_is_still_the_account_and_no_other_field_replaces_it(entrar_chrome):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("const m = document.getElementById('email'); m.readOnly = true; m.value = 'otra@example.com'; "
+              "m.insertAdjacentHTML('beforebegin', '<input id=nombre name=user_name>')")
+    got = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"]
+    manual = got != "entro" and (page.eval("window.pressed") or 0) == 0
+    assert manual
+    untouched = page.eval("document.getElementById('pw').value") == "" and page.eval("document.getElementById('nombre').value") == "" \
+        and page.eval("document.getElementById('email').value") == "otra@example.com"
+    assert untouched
+
+
+def test_an_autocomplete_preference_is_no_purpose_so_the_account_is_still_found_by_its_name(entrar_chrome):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("document.getElementById('email').setAttribute('autocomplete', 'off')")
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "entro"
+    assert holds

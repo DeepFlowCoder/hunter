@@ -73,7 +73,8 @@ function purpose(el) {
   if (/^section-/.test(terms[0] || "")) terms.shift();
   if (terms[0] === "shipping" || terms[0] === "billing") terms.shift();
   if (terms.length === 2 && terms[1] === "webauthn") terms.pop();
-  return terms.length === 1 && !/^section-/.test(terms[0]) && !["shipping", "billing", "webauthn"].includes(terms[0]) ? terms[0] : "";
+  // on/off only switch the browser's autofill: they say nothing about what the field is.
+  return terms.length === 1 && !/^section-/.test(terms[0]) && !["shipping", "billing", "webauthn", "on", "off"].includes(terms[0]) ? terms[0] : "";
 }
 // A field Hunter may write into: visible, awake, readable and not set aside for robots by its name, its label or the words around it.
 function usable(el) {
@@ -87,13 +88,17 @@ function usable(el) {
 function passwords() { return [...document.querySelectorAll("input[type='password']")].filter((el) => !purposes(el).includes("one-time-code") && usable(el)); }
 // The email field of a form: a field of that form (`form.elements` also holds fields attached from outside the tag through form=, which belong to it).
 function userField(form) {
-  const fields = [...form.elements].filter((el) => el.tagName === "INPUT" && el.form === form && ["text", "email", "tel", ""].includes(el.type) && usable(el));
+  // The identity is read from the fields a person sees, editable or not: a visible account that Hunter may not write into is still the
+  // account, and choosing another field beside it is the person's.
+  const fields = [...form.elements].filter((el) => el.tagName === "INPUT" && el.form === form && ["text", "email", "tel", ""].includes(el.type) && visible(el));
   // The account is the field that declares it (username or email); only when none declares a purpose does the name hint, and only
   // from fields that declare none: any other choice is the person's.
   const declared = fields.filter((el) => ["username", "email"].includes(purpose(el)));
-  if (declared.length) return declared.length === 1 ? declared[0] : null;
-  const hinted = fields.filter((el) => !purpose(el) && /user|email|correo|login/i.test(`${el.name} ${el.id}`));
-  return hinted.length === 1 ? hinted[0] : null;
+  const found = declared.length ? (declared.length === 1 ? declared[0] : null) : (() => {
+    const hinted = fields.filter((el) => !purpose(el) && /user|email|correo|login/i.test(`${el.name} ${el.id}`));
+    return hinted.length === 1 ? hinted[0] : null;
+  })();
+  return found && usable(found) ? found : null;
 }
 function captchaShown() {
   const found = document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], iframe[src*='arkoselabs'], iframe[src*='funcaptcha'], .g-recaptcha, .h-captcha, .cf-turnstile");
@@ -208,8 +213,8 @@ function unaccounted(words, captions = new Map()) {
       else if (block === false && CUE.test(whole) && OPENS.test(whole.trim())) block = "waiting";
     } else if (block === "body") block = "after";
     if (own) return false;
-    // A plain line about the password is judged as one unit: a separator inside it never makes its instruction a name.
-    const plainLine = !wasBlock && !CUE.test(whole) && /password|contrase[ñn]a/i.test(whole);
+    // A line outside a list that speaks of the password is judged as one unit: a separator inside it never hides one of its clauses.
+    const plainLine = !wasBlock && /password|contrase[ñn]a/i.test(whole);
     return (plainLine ? [whole] : whole.split(/[.;]+/)).some((line) => unaccountedLine(line, wasBlock));
   });
 }
