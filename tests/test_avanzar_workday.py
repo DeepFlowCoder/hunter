@@ -815,6 +815,21 @@ def test_a_search_that_keeps_its_chosen_option_under_another_question_is_owed_to
         page.close()
 
 
+def test_a_reworded_field_is_sent_without_its_old_name_and_an_untouched_one_keeps_it(workday):
+    page, context = journey(workday)
+    try:
+        page.wait("!document.getElementById('step2').hidden", timeout=30)
+        names = page.eval("""(() => { const first = MiBusquedaForm.describe({windowOnly: true}).filter((e) => e.name && e.kind === 'text');
+          const target = MiBusquedaForm.targetOf(first[0].id);
+          target.labels[0].firstChild.data = 'Last Name';
+          const again = MiBusquedaForm.describe({windowOnly: true}).filter((e) => e.name || e.label === 'Last Name');
+          return [first[0].name, again.map((e) => [e.label, e.name])]; })()""", context)
+        assert names[0] and ["Last Name", ""] in names[1]
+        assert all(name for label, name in names[1] if label != "Last Name")
+    finally:
+        page.close()
+
+
 def test_a_group_whose_first_member_goes_away_with_its_question_is_owed_to_the_person(workday):
     page, context = journey(workday)
     try:

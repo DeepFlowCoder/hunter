@@ -257,6 +257,11 @@
     // A rule needs the page's application form to be certain: every described control sits in one and the same form, so the
     // address the door checked is that form's. Two forms (an alerts form beside it) or controls in none: nothing is written.
     // Menus that keep their selection are not described, but a reworded one still holds the earlier question's answer.
+    // A control the page kept but reworded is named by what it asks now: its old field name never outranks the new question.
+    for (const entry of out) {
+      const first = realControls(controls.get(entry.id))[0];
+      if (first && askedOf.has(first) && askedOf.get(first) !== questionOf(first)) entry.name = "";
+    }
     const held = [...out.flatMap((entry) => realControls(controls.get(entry.id)).map((el) => [el, answered(controls.get(entry.id))])), ...wd.buttons().map((b) => [b, true])];
     for (const [el, has] of held) {
       if (!el) continue;
