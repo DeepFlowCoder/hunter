@@ -702,7 +702,7 @@ def test_a_requirements_block_is_read_whole_and_a_zero_maxlength_gives_no_passwo
 
 
 def test_a_list_of_allowed_characters_that_is_not_symbols_and_a_stated_maximum_of_zero_give_no_password(chrome):
-    for sentence in ["Allowed characters: 0123456789", "Allowed characters: 0123456789!", "Allowed characters: !@#", "Caracteres permitidos: !@#", "Disallowed special characters: !@#", "Not allowed special characters: !@#", "Símbolos no permitidos: !@#", "Prohibited special characters: !@#", "Allowed special characters: !@# (at most one)", "Password: digits are forbidden", "Allowed special characters: !@#<br>(at most one)", "Caracteres permitidos: abc!", "Password must have at most 0 characters.", "Máximo de 0 caracteres"]:
+    for sentence in ["Allowed characters: 0123456789", "Allowed characters: 0123456789!", "Allowed characters: !@#", "Caracteres permitidos: !@#", "Disallowed special characters: !@#", "Not allowed special characters: !@#", "Símbolos no permitidos: !@#", "Prohibited special characters: !@#", "Allowed special characters: !@# (at most one)", "Password: digits are forbidden", "Allowed special characters: !@#<br>(at most one)", "Allowed special characters: !@#</p><p>(at most one)", "Caracteres permitidos: abc!", "Password must have at most 0 characters.", "Máximo de 0 caracteres"]:
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(f"<p>{sentence}</p>") + ")")
         holds = run(page, world, "proponer") == {"resultado": "no_creada"}
@@ -729,9 +729,16 @@ def test_a_terms_checkbox_does_not_stop_a_verifiable_proposal_and_a_modified_sym
     assert refused
 
 
-def test_text_about_something_else_never_counts_as_a_password_rule(chrome):
+def test_text_about_something_else_never_counts_as_a_password_rule_and_the_fields_own_description_always_does(chrome):
     page, world = open_page(chrome, "entrar-crear.html")
-    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>Accepted file types: PDF</p><p>Allowed special characters: !@#</p>')")
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+              "'<label>Accepted cover letter formats: PDF <input type=file id=cv></label><p>Allowed special characters: !@#</p>')")
     offered = run(page, world, "proponer")
-    only_listed = offered.get("resultado") == "propuesta" and all(c.isalnum() or c in "!@#" for c in offered.get("clave", ""))
-    assert only_listed  # the file types are not a second list of allowed symbols, and the offer keeps to the symbols listed
+    clave = offered.get("clave", "")
+    fine = offered.get("resultado") == "propuesta" and all(c.isalnum() or c in "!@#" for c in clave) and any(c in "!@#" for c in clave)
+    assert fine  # an attachment's label is not a second list of allowed symbols, and a password was really offered, with a listed symbol
+    page, world = open_page(chrome, "entrar-crear.html")  # the list the password field points to as its description is read, whatever its label
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').setAttribute('aria-describedby', 'tip'); "
+              "document.getElementById('f').insertAdjacentHTML('beforeend', '<p id=tip>Allowed: !@#</p>')")
+    holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert holds

@@ -195,15 +195,19 @@ function rules(pws, root) {
   // («I accept the terms», «Accepted file types: PDF») is neither read as a rule nor counted against one. Recognising a restriction
   // and reading its list use these same lines.
   const about = /password|contrase[ñn]a|charact|symbol|s[ií]mbol|car[aá]cter|special|especial|punctuation|digit|d[ií]gito|letter|letra|number|n[úu]mero|upper|lower|may[uú]scula|min[uú]scula/i;
-  const scopedLines = words.split("\n").filter((line) => about.test(line));
+  // Text that belongs to another control (the label or description of an attachment, a checkbox, any field that is not one of the
+  // two passwords) is that control's, whatever words it holds; what the password fields point to as their description is theirs.
+  const foreign = new Set();
+  for (const el of root.querySelectorAll("input, select, textarea")) {
+    if (pws.includes(el)) continue;
+    const own = [...(el.labels || [])];
+    for (const id of String(el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)) { const d = document.getElementById(id); if (d) own.push(d); }
+    for (const node of own) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) foreign.add(line.trim());
+  }
+  for (const node of elements) for (const line of String(node.innerText || "").split("\n")) foreign.delete(line.trim());
+  const mine = new Set(described.flatMap((text) => text.split("\n").map((line) => line.trim()).filter(Boolean)));
+  const scopedLines = words.split("\n").filter((line) => (mine.has(line.trim()) || about.test(line)) && !foreign.has(line.trim()));
   const scoped = scopedLines.join("\n");
-  const allowed = scoped.match(/\b((?:allowed|permitid[oa]s?|accepted)\b[^\n:]{0,40}):\s*(\S+)/i);
-  // «Not allowed …», «No permitidos …»: what comes before the label on its line and inside it must not negate it.
-  const negated = allowed && /\b(?:not|no|never|nunca|ni|without|sin)\b|n't/i.test(scoped.slice(scoped.lastIndexOf("\n", allowed.index) + 1, allowed.index) + allowed[1]);
-  const symbols = allowed ? [...SYMBOLS].filter((c) => allowed[2].includes(c)).join("") : SYMBOLS;
-  // rules() reads one minimum, one maximum and one list of symbols: a page that states two of any of them is not fully understood.
-  const lower = words.toLowerCase();
-  const twice = [0, 1].some((i) => (lower.match(KNOWN[i]) || []).length > 1) || (scoped.toLowerCase().match(KNOWN[2]) || []).length > 1;
   // Only the visible Create Account button, whose text is its own action and never a rule, is left out of the list of requirements, once
   // per such button. Any other text, a button that explains a rule or a hidden one included, is read as a condition or makes it abstain.
   const captions = new Map();
@@ -211,6 +215,13 @@ function rules(pws, root) {
     const caption = String(el.innerText || el.value || "").trim().toLowerCase();
     if (shown(el) && CREATE.test(caption)) captions.set(caption, (captions.get(caption) || 0) + 1);
   }
+  const allowed = scoped.match(/\b((?:allowed|permitid[oa]s?|accepted)\b[^\n:]{0,40}):\s*(\S+)/i);
+  // «Not allowed …», «No permitidos …»: what comes before the label on its line and inside it must not negate it.
+  const negated = allowed && /\b(?:not|no|never|nunca|ni|without|sin)\b|n't/i.test(scoped.slice(scoped.lastIndexOf("\n", allowed.index) + 1, allowed.index) + allowed[1]);
+  const symbols = allowed ? [...SYMBOLS].filter((c) => allowed[2].includes(c)).join("") : SYMBOLS;
+  // rules() reads one minimum, one maximum and one list of symbols: a page that states two of any of them is not fully understood.
+  const lower = words.toLowerCase();
+  const twice = [0, 1].some((i) => (lower.match(KNOWN[i]) || []).length > 1) || (scoped.toLowerCase().match(KNOWN[2]) || []).length > 1;
   const closed = saidZero || pws.some((pw) => pw.maxLength === 0);  // a maximum of zero, in the text or in maxlength, admits no password at all
   // A list of allowed characters is read as symbols only when its own label says so («Allowed special characters: !@#»); a bare
   // «Allowed characters: !@#» limits the whole password, which the generator does not honour, so it abstains, as it does when the
@@ -221,8 +232,12 @@ function rules(pws, root) {
   // A line that goes on after the list, on the same paragraph or the next line, is a condition nobody checks either.
   const mentions = scopedLines.reduce((n, line) => n + (line.match(/allow|permit|accept|prohib|forbid|admit/gi) || []).length, 0);
   const lineEnd = allowed ? scoped.indexOf("\n", allowed.index) : -1;
-  const followedBy = allowed ? words.slice(words.indexOf(allowed[0]) + allowed[0].length) : "";
-  const tailed = allowed && (!/^[^:]*:\s*\S+\s*[.;]?\s*$/.test(scoped.slice(allowed.index, lineEnd < 0 ? undefined : lineEnd)) || /^[^\S\n]*[.;]?[^\S\n]*\n(?!\n)\s*\S/.test(followedBy));
+  // What comes after the list's line, across blank lines (a blank line does not prove the instruction ended), is a modifier nobody
+  // checks unless it is the form's own Create Account caption or the text of another control.
+  const wordsEnd = allowed ? words.indexOf("\n", words.indexOf(allowed[0])) : -1;
+  const next = allowed && wordsEnd >= 0 ? words.slice(wordsEnd).split("\n").map((line) => line.trim()).find(Boolean) : "";
+  const continued = Boolean(next) && !captions.has(next.toLowerCase()) && !foreign.has(next);
+  const tailed = allowed && (!/^[^:]*:\s*\S+\s*[.;]?\s*$/.test(scoped.slice(allowed.index, lineEnd < 0 ? undefined : lineEnd)) || continued);
   const alphabet = mentions > (allowed && !negated ? 1 : 0) || allowed && (negated || tailed || /[A-Za-z0-9]/.test(allowed[2]) || !/special|symbol|s[ií]mbolo|especial|punctuation/i.test(allowed[1]));
   return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || alphabet || unaccounted(words, captions) || described.some((line) => line.split(/[\n.;]+/).some((part) => unaccountedLine(part, true))), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
