@@ -62,7 +62,7 @@ def test_a_visible_code_field_is_a_challenge_even_when_it_cannot_be_typed_into(e
     assert holds
 
 
-@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("Contraseña nueva; escribe *", False), ("Password must contain a digit; add a tilde (~)", False), ("Password must contain a digit", True), ("Password must be uppercase", False), ("Password must be a number", False), ("Password must be uppercase with at least one digit", False), ("Password must be uppercase and contain a digit", False), ("Password must contain a digit and be uppercase", False), ("Contraseña en mayúsculas", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
+@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("Contraseña nueva; escribe *", False), ("Password must contain a digit; add a tilde (~)", False), ("Password must contain a digit", True), ("Password must be uppercase", False), ("Password must be a number", False), ("Password must be one digit", False), ("Password must be uppercase with at least one digit", False), ("Password must be uppercase and contain a digit", False), ("Password must contain a digit and be uppercase", False), ("Contraseña en mayúsculas", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
 def test_a_password_instruction_outside_a_list_is_never_left_unchecked_and_a_plain_field_name_is_no_instruction(entrar_chrome, sentence, offered):
     page, world = open_page(entrar_chrome, "entrar-crear.html")
     page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('afterbegin', '<p>{sentence}</p>')")
@@ -236,6 +236,14 @@ def test_an_email_field_whose_words_cannot_be_read_leaves_the_whole_sign_in_manu
 def test_an_unreadable_email_of_another_form_never_silences_a_sign_in_that_is_fine(entrar_chrome):
     page, world = open_page(entrar_chrome, "entrar-base.html")
     page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=news><input id=nm type=email name=nm aria-labelledby=gone></form>')")
+    got = run(page, world, "leer")["tipo"]
+    holds = got == "entrar"
+    assert holds
+
+
+def test_a_disabled_password_and_an_unreadable_email_of_another_form_never_silence_the_usable_sign_in(entrar_chrome):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=g><input type=email name=nm aria-labelledby=gone><input type=password disabled name=dp></form>')")
     got = run(page, world, "leer")["tipo"]
     holds = got == "entrar"
     assert holds

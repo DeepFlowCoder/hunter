@@ -167,9 +167,9 @@ function describe() {
   const pws = passwords();
   if (codePrompt()) return { tipo: "codigo" };
   // A sign-in field whose words cannot be verified is not an absent field: the whole sign-in is the person's, whichever other field is readable.
-  const signForms = new Set([...document.querySelectorAll("input[type=password]")].filter(visible).map((el) => el.form).filter(Boolean));
+  const signForms = new Set([...document.querySelectorAll("input[type=password]")].filter((el) => visible(el) && !el.disabled && !el.readOnly).map((el) => el.form).filter(Boolean));
   const accountLike = (el) => ["text", "email", "tel", ""].includes(el.type) && (el.type === "email" || ["username", "email"].includes(purpose(el)) || /user|email|correo|login/i.test(`${el.name} ${el.id}`));
-  // Only the sign-in's own form can put it in doubt: an unreadable field of another form (a newsletter's) is none of its business.
+  // Only the form of the sign-in's own usable password can put it in doubt: an unreadable field of another form (a newsletter's) is none of its business.
   const passwordDoubt = [...document.querySelectorAll("input")].some((el) => el.type === "password" && visible(el) && unreadable(el));
   const accountDoubt = [...document.querySelectorAll("input")].some((el) => el.form && signForms.has(el.form) && visible(el) && unreadable(el) && accountLike(el));
   const doubt = passwordDoubt || accountDoubt;
@@ -207,7 +207,7 @@ const FILLER = /^(?:a|an|or|of|to|in|be|is|it|as|by|on|password|passwords|must|s
 // A word of the filler that names what a password holds is a condition, not glue: what no rule of the line consumed stays unaccounted.
 const CONTENT = /^(?:uppercase|lowercase|upper|lower|letters?|numbers?|digits?|special|symbols?|characters?|chars?|may[uú]sculas?|min[uú]sculas?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|especial(?:es)?|letras?|car[aá]cter|caracteres?)$/i;
 // «must be a number» says what the password is, not what it holds: a claim Hunter does not check, whatever rule sits beside it.
-const IS_A = /\b(?:be|is|are|ser|es|sea)\s+(?:an?|un|una)\s+(?:uppercase|lowercase|upper|lower|capital)?\s*(?:letter|character|number|digit|numeral|symbol|special|may[uú]scula|min[uú]scula|n[uú]mero|d[ií]gito|s[ií]mbolo|car[aá]cter)/;
+const IS_A = /\b(?:be|is|are|ser|es|sea)\s+(?:an?|un|una|one|1)\s+(?:uppercase|lowercase|upper|lower|capital)?\s*(?:letter|character|number|digit|numeral|symbol|special|may[uú]scula|min[uú]scula|n[uú]mero|d[ií]gito|s[ií]mbolo|car[aá]cter)/;
 const OPENS = /(?:requirements?|requisitos?)\s*:?\s*$|:\s*$/i;
 function unaccounted(words, captions = new Map()) {
   // "waiting": the opener was read and nothing of its list yet, so a blank line between them (a paragraph break) does not end it.
