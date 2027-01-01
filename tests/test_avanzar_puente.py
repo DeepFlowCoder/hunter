@@ -4,6 +4,7 @@ import pytest
 
 from tests.chrome_pipe import needs_chrome
 from tests.support_agente_puente import press_key
+from tests.support_comprobar import nodes, press
 from tests.support_avanzar_workday import (ADVANCE_JS, ASKED, FORM_JS, OTHER, POSTING, journey, load, load_fixture, settle, step)
 
 pytestmark = needs_chrome
@@ -523,7 +524,8 @@ def test_an_answer_an_earlier_question_left_in_a_reused_field_stays_pending_thro
         settle(page, 1)
         assert page.eval("document.getElementById('linkedin').value") == "https://www.linkedin.com/in/ana-ficticia"  # never overwritten
         assert page.eval("MiBusquedaForm.owedCount()", context) == 1
-        assert pending == 2 and page.eval("MiBusquedaForm.pending()", context) == pending  # the menu and the reused field, each once and [c for c in page.eval("window.clickLog") if c.startswith("Save")] == ["Save and Continue"]  # the reused field's row outlasts the reading the other field caused
+        assert pending == 2 and page.eval("MiBusquedaForm.pending()", context) == pending  # the menu and the reused field, each once, outlasting the reading the other field caused
+        assert [c for c in page.eval("window.clickLog") if c.startswith("Save")] == ["Save and Continue"]  # only step 1 was pressed
     finally:
         page.close()
 
@@ -695,5 +697,27 @@ def test_a_yes_no_question_reworded_while_the_press_waits_is_not_pressed(workday
     try:
         page.eval("setTimeout(() => { document.querySelector('#q span').textContent = 'Any relatives here?'; }, 200)")
         assert step(page, context) == "waiting" and page.eval("window.clickLog") == []
+    finally:
+        page.close()
+
+
+def test_a_real_click_on_one_member_of_an_owed_group_settles_the_whole_group_and_only_its_row(workday):
+    page, context = journey(workday)
+    try:
+        page.wait("!document.getElementById('step2').hidden", timeout=30)
+        page.eval("""document.getElementById('step2').insertAdjacentHTML('beforeend', '<fieldset id=contact><legend>Preferred contact</legend><label><input type=radio name=contact value=a>Mail</label><label><input type=radio name=contact value=b checked>Phone</label></fieldset><div><label for=nick>Nick</label><input id=nick value=aa></div>')""")
+        page.wait("posted.filter((m) => m.type === 'fill').length >= 2", timeout=20, context=context)
+        settle(page, 1)
+        count = page.eval("posted.filter((m) => m.type === 'fill').length", context)
+        page.eval("document.querySelector('#contact legend').textContent = 'Preferred language'; document.querySelector('label[for=nick]').textContent = 'Hobby'")
+        page.wait(f"posted.filter((m) => m.type === 'fill').length > {count}", timeout=10, context=context)
+        settle(page, 1)
+        base = page.eval("MiBusquedaForm.pending()", context)
+        assert page.eval("MiBusquedaForm.owedCount()", context) == 2  # the group is one, the reused field another
+        backend = next(n["backendNodeId"] for n in nodes(page) if n.get("nodeName") == "INPUT" and "a" in n.get("attributes", [])[1::2] and "contact" in n.get("attributes", []))
+        page.chrome.send("DOM.scrollIntoViewIfNeeded", {"backendNodeId": backend}, page.session)
+        press(page, backend)  # the person's own click on the member that was not chosen
+        settle(page, 1)
+        assert page.eval("MiBusquedaForm.owedCount()", context) == 1 and page.eval("MiBusquedaForm.pending()", context) == base - 1
     finally:
         page.close()

@@ -472,5 +472,143 @@ globalThis.MiBusquedaWindow = (k) => {
   // The one rule for «the page says the application arrived», shared by every script that asks.
   const RECEIVED = /\b(thank you for applying|application (has been )?(submitted|received)|we(['’]ve| have) received your application|gracias por postular|solicitud (enviada|recibida)|hemos recibido tu (solicitud|postulaci[oó]n))\b/i;
   const received = () => RECEIVED.test(document.body ? document.body.innerText : "");
-  return { buttonsOf, isApplicationRoute, onPage, ownRequired, expose: { inspect: () => inspect(), check: () => inspect(false, false, true), scopeIds, snapshot, rebind, intact, finalButton, sentSnapshot, hashFiles, verify, decidedCount: () => k.decided.size, forbids, received } };
+
+  // ---- The person's edits and the questions a page reused while they held an answer (the window's reading only) ----
+  const { askedOf, reworded, owed, wd, of, stateOf, shownAnswer, unmark, realControls, peersOf, groupLabel, optionText, labelOf } = k;
+
+  // The question a visible control answers, read as describe() reads it (a menu, a radio group, a Yes/No pair of buttons or a field),
+  // for avanzar_ventana.js to compare a step's questions between the fill and its press.
+  function questionOf(el) {
+    if (wd.isDropdown(el)) return wd.label(el);
+    // A group is its question and the options it offers (another meaning for the same boxes is another question).
+    if (el instanceof HTMLInputElement && (el.type === "radio" || (el.type === "checkbox" && el.name && document.getElementsByName(el.name).length > 1))) {
+      const peers = peersOf(el);
+      return `${groupLabel(peers, true)}\n${peers.map(optionLabel).join("|")}`;
+    }
+    if (el instanceof HTMLSelectElement) return `${labelOf(el, true)}\n${[...el.options].map(optionText).join("|")}`;
+    if (el instanceof HTMLButtonElement && el.parentElement && YES_NO.test(clean(el.textContent))) return nearby(el.parentElement, [...el.parentElement.querySelectorAll("button")]);
+    return labelOf(el, true);
+  }
+
+  // One entry per owed question: a group is one, two controls with the same words are two.
+  function owedList() {
+    const done = new Set();
+    const out = [];
+    for (const [el, now] of owed) {
+      if (!el.isConnected || !visible(el) || done.has(el)) continue;
+      for (const member of groupOf(el)) done.add(member);
+      out.push({ el, now });
+    }
+    return out;
+  }
+  const groupOf = (el) => (el instanceof HTMLInputElement && el.name && (el.type === "radio" || el.type === "checkbox") ? peersOf(el) : [el]);
+  // The owed questions as rows for «Te tocan» (those apply() already listed are left out).
+  function owedRows(results) {
+    const listed = new Set(results.flatMap((r) => (k.controls.has(r.id) ? realControls(k.controls.get(r.id)) : [])));
+    return owedList().filter(({ el }) => !groupOf(el).some((member) => listed.has(member)))
+      .map(({ el, now }) => ({ id: "", action: "leave", label: now.split("\n")[0], target: el, owed: true, note: "La pregunta cambió y el campo conserva una respuesta: revísala tú." }));
+  }
+  // What is left for the person: the listed questions and the owed ones, each counted once (the panel's rows and the click read this same number).
+  const pendingCount = () => (k.drawn ? k.drawn.left.filter((item) => !item.owed).length + owedList().length : Infinity);  // an owed row of apply() is one of owedList(), never counted twice
+
+  // describe()'s tracking: menus that keep their selection are not described, but a reworded one still holds the earlier question's answer.
+  // A control the page kept but reworded is chosen for by what it asks now, on this reading and every later one: the name stays for the
+  // reserved-question checks (salary, demographics), and the door never matches it to a value. `reword`: only the confirmed page's reading.
+  function track(out, reword) {
+    for (const entry of out) {
+      const first = realControls(k.controls.get(entry.id))[0];
+      if (reword && first && askedOf.has(first) && askedOf.get(first) !== questionOf(first)) reworded.add(first);
+      if (reword && first && reworded.has(first)) entry.reworded = true;
+    }
+    const held = [...out.flatMap((entry) => realControls(k.controls.get(entry.id)).map((el) => [el, answered(k.controls.get(entry.id))])), ...wd.buttons().map((b) => [b, true])];
+    for (const [el, has] of held) {
+      if (!el) continue;
+      const [now, was] = [questionOf(el), askedOf.get(el)];
+      askedOf.set(el, now);
+      if (was !== undefined && was !== now && has) owed.set(el, now);
+    }
+  }
+  const keeps = (b) => owed.has(b) || (askedOf.has(b) && askedOf.get(b) !== questionOf(b));  // a menu that keeps its answer under another question is described again
+
+  // The person's own input on a control that holds an earlier question's answer settles it (a click only on a button, which sends no input).
+  function settleOwed(hit, event) {
+    let settled = false;
+    for (const el of [...owed.keys()]) if ((el === hit || el.contains(hit)) && (event.type !== "click" || el instanceof HTMLButtonElement)) { groupOf(el).forEach((member) => owed.delete(member)); settled = true; }
+    if (settled && k.drawn && document.getElementById("mi-busqueda-panel")) k.panel({ ...k.drawn, left: k.drawn.left.filter((item) => !item.owed || owedList().some(({ el }) => groupOf(el).includes(item.target))) });
+  }
+
+  // A control the person touched, even if they put it back as it was, is theirs; this script's own writes are not edits.
+  function edited(event) {
+    const hit = event.target;
+    if (!(hit instanceof Element) || k.writingNow.some((el) => el === hit || el.contains(hit))) return;
+    if (event.isTrusted) settleOwed(hit, event);
+    for (const [id, target] of k.controls) {
+      for (const el of realControls(target)) {
+        if (el === hit || el.contains(hit)) {
+          // Native controls say by input or change that the value changed (reopening a menu or re-pressing a radio does not); only a button pair, which sends neither, counts by its click.
+          if (event.type === "click" && (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) continue;
+          const key = k.readings.get(id).key, now = stateOf(target), st = of(key);
+          // A pair that shows no choice is judged as the click arrives (a button that stops the event never reaches the bubbling phase); one that shows a choice, after the page handled it.
+          if (event.type === "click" && event.eventPhase === Event.CAPTURING_PHASE && now !== "") continue;
+          // A pair's click is judged after the page handled it (bubbling): the answer it shows now against the one last read, so a press that toggled the chosen button off is an edit and one the page ignored is not. A pair that shows no choice either time cannot prove the press changed nothing.
+          if (now !== null && now === st.last && (event.type !== "click" || now !== "")) continue;
+          st.last = now; st.by = event.isTrusted ? "person" : "page";  // the last known change tells who: a script's event shows the answer moved, not who moved it
+          const retire = Boolean(st.rule);  // only an applied rule has a mark to take off; any other pending row keeps its reason
+          st.rule = null;
+          if (retire || k.drawn?.left.some((item) => item.key === key && (st.ruled || /^(?:Lo cambiaste tú|La página cambió)/.test(item.note || "")))) correct(key, target, retire);
+        }
+      }
+    }
+  }
+
+  // A button pair's selection changed by the page itself after Hunter's write (the person's own press reaches edited first), or a Workday list's answer changed from its list (drawn outside the button, so edited() never sees it: the person's when they opened the list themself), leaves the rule's mark and row; this only reads the selection and never answers again.
+  function followPair(key, target, value) {
+    const [menu, opened] = [wd.isDropdown(target), wd.opened(target)];
+    const watcher = new MutationObserver(() => setTimeout(() => {
+      if (!of(key).rule) return watcher.disconnect();
+      if (menu ? wd.chosen(target, value) : shownAnswer(target) === value) return;
+      watcher.disconnect(); Object.assign(of(key), { by: opened() ? "person" : "page", last: stateOf(target), rule: null }); correct(key, target, true);
+    }, 0));
+    for (const button of realControls(target)) watcher.observe(button, menu ? { childList: true, subtree: true, characterData: true } : { attributes: true, attributeFilter: ["aria-pressed", "aria-checked", "class"] });
+  }
+
+  function correct(key, target, retire) {
+    if (retire) unmark(target);
+    if (!k.drawn || !document.getElementById("mi-busqueda-panel")) return;
+    const row = k.drawn.filled.find((item) => item.key === key);
+    if (!row && !k.drawn.left.some((item) => item.key === key)) return;
+    k.panel({ ...k.drawn, filled: k.drawn.filled.filter((item) => item !== row), left: [...k.drawn.left.filter((item) => item.key !== key), { ...(row || k.drawn.left.find((item) => item.key === key)), note: k.whose(key) }] });
+  }
+
+  let watching = false;
+  function watchEdits() {
+    if (!watching) for (const [type, capture] of [["input", true], ["change", true], ["click", true], ["click", false]]) document.addEventListener(type, edited, capture);
+    watching = true;
+  }
+
+
+  const REASONS = { password: "Hay una contraseña: ponla tú.", captcha: "Hay un captcha: resuélvelo tú.",
+    forms: "No distingo cuál es el formulario de la solicitud: revísala tú.", custom: "Hay una pregunta que no sé leer: revísala tú.",
+    buttons: "No distingo cuál es el botón que envía la solicitud: envíala tú cuando estés seguro.",
+    upload: "No puedo comprobar que el CV salga con la solicitud: revísala tú.",
+    "no-send": "No veo el botón que envía la solicitud: revísala tú." };
+
+  function describeReading(r) {
+    const list = (items) => items.slice(0, 5).join(", ") + (items.length > 5 ? ` y ${items.length - 5} más` : "");
+    if (r.state === "filling") return "Hunter aún está llenando: espera y vuelve a comprobar.";
+    if (r.state === "help") return `Necesito tu ayuda. ${REASONS[r.reason] || ""}`;
+    if (r.state === "ready") return "Lista para tu clic: todo lo obligatorio está contestado y veo un solo botón que envía. Pulsa Enviar tú.";
+    if (r.state === "step") {
+      const waiting = !r.missing.length && !r.flagged.length && pendingCount() > 0 && pendingCount() !== Infinity;
+      const todo = [waiting ? "quedan preguntas en «Te tocan»" : "", r.missing.length ? `falta: ${list(r.missing)}` : "", r.flagged.length ? `revisa: ${list(r.flagged)}` : ""].filter(Boolean);
+      if (k.advances()) return `Es un paso intermedio${todo.length ? ` y ${todo.join("; ")}` : ""}. ${todo.length ? "Resuélvelo tú; " : ""}Hunter solo pulsa «Save and Continue» si el paso queda completo y no lo has tocado${todo.length ? "" : "; si no lo hace, púlsalo tú"}.`;
+      return todo.length ? `Es un paso intermedio y ${todo.join("; ")}. Pulsa Siguiente tú cuando esté listo.`
+        : "Es un paso intermedio y no veo nada obligatorio sin contestar. Pulsa Siguiente tú.";
+    }
+    if (r.state === "missing") return `Falta contestar: ${list(r.missing)}.`;
+    return `La página marca algo para revisar: ${list(r.flagged)}.`;
+  }
+
+
+  return { buttonsOf, isApplicationRoute, onPage, ownRequired, questionOf, track, keeps, settleOwed, watchEdits, followPair, describeReading, expose: { pending: pendingCount, questionOf, owedRows, owedCount: () => owedList().length, inspect: () => inspect(), check: () => inspect(false, false, true), scopeIds, snapshot, rebind, intact, finalButton, sentSnapshot, hashFiles, verify, decidedCount: () => k.decided.size, forbids, received } };
 };
