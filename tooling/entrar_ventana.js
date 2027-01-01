@@ -188,18 +188,20 @@ function rules(pws, root) {
   const described = elements.map((el) => String(el.innerText || ""));
   // A label that only names the field («Confirm password *») says nothing to check; anything else in it is a condition.
   const NAMING = /\b(?:confirm\w*|repeat|re-?enter|re-?type|verify|create|choose|enter|current|confirmar|repetir|repite|nueva|crear|elige|escribe|verificar)\b/gi;
-  const named = labels.map((el) => String(el.innerText || "").replace(/\*/g, " ").replace(NAMING, " "));
+  const named = labels.map((el) => String(el.innerText || "").replace(/([A-Za-z])\s*\*+\s*$/, "$1").replace(NAMING, " "));
   const whole = [String(root.innerText || ""), ...owned.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
   // Text that belongs to another control (the label or description of an attachment, a checkbox, any field that is not one of the
   // two passwords) is that control's: each such element takes away one occurrence of each of its lines from the form's text, so the
   // same words written again as the password's own rule, or as its own label, stay.
   const foreign = new Map();
+  const counted = new Set();  // a description two controls share is one element, taken away once; a hidden one never reached the form's text
   for (const el of root.querySelectorAll("input, select, textarea")) {
     if (pws.includes(el)) continue;
     const own = [...(el.labels || [])];
     for (const id of String(el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)) { const d = document.getElementById(id); if (d) own.push(d); }
-    for (const node of new Set(own)) {
-      if (!root.contains(node) || owned.includes(node)) continue;
+    for (const node of own) {
+      if (counted.has(node) || !root.contains(node) || owned.includes(node) || !shown(node)) continue;
+      counted.add(node);
       for (const line of String(node.innerText || "").split("\n")) if (line.trim()) foreign.set(line.trim(), (foreign.get(line.trim()) || 0) + 1);
     }
   }

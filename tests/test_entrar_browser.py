@@ -794,3 +794,29 @@ def test_the_same_words_as_another_controls_label_and_as_the_passwords_own_rule_
         clave = offered.get("clave", "")
         fine = offered.get("resultado") == "propuesta" and any(c in "!@#" for c in clave) and all(c.isalnum() or c in "!@#" for c in clave)
         assert fine, how
+
+
+def test_a_description_shared_by_two_other_controls_and_a_hidden_label_take_nothing_from_the_password_rule_and_a_lone_asterisk_symbol_reads_alike_as_label_or_description(chrome):
+    page, world = open_page(chrome, "entrar-crear.html")  # one shared description «At most 13 characters» of two other fields, the same words also the password's rule
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+              "'<p id=sh style=display:block>At most 13 characters</p><input id=o1 aria-describedby=sh><input id=o2 aria-describedby=sh><p>At most 13 characters</p>')")
+    clave = run(page, world, "proponer").get("clave", "")
+    bound = 12 <= len(clave) <= 13
+    assert bound
+    page, world = open_page(chrome, "entrar-crear.html")  # a hidden label of another control never contributed a line
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+              "'<label id=hl style=display:none>At most 13 characters</label><input aria-labelledby=hl id=o3 type=text><p>At most 13 characters</p>'); "
+              "document.getElementById('o3').labels; document.getElementById('f').insertAdjacentHTML('beforeend', '<label for=o3 style=display:none>At most 13 characters</label>')")
+    clave = run(page, world, "proponer").get("clave", "")
+    bound = 12 <= len(clave) <= 13
+    assert bound
+    for how in ["label", "description"]:
+        page, world = open_page(chrome, "entrar-crear.html")
+        if how == "label":
+            html = "document.getElementById('pw').id = 'pwx'; document.getElementById('go').insertAdjacentHTML('beforebegin', '<label for=pwx style=display:block>Allowed special characters: *</label>')"
+        else:
+            html = "document.getElementById('pw').setAttribute('aria-describedby', 'tip'); document.getElementById('f').insertAdjacentHTML('beforeend', '<p id=tip>Allowed special characters: *</p>')"
+        page.eval("document.getElementById('email').value = 'ana@example.com'; " + html)
+        clave = run(page, world, "proponer").get("clave", "")
+        fine = "*" in clave and all(c.isalnum() or c == "*" for c in clave)
+        assert fine, how
