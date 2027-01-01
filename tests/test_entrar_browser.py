@@ -11,6 +11,7 @@ import re
 import pytest
 
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
+from tests.support_comprobar import panel_texts
 from tests.support_form_scripts import WINDOW_JS
 
 pytestmark = needs_chrome
@@ -391,9 +392,11 @@ def test_both_fields_moved_together_into_another_form_are_never_certified_as_one
     page.eval("""document.getElementById('pw').addEventListener('input', () => { const g = document.createElement('form'); g.id = 'g'; g.method = 'post';
       document.body.append(g); const m = document.createElement('input'); m.type = 'email'; m.autocomplete = 'username'; m.value = 'ana@example.com';
       const b = document.createElement('button'); b.textContent = 'Create Account'; g.append(m, document.getElementById('pw'), document.getElementById('pw2'), b); }, { once: true });""")
+    page.eval("window.pressedAny = 0; document.addEventListener('click', (e) => { if (e.target.closest('button, input[type=submit]')) window.pressedAny += 1; }, true); "
+              "document.addEventListener('submit', () => { window.pressedAny += 1; }, true);")  # a press or a send from either form
     assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}
-    # Observed, not inferred from the word: the second field was never written and nothing was submitted.
-    assert page.eval("document.getElementById('pw2').value") == "" and page.eval("window.created") == 0
+    # Observed, not inferred from the word: the second field was never written and no control of either form was pressed or sent.
+    assert page.eval("document.getElementById('pw2').value") == "" and page.eval("window.created") == 0 and page.eval("window.pressedAny") == 0
 
 
 def test_a_visible_funcaptcha_frame_is_a_challenge_for_the_bridge_and_a_challenge_that_appears_while_the_fill_waits_writes_nothing(chrome):
@@ -435,6 +438,45 @@ def test_a_resume_delivery_already_waiting_is_never_made_by_the_page_itself_once
     assert "attach" in page.eval("window.types") and page.eval("document.getElementById('cv').files.length") == expected
 
 
+RESUME_PAGE = ("document.querySelector('h1').remove(); document.getElementById('f').insertAdjacentHTML('afterbegin', "
+               "'<label>Full name <input name=full_name type=text></label><label>Resume <input type=file name=resume id=cv></label>')")
+RESUME_NATIVE = """window.types = []; window.tokens = []; window.picked = 0; HTMLInputElement.prototype.showPicker = function () { window.picked += 1; };
+  window.webkit = {messageHandlers: {hunter: {postMessage: (m) => { window.types.push(m.type);
+  if (m.type === 'attach') { window.tokens.push(m.token); return new Promise((done) => setTimeout(() => done({handed: false}), 900)); }
+  if (m.type !== 'fill') return Promise.resolve({ok: false, quiet: true});
+  const cv = m.fields.find((d) => d.kind === 'file');
+  return Promise.resolve({ok: true, vacancy: 'v', file: {name: 'cv.pdf', data: btoa('%PDF-1.4')}, fields: [{...cv, action: 'file', which: 'resume'}]}); }}}};"""
+CHALLENGE = "document.getElementById('f').insertAdjacentHTML('afterbegin', '<div class=g-recaptcha style=\"width:304px;height:78px\">captcha</div>')"
+
+
+def test_a_challenge_after_the_cv_was_requested_keeps_the_window_from_opening_the_picker(chrome):
+    page, _ = open_page(chrome, "entrar-dos-pasos.html")
+    page.eval(RESUME_PAGE)
+    page.eval(RESUME_NATIVE)
+    page.eval(WINDOW_JS)
+    page.eval(BRIDGE)
+    page.eval("new Promise((done) => setTimeout(done, 300))", wait=True)
+    token = page.eval("window.tokens[0]")
+    page.eval(CHALLENGE)
+    # The window's own call arrives only now, after the challenge showed: it opens nothing, so no copy is ever delivered.
+    assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is False
+    assert page.eval("window.picked") == 0 and page.eval("document.getElementById('cv').files.length") == 0
+
+
+def test_a_challenge_notice_already_on_the_panel_survives_a_fill_that_stops_at_the_challenge(chrome):
+    page, _ = open_page(chrome, "entrar-dos-pasos.html")
+    page.eval(RESUME_PAGE)
+    page.eval(RESUME_NATIVE)
+    page.eval(WINDOW_JS)
+    page.eval(BRIDGE)
+    page.eval("new Promise((done) => setTimeout(done, 300))", wait=True)
+    page.eval("HunterPuente.result('Aviso que debe quedarse en el panel.')")
+    page.eval(CHALLENGE)
+    page.eval("new Promise((done) => setTimeout(done, 1600))", wait=True)
+    assert "Aviso que debe quedarse en el panel." in panel_texts(page)
+    assert "agent" not in page.eval("window.types")
+
+
 def test_a_requirements_block_is_read_whole_and_a_zero_maxlength_gives_no_password(chrome):
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>Password requirements:<br>A tilde (~)</p>')")
@@ -443,6 +485,14 @@ def test_a_requirements_block_is_read_whole_and_a_zero_maxlength_gives_no_passwo
     page.eval("document.querySelector('#f p').remove(); document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', "
               "'<p>Password requirements:<br>At least 12 characters<br>One uppercase letter<br>One number<br>One special character</p>')")
     assert run(page, world, "proponer")["resultado"] == "propuesta"  # a block fully explained is still offered
+    page, world = open_page(chrome, "entrar-crear.html")  # a paragraph break between the heading and its first condition keeps the block open
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', "
+              "'<p>Password requirements:</p><p>A tilde (~)</p>')")
+    assert run(page, world, "proponer") == {"resultado": "no_creada"}
+    page, world = open_page(chrome, "entrar-crear.html")  # a form read only up to the limit is never taken as fully read
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', "
+              "'<p>' + 'word '.repeat(1300) + '</p>')")
+    assert run(page, world, "proponer") == {"resultado": "no_creada"}
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').setAttribute('maxlength', '0')")
     assert run(page, world, "proponer") == {"resultado": "no_creada"}

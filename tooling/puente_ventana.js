@@ -137,6 +137,8 @@
     const input = handing.get(mark);
     handing.delete(mark);
     if (!(input instanceof HTMLInputElement) || !input.isConnected) return false;
+    // A challenge or sign-in step that appeared after the CV was requested: the picker never opens, so the window never copies the file.
+    if (!ordinary()) return false;
     // The person chose a file before the window's call arrived: the picker must not open over their choice.
     if (receiving.has(input) && receiving.get(input).cancelled) return false;
     const state = receiving.get(input);
@@ -319,9 +321,10 @@
                       upload: sent("resume") ? answer.file : null, noteUpload: sent("note") ? answer.note_file : null,
                       warnings: answer.warnings || [], check: window === window.top ? form.check : undefined };
     for (const item of left) if (item.action === "file") item.target = form.targetOf(item.id);
+    // A challenge that appeared during the batch ends it: the notice already on the panel stays, the fill is not reported as
+    // complete and the agent does not start.
+    if (!ordinary()) { show(summary); return { ok: false, quiet: true }; }
     show({ ...summary, notice: undefined, after: undefined, sending: undefined });
-    // A challenge that appeared during the batch ends it: the fill is not reported as complete and the agent does not start.
-    if (!ordinary()) return { ok: false, quiet: true };
     if (answer.agente && window === window.top) {
       agent(summary, asked, page, mine).catch(() => { if (step === mine && form.panelOpen()) show(summary); });
     }

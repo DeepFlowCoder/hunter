@@ -33,13 +33,16 @@ def leaks(things, value):
 
 
 def files_leak(paths, value):
-    """Whether any file holds the value: a JSON file by its parsed strings, any file by its raw text."""
+    """Whether any file holds the value: its raw text always, and every part that parses as JSON (the whole file, or each line on
+    its own) by its decoded strings; a line that is not JSON (a log's `[INFO]` header) is only read as text."""
     for path in paths:
         raw = Path(path).read_text(errors="ignore")
-        try:
-            parsed = [json.loads(raw)]
-        except ValueError:
-            parsed = [json.loads(line) for line in raw.splitlines() if line.startswith(("{", "["))] if raw.startswith(("{", "[")) else []
+        parsed = []
+        for part in (raw, *raw.splitlines()):
+            try:
+                parsed.append(json.loads(part))
+            except ValueError:
+                pass
         if carries(raw, value) or leaks(parsed, value):
             return True
     return False
@@ -47,11 +50,13 @@ def files_leak(paths, value):
 
 def assert_no_leak(things, value, seen=True):
     """`seen`: at least one thing was observed (an observer that saw nothing proves nothing)."""
+    __tracebackhide__ = True  # pytest prints a frame's arguments: this one's are the things and the value
     clean = bool(things) or not seen
     clean = clean and not leaks(things, value)
     assert clean
 
 
 def assert_files_clean(paths, value):
+    __tracebackhide__ = True
     clean = not files_leak(paths, value)
     assert clean

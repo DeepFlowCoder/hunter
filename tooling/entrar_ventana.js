@@ -151,10 +151,12 @@ const FILLER = /^(?:a|an|or|of|to|in|at|be|is|it|as|by|on|password|passwords|mus
 // up to the next blank one a requirement too, cue words or not.
 const OPENS = /(?:requirements?|requisitos?)\s*:?\s*$|:\s*$/i;
 function unaccounted(words) {
+  // "waiting": the opener was read and nothing of its list yet, so a blank line between them (a paragraph break) does not end it.
   let block = false;
   return words.split("\n").some((whole) => {
-    const wasBlock = block;
-    block = whole.trim() ? (block || (CUE.test(whole) && OPENS.test(whole.trim()))) : false;
+    const wasBlock = block !== false;
+    if (whole.trim()) block = block ? "body" : (CUE.test(whole) && OPENS.test(whole.trim()) ? "waiting" : false);
+    else if (block === "body") block = false;
     return whole.split(/[.;]+/).some((line) => unaccountedLine(line, wasBlock));
   });
 }
@@ -166,7 +168,8 @@ function unaccountedLine(line, inBlock) {
     return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).some((token) => token && !FILLER.test(token));
 }
 function rules(pws, root) {
-  const words = String(root.innerText || "").slice(0, 6000);
+  const whole = String(root.innerText || "");
+  const words = whole.slice(0, 6000);
   const number = (rx) => { const m = words.match(rx); return m ? Number(m[1]) : 0; };
   const min = Math.max(...pws.map((pw) => (pw.minLength > 0 ? pw.minLength : 0)),
     number(/(?:at least|minimum(?: of)?|m[ií]nimo(?: de)?|al menos)\s*(\d{1,3})\s*(?:characters?|chars?|caracteres)/i));
@@ -178,7 +181,7 @@ function rules(pws, root) {
   const lower = words.toLowerCase();
   const twice = [0, 1, 2].some((i) => (lower.match(KNOWN[i]) || []).length > 1);
   const closed = pws.some((pw) => pw.maxLength === 0);  // maxlength="0" admits no password at all
-  return { unchecked: UNCHECKED.test(words) || twice || closed || unaccounted(words), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
+  return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || unaccounted(words), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
 }
 function random(limit) {

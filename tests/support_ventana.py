@@ -214,7 +214,8 @@ def run_harness(harness, scenario, servidor, folder, plazo=None, timeout=60, nom
         raise
     left = stop_vive(folder)
     lines = [l for l in out.splitlines() if l.startswith("{")]
-    assert lines, (proc.returncode, out, err)
+    # A harness that printed no result says how it ended and how much it wrote, never what: its output can hold a page's fields.
+    assert lines, f"the harness printed no result (exit {proc.returncode}, {len(out)} characters out, {len(err)} err)"
     done = subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
     done.left = left
     got = json.loads(lines[0])

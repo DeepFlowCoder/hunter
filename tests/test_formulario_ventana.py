@@ -643,7 +643,8 @@ def test_the_window_types_the_saved_password_after_touch_id_and_presses_sign_in_
     asked = bool(got["touchId"])  # the person was asked once, before the value was read
     typed = json.loads(got["enviado"]) == [SECRET] and got["contadores"] == "1|0"  # what the page's own submit saw
     isolated = got["claveEnLaPagina"] == "undefined" and got["claveEnElMundoDelLlenado"] == "undefined"  # no other world sees the script
-    quiet = not leaks(keychain_arguments(stub_credential_store), SECRET)
+    observed = bool(keychain_arguments(stub_credential_store))  # the Keychain tool was started, and its arguments were seen
+    quiet = observed and not leaks(keychain_arguments(stub_credential_store), SECRET)
     assert asked and typed and isolated and quiet
     assert portales.load()[HOST]["pausado"] is True  # the host was paused before the press: no second try without Reanudar
     assert [u["host"] for u in portales.uses()] == [HOST]
@@ -676,7 +677,7 @@ def test_replacing_the_email_asks_touch_id_first_and_leaves_one_item_and_one_ent
     assert got["toques"] == 2 and "Guardada" in got["estado"]  # once before reading the old item, once before the read-back of the new one
     assert list(stub_credential_store.items()) == [NEW_KEY]  # the old email's item is gone, verified (names only)
     assert portales.load()[HOST]["cuenta"] == "bob@example.com"
-    assert_no_leak(keychain_arguments(stub_credential_store), TYPED, seen=False)
+    assert_no_leak(keychain_arguments(stub_credential_store), TYPED)
 
 
 def test_replacing_for_the_same_email_is_never_announced_when_the_keychain_kept_the_old_value(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
@@ -685,7 +686,13 @@ def test_replacing_for_the_same_email_is_never_announced_when_the_keychain_kept_
     before = dict(stub_credential_store.items())
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-reemplaza-igual", main_window=True)
     announced = "Guardada" in got["estado"]
-    assert not announced and got["estado"]  # a line says something, and it is not a success
+    refused = "No pude guardarla" in got["estado"] and "sigue como estaba" in got["estado"]  # the save's own refusal, not the waiting line
+    assert not announced and refused
+    # The window did try the update and read the item back to verify it: the line is the outcome of that attempt, not of an earlier refusal.
+    commands = [call[0] for call in stub_credential_store.calls() if call]
+    update = next((i for i, call in enumerate(stub_credential_store.calls()) if call and call[0] == "add-generic-password" and "-U" in call), None)
+    verified = update is not None and any(call and call[0] == "find-generic-password" and "-w" in call for call in stub_credential_store.calls()[update + 1:])
+    assert commands and verified
     unchanged = stub_credential_store.items() == before  # the previous pair stays (value compared, never printed)
     assert unchanged and portales.load()[HOST]["cuenta"] == "ana@example.com"
 
@@ -705,12 +712,13 @@ def test_mis_portales_saves_lists_and_forgets_through_the_window_and_the_passwor
     received = observe_server(monkeypatch)
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-guardar", main_window=True)
     assert_no_leak(received, TYPED)  # the save's request never carries the password
-    assert got["claveTrasGuardar"] == "" and "Guardada" in got["estado"] and HOST in got["lista"]
+    cleared = got["claveTrasGuardar"] == "" and "Guardada" in got["estado"] and HOST in got["lista"]  # the field is empty again, a fact and not its value
+    assert cleared
     assert HOST not in got["listaTrasOlvidar"]  # Olvidar deleted the Keychain item, then the entry
     emptied = stub_credential_store.items() == {}
     assert emptied
     assert portales.load() == {}
-    assert_no_leak(keychain_arguments(stub_credential_store), TYPED, seen=False)
+    assert_no_leak(keychain_arguments(stub_credential_store), TYPED)
     assert_files_clean([p for p in tmp_path.rglob("*") if p.is_file() and p.name != "stub-keychain.log"], TYPED)
 
 
@@ -748,7 +756,7 @@ def test_a_sign_up_is_saved_first_and_both_fields_get_the_generated_password(har
     filled = bool(fields["password"]) and fields["password"] == fields["verifyPassword"] and got["contadores"] == "0|0"  # Create Account stays the person's
     assert filled
     assert list(stub_credential_store.items()) == [f"hunter.portal.{HOST}|ana@example.com"] and HOST in portales.load()
-    assert_no_leak(keychain_arguments(stub_credential_store), fields["password"], seen=False)
+    assert_no_leak(keychain_arguments(stub_credential_store), fields["password"])
     # What the Keychain holds is the very value the fields received (the item stores its base64), and the save was attempted.
     stored = base64.b64decode(stub_credential_store.items()[f"hunter.portal.{HOST}|ana@example.com"]).decode() == fields["password"]
     assert stored
@@ -789,4 +797,5 @@ def test_a_sign_up_that_cannot_be_noted_or_cleaned_up_keeps_its_item_and_the_por
     other = tmp_path / "olvida"
     other.mkdir()
     got, _ = window(harness, running, role, employer, other, monkeypatch, "portales-olvida", main_window=True)
-    assert stub_credential_store.items() == {} and "Olvidé ese portal" in got["estado"]  # by the host alone, though the list has no entry
+    cleared = stub_credential_store.items() == {} and "Olvidé ese portal" in got["estado"]  # by the host alone, though the list has no entry
+    assert cleared
