@@ -97,7 +97,7 @@ async function inject(message) {
   if (!tab) return { ok: false, error: NO_PAGE };
   const { token } = await chrome.storage.local.get("token");
   if (!token) return { ok: false, error: "Empareja la extensión con tu app: pulsa su icono y escribe el código." };
-  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["form.js", "content.js"] });
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["form_workday.js", "form.js", "content.js"] });
   const tabs = await pageTabs();
   tabs[tab.id] = { url: tab.url, role: String(message.role || "") };
   await chrome.storage.session.set({ pageTabs: tabs });

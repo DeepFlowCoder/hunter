@@ -359,7 +359,7 @@ values of Mis datos. The extension never sends anything to a model.
   browser never gets it. The window keeps it in native code and sends it as `X-Ventana-Clave` from `URLSession`; the door
   refuses any request that has an `Origin` (a web page), a foreign Host or a missing/wrong credential. The extension's token and
   the session cookie open nothing here.
-- **Isolation.** `form_window.js` (the window's reading and the form agent's scope, which the extension never loads), `form.js` and `tooling/puente_ventana.js` run in the named WebKit content world `hunter-llenado`, all frames;
+- **Isolation.** `form_window.js` (the window's reading and the form agent's scope, which the extension never loads), `form_workday.js` (Workday's own menus), `form.js` and `tooling/puente_ventana.js` run in the named WebKit content world `hunter-llenado`, all frames;
   the message handler exists only in that world, so the page sees no `webkit` object and cannot ask. Hunter's server is told the
   address WebKit reports for the frame, never one the page gave.
 - **After the fill.** The receipt `.prellenado.json`, the offer to keep the uploaded PDF as the sent copy and «¿La enviaste?»
@@ -485,9 +485,34 @@ fuera de la lista (arriba) ya están.
 ## Límites conocidos
 
 - Las listas hechas a medida solo se eligen si abren al pulsarlas y dibujan
-  `role=option` (react-select y parecidas). Los selectores propios de Workday
-  (un botón con `aria-haspopup`) no son campos de texto ni listas
-  ARIA con `input`, así que se dejan para ti.
+  `role=option` (react-select y parecidas).
+- Workday's own menus are buttons with `aria-haspopup=listbox`, and its prompts are search boxes inside a
+  `data-automation-id=multiSelectContainer`. They are read only on a Workday tenant's page in the top frame
+  (`inWorkday` in `form_workday.js`, which the extension and the window load before `form.js`), as questions with their label (`kind: "menu"`, no options: the list exists only while
+  open). Hunter fills one only from a saved answer to that same question (or from a datum of the person's when one
+  exists for its label). `press()` opens that question's own list and chooses the single option whose text equals the
+  answer exactly (case, accents and edge punctuation aside, so C++ is not C#; ẞ equals ss). Each answer saved for a Workday menu keeps its own record and its own Borrar: the pending entry carries an `exact` mark to the answer saved from it, and both are identified by the question's own text (`respuestas_datos.own`: every symbol kept, so C++ and C#, «< 10» and «> 10», 1.2 and 1-2, Straße and Strasse are separate rows). Every other portal keeps the identity it always had, the cleaned words, so «Preferred shift» and «Preferred shift Required» or «Área preferida» and «Area preferida» stay one answer that is replaced. For a menu, finding the answer still compares with `N`; when two records that comparison reads as one question disagree, none is chosen, the panel says the saved answers do not agree (reason `conflicto`) and the question is not offered again as new. A question listed by an earlier version keeps its entry and id (found by its text, whatever the case), and a new menu question never takes over another's entry; on the other portals a «(required)» mark alone never splits an answer (a Workday menu keeps it as part of its question). A record saved from a Workday menu is read only by Workday menus, the form agent and Preparar respuestas read none of them either, and an ordinary selector never takes a pending row a Workday menu holds nor the reverse (its rows are marked `plain`; when an id is taken it gets one of its own). A menu whose label was cut at 500 characters is left to you before any datum or saved answer is tried (reason `recortada`: Hunter could not read the whole question) and is never listed, since a prefix is not its question. A Workday menu chooses an option only from a list tied to that question (named by its `aria-controls`, `aria-owns` or `aria-labelledby`, or drawn inside the question's own container): an untied new list is not chosen. In a prompt it types only that text into
+  the search box and takes it back out when that option does not appear. A menu that already shows an answer, a prompt
+  whose box is not empty, two equal options (dotless ı is not i, a circled A is not A), a list the neighbouring menu opened (or one that another control claims by `aria-controls`, `aria-owns` or `aria-labelledby`, whatever else ties it to this question), or
+  two lists that appear at once are left to the person; a menu or prompt already answered is not even listed, so it is
+  never a pending question. A decision is dropped when the page reuses its control as another kind of field, moves it into a date or
+  asks another question, before any write and before taking typed text back; a plan also belongs to the reading that asked for it (`reading` in `apply`), so a later `describe()` that renumbered the controls ends it, even during a wait. Once the person takes a search box over, nothing else of that pass moves the focus or opens a list, whatever kind of control it is, and the extension draws no panel for a pass whose plan lapsed. Dates (their search boxes included) and «Add»
+  are theirs, and `press()` refuses any Submit, Save, Next, Continue, Add or Review button. The form agent
+  (`agente_formulario`) never sees them (`scopeIds` leaves out both kinds).
+- What Workday's application steps look like, as read without values: a menu button's accessible name carries the
+  answer («Phone Device Type Mobile Required»), so the question is taken from its label, from the name of its group
+  (only when that group holds this one menu) or from the text beside it, never from the accessible name unless that name
+  ends in the visible answer and «Required». The questions of «Application Questions» are «Select One Required» buttons
+  inside a group that holds the question text. The searches of «Country Phone Code», schools, certifications and skills
+  list options only after Enter, and `form.js` never simulates a key: no option appears there, the text is taken back
+  out of the box and the question stays the person's. A long list (84 languages) is chosen only by exact text, never by
+  position. The `data-automation-id` values of the prompts (`multiSelectContainer`, `searchBox`, `selectedItem`) are not
+  in that reading and have not been seen on a real page.
+- A field whose label says it is for robots («This input is for robots only») is never filled and never listed as the
+  person's to do, whatever kind of control it is: neither `form.js` nor `prefill.descriptors` lets it through (they share
+  the words of `respuestas_datos.ROBOTS`, which a test ties). A real question that only mentions robots is kept.
+- A Workday step has no native form once the person is signed in (the page sends it by script), so the window's identity
+  check and the standing answers of Respuestas fijas do not reach those steps yet; only the saved answers above apply.
 - Workday vuelve a llenar solo al aparecer un paso nuevo (o una pregunta nueva)
   mientras esa pestaña siga abierta desde que pulsaste **Llenar**, y solo
   controles que sigan vacíos: lo que ya escribiste o elegiste no se toca ni se
@@ -509,6 +534,7 @@ Pruebas:
   código de la extensión (todo clic pasa por `press()`), el filtro de hosts
   del service worker y su sonda de la inyección (solo tras pulsar, solo https,
   nunca LinkedIn).
+- `tests/test_prefill_workday.py`: Workday's menus and prompts in headless Chrome against `workday-menus.html`.
 - `tests/test_prefill_extension.py`: Chrome sin interfaz contra páginas
   sintéticas de los ocho sistemas (más una de Greenhouse con listas
   react-select y botones Sí/No, y un Workday de dos pasos) en

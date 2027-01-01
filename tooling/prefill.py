@@ -53,18 +53,15 @@ FIELDS = (("first_name", "Nombre(s) legal(es)", 100), ("last_name", "Apellido(s)
           ("work_authorization", "Autorización de trabajo", 500), ("notice_period", "Preaviso", 200))
 URL_FIELDS = {"linkedin", "portfolio", "github"}
 REASONS = {
-    "demografica": "Pregunta demográfica voluntaria: la decides tú.",
-    "sueldo": "Sueldo esperado: es una jugada de negociación, la escribes tú.",
+    "demografica": "Pregunta demográfica voluntaria: la decides tú.", "sueldo": "Sueldo esperado: es una jugada de negociación, la escribes tú.",
     "consentimiento": "Consentimiento (marketing, SMS, WhatsApp o términos): lo decides tú.",
     "ia": "«¿Usaste IA?»: la respondes tú, con honestidad.",
     "elegibilidad": "Pregunta de elegibilidad nueva: respóndela tú. Puedes guardarla en Mis datos.",
     "nota_pdf": "No hay una nota aprobada para subir como archivo: redáctala y apruébala en la app.",
     "desconocida": "No sé qué va aquí: te toca. Puedes guardar tu respuesta en Mis datos.",
-    "opcion": "Tu respuesta guardada no está entre las opciones de este formulario: elige tú.",
-    "sin_dato": "Falta este dato en Mis datos.",
-    "archivo": "Solo subo tu CV en PDF; este archivo lo decides tú.",
-    "sin_pdf": "No hay PDF de tu CV para esta vacante; no subí nada.",
-    "otro_cv": "Ya subí tu CV en otro campo.",
+    "opcion": "Tu respuesta guardada no está entre las opciones de este formulario: elige tú.", "conflicto": "Tus respuestas guardadas para esta pregunta no coinciden entre sí: elige tú; no cambié ninguna.",
+    "recortada": "No pude leer la pregunta completa: te toca a ti, y no la guardo en Mis datos.", "sin_dato": "Falta este dato en Mis datos.", "archivo": "Solo subo tu CV en PDF; este archivo lo decides tú.",
+    "sin_pdf": "No hay PDF de tu CV para esta vacante; no subí nada.", "otro_cv": "Ya subí tu CV en otro campo.",
     "control": "Este control no es un campo estándar: llénalo tú.",
 }
 
@@ -214,18 +211,19 @@ def save_data(form, path=None):
 
 def answer_id(answer):
     origin = f"|{answer['origin']}" if answer.get("origin") else ""  # a rule and an ordinary answer to one question coexist
-    return hashlib.sha256(f"{_clean(answer['question'])}|{answer.get('scope', 'all')}{origin}".encode()).hexdigest()[:12]
+    who = f"exact|{respuestas_datos.own(answer['question'])}" if answer.get("exact") else _clean(answer["question"])  # a Workday menu's answer is its own question's
+    return hashlib.sha256(f"{who}|{answer.get('scope', 'all')}{origin}".encode()).hexdigest()[:12]
 
 
-def save_answer(question, answer, scope, kind, path=None, origin=None):
+def save_answer(question, answer, scope, kind, path=None, origin=None, exact=False):
     """`origin` «regla» marks an answer saved from Mis respuestas fijas: only the form window's post-pass reads it."""
-    question, answer = str(question or "").strip()[:300], str(answer or "").strip()
+    question, answer = str(question or "").strip()[:MAX_LABEL_READ if exact else 300], str(answer or "").strip()
     if not question or not answer or len(answer) > 2500:
         raise ValueError("Escribe una respuesta de hasta 2500 caracteres.")
     if scope == "all" and kind == "text" and MOTIVATION.search(_clean(question)):
         raise ValueError("Las respuestas de motivación son solo para esta vacante; nunca se reutilizan entre empresas.")
     data = load_data(path)
-    record = {"question": question, "answer": answer, "scope": scope, "kind": kind, **({"origin": origin} if origin else {})}
+    record = {"question": question, "answer": answer, "scope": scope, "kind": kind, **({"origin": origin} if origin else {}), **({"exact": True} if exact else {})}
     data["answers"] = [x for x in data["answers"] if answer_id(x) != answer_id(record)] + [record]
     _write_data(data, path)
     return record
@@ -769,6 +767,7 @@ def descriptors(raw):
         options = item.get("options") or []
         kind = _text(item.get("kind"), 20)
         label = re.sub(r"\s+", " ", str(item.get("label") or "")).strip()
+        if respuestas_datos.ROBOTS.search(label): continue  # a bots' trap field is never the person's to fill or leave
         out.append({"id": item["id"], "kind": kind if kind in KINDS else "other", "type": _text(item.get("type"), 20).lower(),
                     "name": _text(item.get("name"), 200), "label": label[:MAX_LABEL_READ],
                     "options": [_text(o, MAX_OPTION_READ) for o in options[:100]] if isinstance(options, list) else [],
@@ -821,8 +820,9 @@ def _value(key, data):
 
 def _saved(field, answers):
     group = "choice" if field["kind"] in CHOICE_KINDS else "text"
-    label = _clean(field["label"])
-    return next((x for x in reversed(answers) if _clean(x["question"]) == label and x.get("kind", group) == group), None)
+    by_menu = field["kind"] == "menu" and field.get("type") in {"listbox", "prompt"}  # Workday's menus keep symbols (C++ is not C#); a record saved from one answers only them
+    norm = respuestas_datos.N if by_menu else _clean
+    return respuestas_datos.one_answer([x for x in answers if norm(x["question"]) == norm(field["label"]) and x.get("kind", group) == group and (by_menu or not x.get("exact"))], by_menu)
 
 
 def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", pdf=False, pdf_reason="", note_pdf=False):
@@ -832,7 +832,7 @@ def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", 
     out, resume_used = [], False
     for field in fields:
         kind, decision = field["kind"], None
-        reason = never(field)
+        reason = never(field) or ("recortada" if field.get("cut") and field.get("type") in {"listbox", "prompt"} else None)  # a prefix is not the question
         known = None if reason else _known(field, system)
         if reason:
             pass
@@ -857,7 +857,9 @@ def plan(fields, data, key, system, *, note=None, note_reason: str | None = "", 
             reason = None if value else "sin_dato"
         if decision is None and reason is None:
             saved = _saved(field, answers) if kind in {"text", "textarea"} | CHOICE_KINDS else None
-            if saved and kind == "menu":
+            if saved is respuestas_datos.CONFLICT:
+                reason = "conflicto"
+            elif saved and kind == "menu":
                 decision = {"action": "fill", "value": saved["answer"]}  # the page's own options are checked in the browser
             elif saved and kind in CHOICE_KINDS:
                 option = next((o for o in field["options"] if bank.norm(o) == bank.norm(saved["answer"])), None)
@@ -933,21 +935,20 @@ def remember(fields, decisions, row, today, path=None):
     """Questions the person may answer once in the app; never the always-blank kinds."""
     by_id = {f["id"]: f for f in fields}
     items = pending(path)
-    known = {x["id"]: x for x in items}
     for d in decisions:
         field = by_id[d["id"]]
         if d["action"] != "leave" or d["reason"] not in {"elegibilidad", "desconocida", "opcion"}:
             continue
+        exact = field.get("type") in {"listbox", "prompt"}
         if field["kind"] not in {"text", "textarea"} | CHOICE_KINDS or not _clean(field["label"]):
             continue
         group = "choice" if field["kind"] in CHOICE_KINDS else "text"
-        pid = hashlib.sha256(f"{_clean(field['label'])}|{group}".encode()).hexdigest()[:12]
+        item, pid = respuestas_datos.pending_match(items, field["label"], group, exact, _clean)
         entry = {"id": pid, "question": field["label"], "kind": group, "options": field["options"],
-                 "key": row["key"], "company": row.get("company") or "", "seen_on": today}
-        if pid in known:
-            known[pid].update(entry)
+                 "key": row["key"], "company": row.get("company") or "", "seen_on": today, **({"exact": True} if exact else {"plain": True})}
+        if item:
+            item.update(entry)
         else:
-            known[pid] = entry
             items.insert(0, entry)
     _write_pending(items, path)
 

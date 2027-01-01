@@ -9,8 +9,9 @@ import pytest
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome
 from tests.support_formulario_ui import credential, win
 from tests.support_prefill import FORM_URL
+from tests.support_form_scripts import WINDOW_JS
 
-FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
+FORM_JS = WINDOW_JS
 BRIDGE_JS = (EXTENSION.parent / "tooling" / "puente_ventana.js").read_text(encoding="utf-8")
 BASE = "/prellenado/respuestas"
 PAY = "MXN 90,000 per month"

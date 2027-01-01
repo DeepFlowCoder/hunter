@@ -10,9 +10,11 @@
   const SKIP = new Set(["hidden", "submit", "button", "image", "reset", "password"]);
   const IGNORE = /captcha|linkedindata|honeypot/i;
   const YES_NO = /^(yes|no|s[ií])$/i;
+  // A trap field for robots (not a question that names them) is never filled nor listed as the person's; the words of `ROBOTS` in tooling/respuestas_datos.py (a test ties them).
+  const ROBOTS = /\bfor\s+robots?\s+only\b|\brobots?\s+only\b|\b(?:this|the)\s+(?:input|field)\s+is\s+for\s+robots?\b|\bif\s+you(?:'|\u2019)?re\s+(?:a\s+)?human\b/i;
   // Words of the buttons that move or send an application. A refused target is
   // never pressed, whatever the page calls it.
-  const REFUSED = /\b(submit|apply|next|continue|save|send|finish|review|enviar|postular|aplicar|siguiente|continuar|guardar|finalizar)\b/i;
+  const REFUSED = /\b(submit|apply|next|continue|save|send|finish|review|add|agregar|enviar|postular|aplicar|siguiente|continuar|guardar|finalizar)\b/i;
   const LABELISH = "label, legend, [class*='label'], [class*='Label'], [class*='question'], [class*='title']";
   const native = {
     input: Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set,
@@ -93,7 +95,7 @@
     // before the container holds another visible control, so it never borrows
     // the label of a neighbouring question.
     for (let node = start, depth = 0; node && node !== document.body && depth < 5; node = node.parentElement, depth += 1) {
-      const others = [...node.querySelectorAll("input, select, textarea")]
+      const others = [...node.querySelectorAll("input, select, textarea, button[aria-haspopup=listbox]")]
         .some((el) => !inside.includes(el) && el.type !== "hidden" && visible(el));
       if (others) return "";
       for (const candidate of node.querySelectorAll(LABELISH)) {
@@ -119,7 +121,7 @@
 
   // Whether a container holds exactly the question's controls: a legend or group name over several questions names none.
   const alone = (box, items) => Boolean(box) && items.every((n) => box.contains(n))
-    && [...box.querySelectorAll("input:not([type=hidden]), select, textarea")].every((n) => items.includes(n));
+    && [...box.querySelectorAll("input:not([type=hidden]), select, textarea, button[aria-haspopup=listbox]")].every((n) => items.includes(n));
 
   // strict: the window's reading, which takes a legend or group name only from a container holding just this question.
   function groupLabel(items, strict = false) {
@@ -171,6 +173,7 @@
     if (type === "file" || type === "checkbox") return type;
     const auto = (el.getAttribute("aria-autocomplete") || "").toLowerCase();
     const popup = (el.getAttribute("aria-haspopup") || "").toLowerCase();
+    if (wd.isPrompt(el)) return "menu";
     if (el.getAttribute("role") === "combobox" && (popup === "listbox" || popup === "true")) return "menu";
     if (el.getAttribute("role") === "combobox" || auto === "list" || auto === "both") return "combobox";
     return "text";
@@ -178,7 +181,9 @@
 
   // windowOnly: the form window's reading, which also records what the standing answers are judged on and watches the
   // person's edits; the extension's reading is the one it always was.
+  let reading = 0; // which describe() the numbers belong to: each one renumbers the controls
   function describe({ windowOnly = false } = {}) {
+    reading += 1;
     [controls, labels, readings, appForm] = [new Map(), new Map(), new Map(), null];
     if (windowOnly) { wholeOptions = true; watchEdits(); }
     const [out, groups] = [[], new Map()];
@@ -186,7 +191,7 @@
       const type = (el.type || "").toLowerCase();
       const name = el.getAttribute("name") || el.getAttribute("data-automation-id") || el.id || "";
       if (SKIP.has(type) || el.disabled || IGNORE.test(name) || IGNORE.test(el.className || "")) continue;
-      if (type !== "file" && (el.readOnly || !visible(el))) continue;
+      if (type !== "file" && (el.readOnly || !visible(el) || wd.left(el))) continue;
       const grouped = type === "radio" || (type === "checkbox" && name && document.getElementsByName(name).length > 1);
       if (grouped) {
         const key = `${type}:${name}`;
@@ -199,7 +204,7 @@
         controls.get(groups.get(key).id).push(el);
         continue;
       }
-      const entry = { id: `f${out.length}`, kind: kindOf(el, type), type, name, label: labelOf(el, windowOnly), options: [] };
+      const entry = { id: `f${out.length}`, kind: kindOf(el, type), type: wd.isPrompt(el) ? "prompt" : type, name, label: labelOf(el, windowOnly), options: [] };
       if (windowOnly && win.ownRequired([el], entry.label)) entry.required = true;
       if (el instanceof HTMLSelectElement) {
         entry.options = [...el.options].filter((o) => o.value !== "" && (windowOnly ? offered(o, true) : !o.disabled)).map(optionText);
@@ -212,6 +217,11 @@
       entry.label = groupLabel(items, windowOnly);
       entry.options = items.map(optionLabel);
       if (windowOnly && win.ownRequired(items, entry.label)) entry.required = true;
+    }
+    for (const { button, ...found } of wd.dropdowns(windowOnly)) {
+      const entry = { id: `f${out.length}`, ...found };
+      if (windowOnly && win.ownRequired([button], entry.label)) entry.required = true;
+      controls.set(entry.id, button); out.push(entry);
     }
     // Yes/No questions built from plain buttons (Ashby): chosen only through
     // press(), and only when the app has a saved answer for that same question.
@@ -227,6 +237,8 @@
       controls.set(entry.id, parent);
       out.push(entry);
     }
+    for (const entry of out.filter((e) => ROBOTS.test(e.label))) controls.delete(entry.id);
+    out.splice(0, out.length, ...out.filter((e) => controls.has(e.id)));
     entries = new Map();
     for (const entry of out) {
       labels.set(entry.id, entry.label);
@@ -255,7 +267,7 @@
     const items = realControls(target);
     const first = items[0];
     const form = (first && first.form) || null;
-    const label = Array.isArray(target) ? groupLabel(target, true) : first === target ? labelOf(target, true) : nearby(target, items);
+    const label = Array.isArray(target) ? groupLabel(target, true) : wd.isDropdown(target) ? wd.label(target) : first === target ? labelOf(target, true) : nearby(target, items);
     const input = first instanceof HTMLInputElement && (first.type === "radio" || first.type === "checkbox");
     const group = input ? peersOf(first) : [];
     const action = form && form.getAttribute("action");
@@ -280,6 +292,7 @@
   // The real controls behind a question: its radios, its Yes/No buttons, or the control itself.
   function realControls(target) {
     if (Array.isArray(target)) return target;
+    if (wd.isDropdown(target)) return [target];
     if (target instanceof HTMLElement && !(target instanceof HTMLInputElement || target instanceof HTMLSelectElement
         || target instanceof HTMLTextAreaElement)) return [...target.querySelectorAll("button")];
     return [target];
@@ -293,6 +306,7 @@
   function optionsOf(target) {
     if (target instanceof HTMLSelectElement) return [...target.options].filter((o) => o.value !== "" && offered(o, wholeOptions)).map(optionText);
     if (Array.isArray(target)) return target.map(optionLabel);
+    if (wd.isDropdown(target)) return [];
     return target instanceof HTMLElement && !(target instanceof HTMLInputElement) ? [...target.querySelectorAll("button")].map((b) => clean(b.textContent)) : [];
   }
 
@@ -335,10 +349,10 @@
     watching = true;
   }
 
-  function notify(el) {
+  function notify(el, leaving = true) {
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
-    el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    if (leaving) el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   }
 
   // The one place the extension clicks. ctx: {kind: "option" | "open", owner: the question's own element, listbox: its menu
@@ -354,7 +368,7 @@
     if (!ctx.owner.contains(target) && !(ctx.listbox && ctx.listbox.contains(target))) return false;
     const option = target.matches("[role=option], input[type=radio]")
       || (target.matches("button") && YES_NO.test(clean(target.textContent)));
-    const opener = target.matches("input[role=combobox]") || Boolean(target.querySelector("input[role=combobox]"));
+    const opener = target.matches("input[role=combobox], button[aria-haspopup=listbox]") || Boolean(target.querySelector("input[role=combobox]"));
     if (ctx.kind === "option" ? !option : !(opener && !option)) return false;
     for (const type of ["mousedown", "mouseup", "click"]) target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
     return true;
@@ -507,6 +521,7 @@
 
   // Whether the person (or an earlier fill) already answered this control.
   function answered(target) {
+    if (wd.isMenu(target)) return wd.answered(target);
     if (Array.isArray(target)) return target.some((el) => el.checked);
     if (target instanceof HTMLInputElement && target.type === "file") return target.files.length > 0;
     if (target instanceof HTMLInputElement && target.type === "checkbox") return target.checked;
@@ -521,9 +536,10 @@
     return Boolean(target && target.querySelector("button[aria-pressed=true], button[aria-checked=true]"));
   }
 
-  async function fill(target, value, label, stop = () => false, strict = false, rule = false) {
+  async function fill(target, value, label, stop = () => false, strict = false, rule = false, asked = label, pass = {}) {
     if (Array.isArray(target)) return chooseRadio(target, value, label);
     if (!target || !target.isConnected) return false;
+    if (wd.isMenu(target)) return wd.choose(target, value, label, stop, asked, pass);
     if (target instanceof HTMLInputElement && target.getAttribute("role") === "combobox" && kindOf(target, "text") === "menu") {
       return chooseMenu(target, value, label, stop, strict);
     }
@@ -592,6 +608,7 @@
       const on = target.find((el) => el.checked);
       return on ? optionLabel(on) : "";
     }
+    if (wd.isMenu(target)) return wd.shown(target);
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return clean(target.value);
     // Two buttons pressed at once is no answer: the first one in the page is not the one that is chosen.
     const on = target ? target.querySelectorAll("button[aria-pressed=true], button[aria-checked=true]") : [];
@@ -621,13 +638,14 @@
   // candidate for the application form (a cover letter never is). vacancy: the application addresses the app knows for the
   // chosen vacancy. page: the address the plan was asked for; navigating while pending ends the reading. onlyEmpty (a
   // step that appeared later): controls already answered are skipped.
-  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, stop = () => false, strict = false, handOff } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, stop = () => false, strict = false, handOff, reading: at } = {}) {
+    const replaced = () => at !== undefined && at !== reading;  // a plan belongs to the reading that asked for it
     const results = [];
-    const attached = new Map();
+    const [attached, pass] = [new Map(), {}];  // pass.taken: the person took a Workday box over during this pass
     guard(true);
     try {
       for (const d of decisions) {
-        if (stop(d)) break; // the person took the page back, or the control is no longer the one asked about: not one more write
+        if (stop(d) || replaced()) break; // the person took the page back, or the control is no longer the one asked about: not one more write
         const target = controls.get(d.id);
         const key = (readings.get(d.id) || {}).key;
         const rule = d.origin === "regla";
@@ -649,6 +667,9 @@
           }
           if (answered(target)) continue;
         }
+        if (wd.type(target) !== (["listbox", "prompt"].find((t) => t === (entries.get(d.id) || {}).type) || "")) { results.push({ ...d, key, done: false }); continue; }  // the page reused the control for another kind
+        if (wd.isMenu(target) && answered(target)) continue;
+        if (pass.taken && (d.action === "fill" || d.action === "tick")) { results.push({ ...d, key, done: false }); continue; }  // the person has a Workday box: nothing opens or focuses another; a question already answered was skipped above
         const candidate = track && d.action === "file" && d.which === "resume";
         const owner = candidate && target ? target.form : null; // before the page hears of the file: its handlers may move it
         written = null;
@@ -658,7 +679,7 @@
         writingNow = target ? realControls(target) : [];  // this script's own events for this question are not the person's edits
         let done;
         try {
-          done = stale ? false : d.action === "fill" ? await fill(target, d.value, labels.get(d.id), () => stop(d), strict, rule)
+          done = stale ? false : d.action === "fill" ? await fill(target, d.value, labels.get(d.id), () => stop(d) || replaced(), strict, rule, d.label || labels.get(d.id), pass)
             : d.action === "tick" ? windowOnly && tick(d.id, target)
             : d.action === "off" ? windowOnly && boxIsUsable(d.id, target) && !target.checked  // «keep it off»: a box the page already ticked is the person's to settle
             : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
@@ -667,6 +688,7 @@
           if (windowOnly && target) of(key).last = stateOf(target);  // the answer after this script's own write, so a person's change back to the earlier state still counts
         }
         if (done && target && track) decided.set(target, remember(target, d, labels.get(d.id), written, nameBefore, typeBefore));
+        if (done === null) continue;  // the person answered this menu themself while Hunter waited, before any option was pressed: nothing was left undone
         results.push({ ...d, key, done });
         if (candidate && done === true && owner) attached.set(target, owner);
       }
@@ -708,9 +730,9 @@
   // Multi-step forms (Workday): when the page swaps in another step, call back
   // so it fills too. Watching never presses Save and Continue; the person does.
   function watchSteps(callback) {
-    const signature = () => [...document.querySelectorAll("input, select, textarea")]
-      .filter((el) => el.type !== "hidden" && visible(el))
-      .map((el) => el.getAttribute("data-automation-id") || el.name || el.id).join("|");
+    const signature = () => [...document.querySelectorAll("input, select, textarea, button[aria-haspopup=listbox]")]
+      .filter((el) => el.type !== "hidden" && visible(el) && (!(el instanceof HTMLButtonElement) || wd.isDropdown(el)))
+      .map((el) => wd.signature(el) ?? (el.getAttribute("data-automation-id") || el.name || el.id)).join("|");
     let last = signature();
     let timer = 0;
     let runs = 0;
@@ -939,16 +961,8 @@
         && [...c.getClientRects()].some((r) => r.width > 0 && r.height > 0)));
   const usable = (b) => visible(b) && !b.matches(":disabled") && !b.closest("[inert], [aria-disabled=true]") && !faded(b) && reachable(b);
 
-
-
-
-
-
-
-
-
   function hasForm() {
-    return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2;
+    return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2 || wd.present();
   }
 
   // Whether the person can see this control or, for a radio or checkbox the page draws its own way, its label: nothing
@@ -971,6 +985,8 @@
 
   const panelOpen = () => Boolean(document.getElementById("mi-busqueda-panel"));
 
+  const wd = globalThis.MiBusquedaWorkday({ alone, byIds, clean, labelOf, nearby, native, notify, ownText, pause, press, pressable, usable, visible });
+
   // The window's reading and the form agent's scope (form_window.js, injected by the window only): what the extension's own
   // script never needs. The getters give it the live state of this script, never a copy.
   const win = typeof globalThis.MiBusquedaWindow === "function" ? globalThis.MiBusquedaWindow({
@@ -978,5 +994,5 @@
     get applicationForm() { return applicationForm; }, get applicationPage() { return applicationPage; }, get vacancy() { return vacancy; },
     get decided() { return decided; }, typedIn, digests, labelOf, EDITABLE, IGNORE, PAGE_ERRORS, SKIP, YES_NO, agentSafe, alone, answered, clean, common, nearby, norm, optionLabel, ownLabelText, quietText, seen, usable, visible }) : { expose: {} };
 
-  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, describe, apply, mark, panel, panelOpen, hasForm, press, watchSteps, update, targetOf: (id) => controls.get(id) });
+  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, update, targetOf: (id) => controls.get(id) });
 })();

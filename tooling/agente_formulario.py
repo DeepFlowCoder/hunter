@@ -327,7 +327,7 @@ def sources(data, key, *, restricted=False, topics=None, capped=True):
     if data.get("first_name") and data.get("last_name"):
         out.append(Source("dato:full_name", "nombre_completo", "Nombre completo", value=prefill._value("full_name", data)))
     for item in [] if restricted else data.get("answers") or []:
-        if item.get("scope") not in {"all", key}:
+        if item.get("scope") not in {"all", key} or item.get("exact"):  # an answer saved from a Workday menu is read only by Workday's menus
             continue
         probe = {"label": item["question"], "name": "", "kind": "radio"}
         tag = (None if prefill.never(probe) or LEGAL.search(prefill._clean(item["question"]))

@@ -12,9 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome
+from tests.chrome_pipe import FIXTURES, Chrome
+from tests.support_form_scripts import WINDOW_JS
 
-FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
+FORM_JS = WINDOW_JS
 HOSTILE = "../formulario/hostil.html"
 
 
@@ -29,7 +30,7 @@ window.webkit = {messageHandlers: {hunter: {postMessage: (message) => {
   if (message.type === "fill") {
     const action = new URL("/jobs/1234567/applications", document.baseURI).href;
     return Promise.resolve({ok: true, company: "Hostile Co", title: "Role", agente: true, warnings: [],
-      vacancy: {destinations: [action]}, fields: [{id: "f0", label: "", action: "file", which: "resume"}, ...(window.leaveCity ? [{id: MiBusquedaForm.describe().find((f) => f.name === "q_city").id, label: "Where are you currently based?", action: "leave", note: "tuya"}] : [])],
+      vacancy: {destinations: [action]}, fields: [{id: "f0", label: "", action: "file", which: "resume"}, ...(window.leaveCity ? [{id: message.fields.find((f) => f.name === "q_city").id, label: "Where are you currently based?", action: "leave", note: "tuya"}] : [])],
       file: {name: "CV.pdf", data: "%s"}});
   }
   if (message.type === "enviar") return Promise.resolve({ok: false, quiet: true});  // no permit for this role: sending is never in play

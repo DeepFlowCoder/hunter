@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>My Information · Example Co · Workday</title></head>
+<body>
+<!-- Synthetic page modeled on a Workday application step made only of menus: buttons (aria-haspopup=listbox) whose options are drawn in a
+     role=listbox only while open. It has no form, input, textarea or select. Test data only. -->
+<div data-react id="application-form">
+<h2>My Information</h2>
+<div class="address" role="group" aria-label="Address">
+  <div class="field"><label class="label">Country/Territory</label>
+    <button type="button" id="country" aria-label="Country/Territory Select One Required" aria-haspopup="listbox" aria-expanded="false" data-automation-id="countryDropdown" data-options="Mexico|United States of America|Mexicano Land">Select One</button></div>
+  <div class="field"><label class="label">Phone Device Type</label>
+    <button type="button" id="device" aria-label="Phone Device Type Select One Required" aria-haspopup="listbox" aria-expanded="false" data-automation-id="phone-device-type" data-options="Mobile|Landline">Select One</button></div>
+  <div class="field"><label class="label">State</label>
+    <button type="button" id="state" aria-label="State Select One" aria-haspopup="listbox" aria-expanded="false" data-automation-id="addressSection_countryRegion" data-options="Nuevo Leon|Jalisco|Nuevo Leon Norte">Select One</button></div>
+</div>
+<div role="group" aria-labelledby="age-question"><div id="age-question">Are you age 18 or over?*</div>
+  <button type="button" id="age" aria-label="Select One Required" aria-haspopup="listbox" aria-expanded="false" data-options="Yes|No">Select One</button></div>
+<div class="field"><label>Month</label><button type="button" id="month" aria-label="Month Select One" aria-haspopup="listbox" aria-expanded="false" data-options="01|02">Select One</button></div>
+<button type="button" id="save-continue" data-automation-id="bottom-navigation-next-button">Save and Continue</button>
+</div>
+<script src="harness.js"></script>
+<script>
+// Workday draws a list only while its button is open and removes it once an option is chosen or another list is opened.
+function openList(host, texts, onChoose) {
+  document.querySelectorAll("ul[role=listbox]").forEach((n) => n.remove());
+  const list = document.createElement("ul");
+  list.setAttribute("role", "listbox");
+  for (const text of texts) {
+    const item = document.createElement("li");
+    item.setAttribute("role", "option");
+    item.textContent = text;
+    item.addEventListener("click", () => { onChoose(text); list.remove(); });
+    list.append(item);
+  }
+  host.after(list);  // drawn beside the control that opened it, inside the question's own container
+  return list;
+}
+for (const button of document.querySelectorAll("button[aria-haspopup=listbox]")) {
+  button.addEventListener("click", () => {
+    button.setAttribute("aria-expanded", "true");
+    openList(button, button.dataset.options.split("|"), (text) => {
+      button.textContent = text;
+      button.setAttribute("aria-label", `${button.getAttribute("aria-label").split(" Select One")[0]} ${text} Required`);
+      button.setAttribute("aria-expanded", "false");
+      window.reactState[button.id] = text;
+    });
+  });
+}
+window.keyEvents = 0;
+document.addEventListener("keydown", () => { window.keyEvents += 1; }, true);
+</script>
+</body>
+</html>

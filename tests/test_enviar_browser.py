@@ -11,9 +11,10 @@ import threading
 import pytest
 
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
+from tests.support_form_scripts import WINDOW_JS
 
 pytestmark = needs_chrome
-FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
+FORM_JS = WINDOW_JS
 SEND_JS = (EXTENSION.parent / "tooling" / "enviar_ventana.js").read_text(encoding="utf-8")
 DESTINATIONS = ["file:///jobs/1234567/applications"]
 TRACK = "track: true, vacancy: " + json.dumps({"destinations": DESTINATIONS})

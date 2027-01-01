@@ -6,6 +6,7 @@ person gave by pressing «Llenar en Hunter», once per role and page load, with 
 extension nor the phone can ask. Nothing here submits a form.
 """
 import base64
+import hashlib
 import json
 import socket
 
@@ -13,14 +14,14 @@ import pytest
 
 from tooling import app_core, formulario_ui, phone, prefill
 from tests.support_app import _db, _post_while_sending, _raw_request
-from tests.support_prefill import FIXTURES, FORM_URL, ext, pair
+from tests.support_prefill import ANA, FIXTURES, FORM_URL, ext, pair
 from tests.support_formulario_ui import PDF, credential, win
 
 RAW = json.loads((FIXTURES / "greenhouse.fields.json").read_text(encoding="utf-8"))
 
 
-def fill(running, key, load="load-1", url=FORM_URL, cred=None, main=True, confirm=None):
-    body = {"key": key, "load": load, "url": url, "main": main, "fields": RAW, **({"confirm": confirm} if confirm else {})}
+def fill(running, key, load="load-1", url=FORM_URL, cred=None, main=True, confirm=None, fields=RAW):
+    body = {"key": key, "load": load, "url": url, "main": main, "fields": fields, **({"confirm": confirm} if confirm else {})}
     return win(running.app, "/llenar/ventana/llenar", body, cred=cred or credential(running))
 
 
@@ -167,8 +168,9 @@ def test_pressing_the_button_gives_the_page_to_open_and_a_pass_only_for_a_role_b
     assert a.passes.expires(ahead) is None
     status, answer = win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
     assert status == 200 and answer["url"] == FORM_URL and answer["company"] == "Example Co"
-    window_js, form_js, bridge = answer["scripts"]
+    window_js, workday_js, form_js, bridge = answer["scripts"]
     assert window_js == (prefill.EXTENSION_DIR / "form_window.js").read_text()
+    assert workday_js == (prefill.EXTENSION_DIR / "form_workday.js").read_text()
     assert form_js == (prefill.EXTENSION_DIR / "form.js").read_text() and "HunterPuente" in bridge
     assert a.passes.expires(role) is not None
     assert "abierto en Hunter" in running.browser.get("/por-enviar")[2]
@@ -357,3 +359,125 @@ def test_workday_steps_refill_only_inside_the_load_that_took_the_pass(running, r
     win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
     assert fill(running, role, load="first", url=FORM_URL)[0] == 200
     assert fill(running, role, load="first", url=FORM_URL)[0] == 403  # only Workday repeats
+
+
+def test_workday_menus_fill_only_from_a_saved_answer_and_a_robots_field_is_never_listed(running, role, monkeypatch):
+    """The window's pass offers a Workday menu only the person's saved answer to that same question, leaves the rest to
+    them, and a field that says it is for robots is neither filled nor listed as theirs."""
+    a, cred = running.app, credential(running)
+    url = "https://example.wd1.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Engineer_JR0001"
+    monkeypatch.setattr(prefill, "match", lambda url, rows, sources: app_core.find_row(role, running.targets))
+    prefill.save_answer("State", "Nuevo Leon", "all", "choice")
+    robots = {"id": "f9", "kind": "text", "type": "text", "name": "website_confirm", "label": "This input is for robots only. Do not fill it in.", "options": []}
+    raw = json.loads((FIXTURES / "workday-menus.fields.json").read_text(encoding="utf-8")) + [robots]
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
+    status, answer = fill(running, role, url=url, fields=raw)
+    assert status == 200 and answer["system"] == "workday"
+    got = {d["label"]: d for d in answer["fields"]}
+    assert (got["State"]["action"], got["State"]["value"]) == ("fill", "Nuevo Leon")
+    assert got["Country/Territory"]["action"] == got["Phone Device Type"]["action"] == "leave"  # no datum and no saved answer: the person's
+    assert not [label for label in got if "robots" in label]
+    receipt, = prefill.receipts(app_core.find_row(role, running.targets))
+    assert not [label for label, _ in receipt["left"] if "robots" in label] and not [x for x in receipt["filled"] if "robots" in x]
+
+
+def test_saving_two_workday_questions_from_mis_datos_keeps_both_and_a_selector_of_another_portal_reads_neither(running):
+    """The Guardar button carries a pending question's own mark to its answer (`/prellenado/respuesta`): «< 10» and «> 10» stay two answers."""
+    menu = lambda n, label: {"id": n, "kind": "menu", "type": "listbox", "name": "", "label": label, "options": []}
+    fields = [menu("f1", "Teams of < 10 people?"), menu("f2", "Teams of > 10 people?")]
+    prefill.remember(fields, prefill.plan(fields, {**ANA, "answers": []}, "k", "workday"), {"key": "k", "company": "Example"}, "2026-01-01")
+    for q, answer in zip(sorted(prefill.pending(), key=lambda x: "<" not in x["question"]), ("Yes", "No")):
+        assert running.browser.post("/prellenado/respuesta", {"csrf": running.browser.csrf(), "pid": q["id"], "respuesta": answer, "alcance": "all"})[0] == 303
+    answers = prefill.load_data()["answers"]
+    assert sorted((x["question"], x["answer"]) for x in answers) == [("Teams of < 10 people?", "Yes"), ("Teams of > 10 people?", "No")]
+    select = {"id": "f3", "kind": "select", "type": "select", "name": "", "label": "Teams of < 10 people?", "options": ["Yes", "No"]}
+    assert prefill.plan([select], {**ANA, "answers": answers}, "k", "lever")[0]["action"] == "leave"
+
+
+def test_an_answer_saved_from_a_workday_menu_is_offered_to_no_other_reader_and_a_cut_question_is_never_listed():
+    """The form agent and Preparar respuestas read no record marked for a Workday menu; a menu whose label was cut is left to the person, unlisted."""
+    from tooling import agente_formulario, drafting
+    sources = lambda: [s.label for s in agente_formulario.sources(prefill.load_data(), "k") if s.label == "Do you require visa sponsorship?"]
+    prefill.save_answer("Do you require visa sponsorship?", "No", "all", "choice")
+    assert sources()  # an ordinary answer to an eligible topic is offered: only the mark explains the absence below
+    prefill.delete_answer(prefill.answer_id({"question": "Do you require visa sponsorship?", "scope": "all"}))
+    prefill.save_answer("Do you require visa sponsorship?", "No", "all", "choice", exact=True)
+    assert not sources()
+    prefill.save_answer("Experience with C#?", "No", "all", "choice", exact=True)
+    prefill.remember([{"id": "f1", "kind": "text", "type": "text", "name": "", "label": "Experience with C++?", "options": []}], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
+    assert [q["question"] for q in drafting.open_questions({"key": "k"})] == ["Experience with C++?"]
+    raw = [{"id": f"f{n}", "kind": "menu", "type": "listbox", "name": "email" if n == 1 else "", "label": "Describe your experience with " + "very " * 110 + end, "options": []} for n, end in ((1, "Python"), (2, "Rust"))]
+    fields = prefill.descriptors(raw)
+    answers = [{"question": f["label"], "answer": "Yes", "scope": "all", "kind": "choice", "exact": True} for f in fields]
+    plan = prefill.plan(fields, {**ANA, "answers": answers}, "k", "workday")
+    assert all(f["cut"] for f in fields) and [(d["action"], d["reason"]) for d in plan] == [("leave", "recortada")] * 2
+    assert all("no pude leer la pregunta completa" in d["note"].lower() and "no la guardo" in d["note"] and "Puedes guardar" not in d["note"] for d in plan)
+    prefill.remember(fields, plan, {"key": "k", "company": "Example"}, "2026-01-01")
+    assert [x["question"] for x in prefill.pending()] == ["Experience with C++?"]
+
+
+def test_a_new_ordinary_pending_row_is_never_taken_by_a_workday_menu_and_is_found_again_when_the_workday_row_goes():
+    """An ordinary selector's pending row and a Workday menu's row for «Experience with C++», in either order of visit, stay two rows."""
+    menu = {"id": "f1", "kind": "menu", "type": "listbox", "name": "", "label": "Experience with C++", "options": []}
+    select = {**menu, "kind": "select", "type": "select", "options": ["Yes", "No"]}
+    seen = lambda f: prefill.remember([f], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
+    legacy = hashlib.sha256(b"experience with c|choice").hexdigest()[:12]  # the id an earlier version gave «Experience with C++»
+    prefill._write_pending([{"id": legacy, "question": "Experience with C++", "kind": "choice", "options": [], "key": "old", "company": "Example", "seen_on": "2025-12-01"}])
+    seen(menu)
+    seen(select)
+    assert sorted(bool(x.get("exact")) for x in prefill.pending()) == [False, True] and len({x["id"] for x in prefill.pending()}) == 2
+    prefill.drop_pending(next(x["id"] for x in prefill.pending() if x.get("exact")))
+    seen(select)
+    assert [x.get("exact") for x in prefill.pending()] == [None]
+    seen(menu)
+    prefill.drop_pending(next(x["id"] for x in prefill.pending() if not x.get("exact")))
+    seen(select)
+    seen(select)
+    assert sorted(bool(x.get("exact")) for x in prefill.pending()) == [False, True]
+    assert len({x["id"] for x in prefill.pending()}) == 2
+    prefill._write_pending([])
+    seen(select)
+    seen(menu)
+    assert sorted(bool(x.get("exact")) for x in prefill.pending()) == [False, True]
+
+
+def test_an_earlier_ordinary_pending_text_question_is_updated_when_it_returns_with_another_accent():
+    """Outside Workday's menus the earlier version updated «Área preferida» when «Area preferida» came back; it still does, from an unmarked row."""
+    legacy = hashlib.sha256(b"area preferida|text").hexdigest()[:12]
+    prefill._write_pending([{"id": legacy, "question": "\u00c1rea preferida", "kind": "text", "options": [], "key": "old", "company": "Example", "seen_on": "2025-12-01"}])
+    field = {"id": "f1", "kind": "text", "type": "text", "name": "", "label": "Area preferida", "options": []}
+    prefill.remember([field], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
+    assert [(x["id"], x["question"]) for x in prefill.pending()] == [(legacy, "Area preferida")]
+
+
+def test_an_earlier_text_pending_question_keeps_its_row_when_it_returns_with_a_required_mark():
+    """The earlier version kept «Preferred shift» one row when the page showed «Preferred shift (required)»; it still does."""
+    legacy = hashlib.sha256(b"preferred shift|text").hexdigest()[:12]
+    prefill._write_pending([{"id": legacy, "question": "Preferred shift", "kind": "text", "options": [], "key": "old", "company": "Example", "seen_on": "2025-12-01"}])
+    field = {"id": "f1", "kind": "text", "type": "text", "name": "", "label": "Preferred shift (required)", "options": []}
+    prefill.remember([field], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
+    assert [(x["id"], x["question"]) for x in prefill.pending()] == [(legacy, "Preferred shift (required)")]
+
+
+@pytest.mark.parametrize("old, clean, new", [("Preferred shift", "preferred shift", "Preferred shift (required)"),
+                                             ("\u00bfQu\u00e9 turno prefieres?", "que turno prefieres", "\u00bfQu\u00e9 turno prefieres? (required)"),
+                                             ("Turno", "turno", "Turno (requerido)"), ("Preferred shift", "preferred shift", "Preferred shift Required")])
+def test_an_earlier_ordinary_choice_pending_question_keeps_its_row_when_the_page_adds_a_required_mark(old, clean, new):
+    """A selector pending before the update (Day or Night) stays one row, with its id, when the page adds a presentation mark."""
+    legacy = hashlib.sha256(f"{clean}|choice".encode()).hexdigest()[:12]
+    prefill._write_pending([{"id": legacy, "question": old, "kind": "choice", "options": ["Day", "Night"], "key": "old", "company": "Example", "seen_on": "2025-12-01"}])
+    field = {"id": "f1", "kind": "select", "type": "select", "name": "", "label": new, "options": ["Day", "Night"]}
+    prefill.remember([field], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
+    assert [(x["id"], x["question"]) for x in prefill.pending()] == [(legacy, new)]
+
+
+def test_a_workday_menu_seen_first_after_the_update_leaves_an_earlier_ordinary_selector_row_with_its_options_and_id():
+    """The row an earlier version listed for a selector (Day or Night) stays that selector's; Workday's same-worded menu, which has no options, gets its own."""
+    legacy = hashlib.sha256(b"preferred shift|choice").hexdigest()[:12]
+    prefill._write_pending([{"id": legacy, "question": "Preferred shift", "kind": "choice", "options": ["Day", "Night"], "key": "old", "company": "Example", "seen_on": "2025-12-01"}])
+    menu = {"id": "f1", "kind": "menu", "type": "listbox", "name": "", "label": "Preferred shift", "options": []}
+    select = {"id": "f1", "kind": "select", "type": "select", "name": "", "label": "Preferred shift", "options": ["Day", "Night"]}
+    for field in (menu, select):
+        prefill.remember([field], [{"id": "f1", "action": "leave", "reason": "desconocida"}], {"key": "k", "company": "Example"}, "2026-01-01")
+    rows = {bool(x.get("exact")): x for x in prefill.pending()}
+    assert len(prefill.pending()) == 2 and rows[False]["id"] == legacy and rows[False]["options"] == ["Day", "Night"] and rows[True]["id"] != legacy

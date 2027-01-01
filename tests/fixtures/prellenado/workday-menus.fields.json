@@ -1,0 +1,58 @@
+[
+ {
+  "id": "f0",
+  "kind": "text",
+  "type": "text",
+  "name": "legalNameSection_firstName",
+  "label": "First Name",
+  "options": []
+ },
+ {
+  "id": "f1",
+  "kind": "menu",
+  "type": "prompt",
+  "name": "searchBox",
+  "label": "How Did You Hear About Us?",
+  "options": []
+ },
+ {
+  "id": "f2",
+  "kind": "menu",
+  "type": "prompt",
+  "name": "searchBox",
+  "label": "Country Phone Code",
+  "options": []
+ },
+ {
+  "id": "f4",
+  "kind": "menu",
+  "type": "listbox",
+  "name": "countryDropdown",
+  "label": "Country/Territory",
+  "options": []
+ },
+ {
+  "id": "f5",
+  "kind": "menu",
+  "type": "listbox",
+  "name": "phone-device-type",
+  "label": "Phone Device Type",
+  "options": []
+ },
+ {
+  "id": "f6",
+  "kind": "menu",
+  "type": "listbox",
+  "name": "addressSection_countryRegion",
+  "label": "State",
+  "options": []
+ },
+ {
+  "id": "f7",
+  "kind": "menu",
+  "type": "listbox",
+  "name": "age",
+  "label": "Are you age 18 or over?*",
+  "options": []
+ }
+]

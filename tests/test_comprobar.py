@@ -13,9 +13,10 @@ from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
 from tests.support_prefill import ANA, FORM_URL, fields
 from tests.support_comprobar import (PANEL, WATCH, panel_node, press, send_by_hand, shown_sentence, panel_texts, panel_texts_after, panel_sentence, UPLOAD_LOSSES)
 from tooling import prefill
+from tests.support_form_scripts import WINDOW_JS
 
 pytestmark = needs_chrome
-FORM_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
+FORM_JS = WINDOW_JS
 BRIDGE_JS = (EXTENSION.parent / "tooling" / "puente_ventana.js").read_text(encoding="utf-8")
 LEVER_RADIO = "Are you legally authorized to work in Mexico?"
 

@@ -25,10 +25,10 @@ from tooling import app_core
 from tests.chrome_pipe import EXTENSION, FIXTURES, Chrome, needs_chrome
 from tests.support_app import _key
 from tests.support_prefill import ANA, FORM_URL, fields
+from tests.support_form_scripts import EXTENSION_JS, WINDOW_JS
 
 pytestmark = needs_chrome
-FORM_JS = (EXTENSION / "form.js").read_text(encoding="utf-8")  # all the extension loads
-WINDOW_JS = "\n".join((EXTENSION / name).read_text(encoding="utf-8") for name in ("form_window.js", "form.js"))  # the window injects both, in this order
+FORM_JS = EXTENSION_JS
 PDF = b"%PDF-1.4 synthetic cv for tests\n"
 FILE = {"name": "CV_Ana_Ficticia.pdf", "data": base64.b64encode(PDF).decode()}
 NOTE_PDF = b"%PDF-1.4 synthetic cover note\n"
@@ -67,12 +67,12 @@ def test_describe_reads_labels_and_options_never_values(chrome, system):
 
 @pytest.mark.parametrize("world", ["page", "content-script"])
 def test_a_page_element_named_like_the_windows_script_does_not_stop_the_extension_script_loading(chrome, world):
-    """Intent (the extension loads form.js alone, manifest.json): a page element with the id of the window's optional script
+    """Intent (the extension loads form_workday.js and form.js, never form_window.js: manifest.json): a page element with the id of the window's optional script
     reaches the window by its name; it must not be taken for that script, and the extension's reading must still work."""
     page = chrome.open((FIXTURES / "greenhouse.html").as_uri())
     context = page.isolated() if world == "content-script" else None
     try:
-        page.eval("document.body.insertAdjacentHTML('beforeend', '<div id=MiBusquedaWindow></div><img name=MiBusquedaWindow>')")
+        page.eval("document.body.insertAdjacentHTML('beforeend', '<div id=MiBusquedaWindow></div><img name=MiBusquedaWindow><div id=MiBusquedaWorkday></div><img name=MiBusquedaWorkday>')")
         page.eval(FORM_JS, context)
         assert page.eval("MiBusquedaForm.describe().length > 0", context)
         assert page.eval("typeof MiBusquedaForm.inspect", context) == "undefined"

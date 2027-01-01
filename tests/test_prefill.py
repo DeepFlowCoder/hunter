@@ -10,7 +10,7 @@ import urllib.parse
 import pytest
 import yaml
 
-from tooling import app as appmod, applications, career_sites, documents, drafting, phone, prefill
+from tooling import app as appmod, applications, career_sites, documents, drafting, phone, prefill, respuestas_datos
 from tooling import app_core
 from tests.support_app import Browser, _post_while_sending
 from tests.support_discover import TODAY
@@ -722,7 +722,7 @@ def test_the_worker_injects_only_after_the_press_and_only_into_an_https_page_tha
     assert out["press1"]["ok"] is True
     for tab in "2345678":
         assert "Solo lleno páginas https" in out["press" + tab]["error"], tab
-    assert seen["injected"] == [{"target": {"tabId": 1}, "files": ["form.js", "content.js"]}]
+    assert seen["injected"] == [{"target": {"tabId": 1}, "files": ["form_workday.js", "form.js", "content.js"]}]
     assert out["afterClick"]["ok"] is True
     (path, body), = seen["fetched"]  # the one fill after the press: no value was asked for before it or elsewhere
     assert path.endswith("/llenar/valores") and body["pagina"] is True and body["role"] == "k1"
@@ -745,6 +745,7 @@ def test_extension_code_never_submits_opens_linkedin_or_clicks_outside_the_one_h
                           "linkedin.com/", "window.open", "location.href =", "location.assign", "PointerEvent",
                           "initMouseEvent", "TouchEvent", "execCommand"):
             assert forbidden not in text, (name, forbidden)
+        assert "(?<" not in text, name  # a look-behind keeps WebKit before Safari 16.4 from loading the whole script
         # Only the worker injects, and only for the tab the person pressed Llenar on (see the worker probe above).
         assert ("executeScript" in text) == (name == "worker.js"), name
         if name != "form.js":
@@ -761,8 +762,11 @@ def test_extension_code_never_submits_opens_linkedin_or_clicks_outside_the_one_h
         'new Event("input", { bubbles: true })', 'new Event("change", { bubbles: true })',
         'new FocusEvent("focusout", { bubbles: true })']
     refused = re.search(r"const REFUSED = (.*);", form)[1]
-    assert all(word in refused for word in ("submit", "apply", "next", "continue", "save"))
+    assert all(word in refused for word in ("submit", "apply", "next", "continue", "save", "add", "review"))
+    # A Workday menu button opens only through the helper and only as a labelled question's own list; no other click path reaches it.
+    assert helper.count("button[aria-haspopup=listbox]") == 1 and "opener && !option" in helper
     assert "REFUSED.test(" in helper and "REFUSED.test(" in ticker
+    assert re.search(r"const ROBOTS = /(.*)/i;", form)[1] == respuestas_datos.ROBOTS.pattern  # one set of words for the page and for the server
     assert 'addEventListener("submit", block, true)' in form
     assert "fetch(" not in form and "fetch(" not in sources["content.js"] and "fetch(" not in sources["popup.js"]
     worker = sources["worker.js"]

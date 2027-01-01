@@ -32,7 +32,7 @@
         "https://jobs.softtek.com/*"
       ],
       "exclude_matches": ["*://*.linkedin.com/*"],
-      "js": ["form.js", "content.js"],
+      "js": ["form_workday.js", "form.js", "content.js"],
       "all_frames": true,
       "run_at": "document_idle"
     }
