@@ -407,10 +407,9 @@
   // A form whose own submit control or heading says it signs in (a secondary «Already applied? Sign in» link inside an application form is neither).
   const SIGN_IN = /^\s*(?:sign[ -]?in|log[ -]?in|iniciar sesi[oó]n|inicia sesi[oó]n|entrar|ingresar|acceder)(?![\p{L}\p{N}])/iu;
   const shown = (el) => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
-  // The same control words as the sign-in script's text(): none for a control named by reference, an input with no value of its own or an aria-label that contradicts what it shows.
-  const label = (c) => { if (c.hasAttribute("aria-labelledby") || (c.tagName === "INPUT" && !c.hasAttribute("value"))) return "";
-    const words = String(c.tagName === "INPUT" ? c.value : c.innerText || "").replace(/\s+/g, " ").trim(); const aria = String(c.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
-    return aria && words && aria.toLowerCase() !== words.toLowerCase() ? "" : aria || words; };
+  // A visible submit that shows sign-in words is reason enough to stop the ordinary fill, even when its accessible name is disputed: the
+  // sign-in script then refuses to press it (its text()) and the form stays the person's. Only the words it shows count, never a hidden span.
+  const label = (c) => String(c.tagName === "INPUT" ? c.value : c.innerText || "").replace(/\s+/g, " ").trim();
   const signInAction = (form) => [...form.elements].some((c) => c.type === "submit" && shown(c) && SIGN_IN.test(label(c)))
     || [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].some((h) => SIGN_IN.test(h.innerText || "") && shown(h) && (h.nextElementSibling === form || h.closest("form") === form));
   const signals = () => {

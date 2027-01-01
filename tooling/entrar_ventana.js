@@ -88,7 +88,7 @@ function purpose(el) {
 }
 // A field Hunter may write into: visible, awake, readable and not set aside for robots by its name, its label or the words around it.
 function usable(el) {
-  return visible(el) && !el.disabled && !el.readOnly && el.tabIndex !== -1 && !unreadable(el) && !decoy(el);
+  return visible(el) && !el.matches(":disabled") && !el.readOnly && el.tabIndex !== -1 && !unreadable(el) && !decoy(el);
 }
 // A field the page itself names as meant for robots (or a trap by its name): never the person's account, never filled.
 function decoy(el) {
@@ -149,8 +149,8 @@ function signInButton(pw) {
   const form = pw.form;
   if (!form || !sendsHere(form)) return null;
   const found = [...form.elements]  // also the buttons attached to it from outside the tag
-    .filter((el) => (el.tagName === "BUTTON" || (el.tagName === "INPUT" && ["submit", "button"].includes(el.type))) && el.form === form
-      && shown(el) && !el.disabled && SIGN_IN.test(text(el)));
+    .filter((el) => (el.tagName === "BUTTON" ? el.type !== "reset" : (el.tagName === "INPUT" && ["submit", "button"].includes(el.type))) && el.form === form
+      && visible(el) && !el.matches(":disabled") && SIGN_IN.test(text(el)));
   return found.length === 1 && sendsHere(found[0]) ? found[0] : null;
 }
 // One create-account form: two new-password fields of the same POST form (a page with no such form leaves it to the person),
@@ -168,7 +168,7 @@ function createPair(pws) {
   const senders = [...form.elements, ...document.querySelectorAll("input[type=image]")].filter((el) => el.form === form
     && ((el.tagName === "BUTTON" && el.type !== "button" && el.type !== "reset") || (el.tagName === "INPUT" && ["submit", "image"].includes(el.type))));
   if (!senders.length || senders.some((el) => !sendsHere(el))) return null;
-  const creates = senders.filter((el) => shown(el) && CREATE.test(text(el)));
+  const creates = senders.filter((el) => visible(el) && !el.matches(":disabled") && CREATE.test(text(el)));
   return mail && mail.form === form && (marked || creates.length) ? { root, mail } : null;
 }
 function describe() {

@@ -475,11 +475,12 @@ def test_an_application_form_with_a_postal_code_and_a_far_sign_in_link_is_filled
 @pytest.mark.parametrize("edit,signs_in", [
     ("go.innerHTML = '<span style=display:none>Sign In </span>Submit'", False),
     ("go.setAttribute('value', 'Sign In'); go.textContent = 'Submit'", False),
-    ("document.body.insertAdjacentHTML('beforeend', '<span id=nm>Submit</span>'); go.setAttribute('aria-labelledby', 'nm'); go.textContent = 'Sign In'", False),
+    ("document.body.insertAdjacentHTML('beforeend', '<span id=nm>Submit</span>'); go.setAttribute('aria-labelledby', 'nm'); go.textContent = 'Sign In'", True),
+    ("go.setAttribute('aria-label', 'Submit'); go.textContent = 'Sign In'", True),
     ("go.outerHTML = '<input id=go type=submit>'", False),
     ("go.textContent = 'Sign In'", True),
 ])
-def test_a_submit_is_a_sign_in_action_only_by_the_words_it_shows_so_the_ordinary_fill_starts_or_the_window_looks(entrar_chrome, edit, signs_in):
+def test_a_submit_showing_sign_in_words_stops_the_ordinary_fill_whatever_its_accessible_name_and_one_showing_none_lets_it_start(entrar_chrome, edit, signs_in):
     page, _ = open_page(entrar_chrome, "entrar-dos-pasos.html")
     page.eval("document.querySelector('h1').remove(); document.getElementById('f').insertAdjacentHTML('afterbegin', '<label>Full name <input name=full_name type=text></label>'); "
               "const go = document.getElementById('go'); " + edit)

@@ -262,6 +262,21 @@ def test_a_disabled_password_and_an_unreadable_email_of_another_form_never_silen
     assert holds
 
 
+@pytest.mark.parametrize("edit,creates", [
+    ("void 0", True),
+    ("go.outerHTML = '<input id=go type=image aria-label=\"Create Account\" src=data:,>'", False),
+    ("go.outerHTML = '<input id=go type=submit aria-label=\"Create Account\">'", False),
+    ("go.style.opacity = '0'", False),
+    ("go.outerHTML = '<fieldset disabled><button id=go type=submit>Create Account</button></fieldset>'", False),
+])
+def test_an_account_the_page_identifies_only_by_its_button_needs_a_button_whose_label_is_unambiguous_visible_and_enabled(entrar_chrome, edit, creates):
+    page, world = open_page(entrar_chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.querySelectorAll('[autocomplete=new-password]').forEach((i) => i.removeAttribute('autocomplete')); "
+              "const go = document.getElementById('go'); " + edit)
+    holds = (run(page, world, "proponer")["resultado"] == "propuesta") == creates
+    assert holds
+
+
 def test_a_password_the_page_flags_as_a_decoy_never_gives_its_form_an_account_in_doubt(entrar_chrome):
     page, world = open_page(entrar_chrome, "entrar-base.html")
     page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=g><input type=email name=nm aria-labelledby=gone><input type=password name=honeypot_pw></form>')")
@@ -275,8 +290,10 @@ def test_a_password_the_page_flags_as_a_decoy_never_gives_its_form_an_account_in
     ("go.innerHTML = 'Sign <span style=display:none>In</span>'", "sin_boton"),
     ("go.setAttribute('aria-label', 'Submit')", "sin_boton"),
     ("document.body.insertAdjacentHTML('beforeend', '<span id=nm>Submit</span>'); go.setAttribute('aria-labelledby', 'nm')", "sin_boton"),
-    ("go.outerHTML = '<input id=go type=submit>'", "sin_boton"),
-    ("go.outerHTML = '<input id=go type=image alt=\"Sign In\" src=data:,>'", "sin_boton"),
+    ("go.outerHTML = '<input id=go type=submit aria-label=\"Sign In\">'", "sin_boton"),
+    ("go.style.opacity = '0'", "sin_boton"),
+    ("go.type = 'reset'", "sin_boton"),
+    ("go.outerHTML = '<fieldset disabled><button id=go type=submit>Sign In</button></fieldset>'", "sin_boton"),
     ("go.setAttribute('value', 'Submit')", "entrar"),
 ])
 def test_a_button_is_judged_by_the_words_it_shows_never_by_its_submit_value(entrar_chrome, edit, expected):
@@ -290,3 +307,12 @@ def test_a_button_is_judged_by_the_words_it_shows_never_by_its_submit_value(entr
         assert holds
         holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
         assert holds
+
+
+def test_a_password_disabled_by_its_fieldset_is_no_field_to_type_into(entrar_chrome):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("const pw = document.getElementById('pw'); const fs = document.createElement('fieldset'); fs.disabled = true; pw.replaceWith(fs); fs.append(pw)")
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] != "entro"
+    assert holds
+    holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
+    assert holds
