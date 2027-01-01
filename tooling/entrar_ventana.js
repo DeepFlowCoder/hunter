@@ -183,12 +183,15 @@ function rules(pws, root) {
   const ids = new Set(pws.flatMap((pw) => String(pw.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)));
   const elements = [...ids].map((id) => document.getElementById(id)).filter((el) => el && shown(el));
   // The visible labels of the two password fields are their own words too, inside the form or outside it; each element counts once.
-  const labels = [...new Set(pws.flatMap((pw) => [...(pw.labels || [])]))].filter((el) => shown(el));
+  const byName = pws.flatMap((pw) => String(pw.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)));
+  const labels = [...new Set([...pws.flatMap((pw) => [...(pw.labels || [])]), ...byName])].filter((el) => el && shown(el));
   const owned = [...new Set([...elements, ...labels])];
   const described = elements.map((el) => String(el.innerText || ""));
   // A label that only names the field («Confirm password *») says nothing to check; anything else in it is a condition.
   const NAMING = /\b(?:confirm\w*|repeat|re-?enter|re-?type|verify|create|choose|enter|current|confirmar|repetir|repite|nueva|crear|elige|escribe|verificar)\b/gi;
-  const named = labels.map((el) => String(el.innerText || "").replace(/([A-Za-z])\s*\*+\s*$/, "$1").replace(NAMING, " "));
+  // The required-field marker is dropped only where the text before any colon merely names the field; an instruction keeps every sign.
+  const nameOnly = (text) => !unaccountedLine(text.split(":")[0].replace(/\*/g, " ").replace(NAMING, " "), true);
+  const named = labels.map((el) => { const text = String(el.innerText || ""); return (nameOnly(text) ? text.replace(/\*/g, " ") : text).replace(NAMING, " "); });
   const whole = [String(root.innerText || ""), ...owned.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
   // Text that belongs to another control (the label or description of an attachment, a checkbox, any field that is not one of the
   // two passwords) is that control's: each such element takes away one occurrence of each of its lines from the form's text, so the
@@ -202,8 +205,12 @@ function rules(pws, root) {
     for (const node of own) {
       if (counted.has(node) || !root.contains(node) || owned.includes(node) || !shown(node)) continue;
       counted.add(node);
-      for (const line of String(node.innerText || "").split("\n")) if (line.trim()) foreign.set(line.trim(), (foreign.get(line.trim()) || 0) + 1);
     }
+  }
+  // Words seen once are taken away once: an element inside another taken-away element (a label holding the span it also points to) adds nothing.
+  for (const node of counted) {
+    if ([...counted].some((other) => other !== node && other.contains(node))) continue;
+    for (const line of String(node.innerText || "").split("\n")) if (line.trim()) foreign.set(line.trim(), (foreign.get(line.trim()) || 0) + 1);
   }
   const mine = new Set();
   for (const node of owned) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) mine.add(line.trim());

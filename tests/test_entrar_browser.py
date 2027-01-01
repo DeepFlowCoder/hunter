@@ -820,3 +820,23 @@ def test_a_description_shared_by_two_other_controls_and_a_hidden_label_take_noth
         clave = run(page, world, "proponer").get("clave", "")
         fine = "*" in clave and all(c.isalnum() or c == "*" for c in clave)
         assert fine, how
+
+
+def test_words_seen_once_are_taken_away_once_a_password_named_by_a_label_elsewhere_reads_it_and_a_field_name_is_no_rule_wherever_its_marker_sits(chrome):
+    page, world = open_page(chrome, "entrar-crear.html")  # an attachment's label holds the span it also points to as its description; the password's own rule says the same
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+              "'<label style=display:block>CV <span id=sp>At most 13 characters</span> <input type=file aria-describedby=sp></label><p>At most 13 characters</p>')")
+    clave = run(page, world, "proponer").get("clave", "")
+    bound = 12 <= len(clave) <= 13
+    assert bound
+    page, world = open_page(chrome, "entrar-crear.html")  # a visible rule outside the form that the password names as its label
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.body.insertAdjacentHTML('beforeend', '<p id=rl>A tilde (~)</p>'); "
+              "document.getElementById('pw').setAttribute('aria-labelledby', 'rl')")
+    holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert holds
+    for name in ["* Password", "Password *", "Password*", "Confirm password: *"]:
+        page, world = open_page(chrome, "entrar-crear.html")
+        page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').id = 'pwx'; "
+                  "document.getElementById('go').insertAdjacentHTML('beforebegin', " + json.dumps(f"<label for=pwx style=display:block>{name}</label>") + ")")
+        offered = run(page, world, "proponer").get("resultado") == "propuesta"
+        assert offered, name
