@@ -338,6 +338,16 @@ def test_the_window_bridge_asks_for_a_sign_in_a_code_a_captcha_and_a_create_acco
     page.eval(BRIDGE)
     page.eval("new Promise((done) => setTimeout(done, 700))", wait=True)
     assert page.eval("window.asked") == []
+    page, _ = open_page(entrar_chrome, "entrar-dos-pasos.html")  # the same link in a form whose email declares itself: one criterion for every candidate
+    page.eval("document.querySelector('h1').remove(); document.getElementById('f').insertAdjacentHTML('afterbegin', '<a href=#>Already applied? Sign in</a>')")
+    page.eval(NATIVE)
+    page.eval(WINDOW_JS)
+    page.eval(BRIDGE)
+    page.eval("new Promise((done) => setTimeout(done, 700))", wait=True)
+    assert page.eval("window.asked") == []
+    page, _ = open_page(entrar_chrome, "entrar-dos-pasos.html")  # a submit input that says Sign In by its value alone is the form's own action
+    page.eval("document.querySelector('h1').remove(); document.getElementById('go').outerHTML = '<input type=submit value=\"Sign In\">'")
+    assert looks(page).eval("window.asked") == ["pedir"]
     page, _ = open_page(entrar_chrome, "entrar-codigo.html")
     assert looks(page).eval("window.asked") == ["pedir"]  # a code prompt without a password still gets one look
     page, _ = open_page(entrar_chrome, "entrar-crear.html")

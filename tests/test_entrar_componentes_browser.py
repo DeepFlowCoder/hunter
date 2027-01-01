@@ -45,7 +45,8 @@ def test_a_sign_in_field_whose_notice_a_component_may_show_or_a_reference_cannot
     else:
         page.eval("const h = document.createElement('div'); h.attachShadow({mode: 'open'}).innerHTML = '<slot></slot>'; "
                   "document.getElementById('f').append(h); h.append(document.getElementById('email'))")
-    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] in ("sin_campo", "dos_pasos")
+    got = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"]
+    holds = got == "cuenta_incierta" if how == "host" else got in ("sin_campo", "dos_pasos")  # an unreadable email of the sign-in itself gets its line
     assert holds
     holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
     assert holds
@@ -61,7 +62,7 @@ def test_a_visible_code_field_is_a_challenge_even_when_it_cannot_be_typed_into(e
     assert holds
 
 
-@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("Contraseña nueva; escribe *", False), ("Password must contain a digit; add a tilde (~)", False), ("Password must contain a digit", True), ("Password must be uppercase", False), ("Password must be uppercase with at least one digit", False), ("Password must be uppercase and contain a digit", False), ("Password must contain a digit and be uppercase", False), ("Contraseña en mayúsculas", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
+@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("Contraseña nueva; escribe *", False), ("Password must contain a digit; add a tilde (~)", False), ("Password must contain a digit", True), ("Password must be uppercase", False), ("Password must be a number", False), ("Password must be uppercase with at least one digit", False), ("Password must be uppercase and contain a digit", False), ("Password must contain a digit and be uppercase", False), ("Contraseña en mayúsculas", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
 def test_a_password_instruction_outside_a_list_is_never_left_unchecked_and_a_plain_field_name_is_no_instruction(entrar_chrome, sentence, offered):
     page, world = open_page(entrar_chrome, "entrar-crear.html")
     page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('afterbegin', '<p>{sentence}</p>')")
@@ -198,7 +199,7 @@ def test_an_account_that_is_present_but_not_writable_is_no_second_step_and_a_pag
     assert held
     untouched = page.eval("document.getElementById('email').value") == "otra@example.com" and page.eval("document.getElementById('pw').value") == "" \
         and (page.eval("window.pressed") or 0) == 0
-    assert untouched  # the email that was there stays, nothing is typed and nothing pressed
+    assert untouched
     page, world = open_page(entrar_chrome, "entrar-base.html")
     page.eval("document.getElementById('email').remove()")
     held = run(page, world, "leer")["tipo"] == "dos_pasos"
@@ -230,3 +231,11 @@ def test_an_email_field_whose_words_cannot_be_read_leaves_the_whole_sign_in_manu
     held = got.get("resultado") != "entro" and (page.eval("window.pressed") or 0) == 0
     assert held
     assert all(not v for v in values(page).values())
+
+
+def test_an_unreadable_email_of_another_form_never_silences_a_sign_in_that_is_fine(entrar_chrome):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("document.body.insertAdjacentHTML('beforeend', '<form id=news><input id=nm type=email name=nm aria-labelledby=gone></form>')")
+    got = run(page, world, "leer")["tipo"]
+    holds = got == "entrar"
+    assert holds

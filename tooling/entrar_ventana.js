@@ -167,9 +167,15 @@ function describe() {
   const pws = passwords();
   if (codePrompt()) return { tipo: "codigo" };
   // A sign-in field whose words cannot be verified is not an absent field: the whole sign-in is the person's, whichever other field is readable.
-  const doubt = [...document.querySelectorAll("input")].some((el) => visible(el) && unreadable(el) && (el.type === "password"
-    || (["text", "email", "tel", ""].includes(el.type) && (el.type === "email" || ["username", "email"].includes(purpose(el)) || /user|email|correo|login/i.test(`${el.name} ${el.id}`)))));
+  const signForms = new Set([...document.querySelectorAll("input[type=password]")].filter(visible).map((el) => el.form).filter(Boolean));
+  const accountLike = (el) => ["text", "email", "tel", ""].includes(el.type) && (el.type === "email" || ["username", "email"].includes(purpose(el)) || /user|email|correo|login/i.test(`${el.name} ${el.id}`));
+  // Only the sign-in's own form can put it in doubt: an unreadable field of another form (a newsletter's) is none of its business.
+  const passwordDoubt = [...document.querySelectorAll("input")].some((el) => el.type === "password" && visible(el) && unreadable(el));
+  const accountDoubt = [...document.querySelectorAll("input")].some((el) => el.form && signForms.has(el.form) && visible(el) && unreadable(el) && accountLike(el));
+  const doubt = passwordDoubt || accountDoubt;
   if ((pws.length || doubt) && errorShown()) return { tipo: "error" };
+  // An email field of the sign-in that cannot be identified gets its line; an unreadable password field stays the person's, quietly.
+  if (accountDoubt) return { tipo: "cuenta_incierta" };
   if (doubt) return { tipo: "ninguno" };
   // A password field whose form shows no email field is the later step of a sign-in by stages: it is the person's.
   if (pws.length === 1 && pws[0].form && !userField(pws[0].form)) return { tipo: accountFields(pws[0].form).length ? "cuenta_incierta" : "dos_pasos" };
@@ -200,6 +206,8 @@ const FILLER = /^(?:a|an|or|of|to|in|be|is|it|as|by|on|password|passwords|must|s
 // visible Create Account button, once per button, is left out.
 // A word of the filler that names what a password holds is a condition, not glue: what no rule of the line consumed stays unaccounted.
 const CONTENT = /^(?:uppercase|lowercase|upper|lower|letters?|numbers?|digits?|special|symbols?|characters?|chars?|may[uú]sculas?|min[uú]sculas?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|especial(?:es)?|letras?|car[aá]cter|caracteres?)$/i;
+// «must be a number» says what the password is, not what it holds: a claim Hunter does not check, whatever rule sits beside it.
+const IS_A = /\b(?:be|is|are|ser|es|sea)\s+(?:an?|un|una)\s+(?:uppercase|lowercase|upper|lower|capital)?\s*(?:letter|character|number|digit|numeral|symbol|special|may[uú]scula|min[uú]scula|n[uú]mero|d[ií]gito|s[ií]mbolo|car[aá]cter)/;
 const OPENS = /(?:requirements?|requisitos?)\s*:?\s*$|:\s*$/i;
 function unaccounted(words, captions = new Map()) {
   // "waiting": the opener was read and nothing of its list yet, so a blank line between them (a paragraph break) does not end it.
@@ -236,6 +244,7 @@ function unaccountedLine(line, inBlock) {
     if (plain && !/password|contrase[ñn]a/i.test(line)) return false;
     if (plain && isName(line)) return false;
     const original = line.toLowerCase();
+    if (IS_A.test(original)) return true;
     let rest = original;
     for (const known of KNOWN) rest = rest.replace(known, " ");
     const left = rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).filter(Boolean);

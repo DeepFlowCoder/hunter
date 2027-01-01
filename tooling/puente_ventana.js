@@ -400,20 +400,13 @@
 
   // One reading of the sign-in signals of the page, shared by the ordinary fill and the sign-in look: a password field, a code
   // prompt, a captcha, or the email-only first step of a sign-in. Whichever shows, the page is the person's (or the sign-in
-  // script's), never the ordinary fill's. The first step is told by its own form (its fields and its words), never by a
-  // «Sign in» heading elsewhere on a page whose form is an ordinary one.
+  // script's), never the ordinary fill's. The first step is told by its own form: its own submit control or the heading right before it says it signs in.
   const CODE_FIELD = /otp|one[-_ ]?time|verification|verify[-_ ]?code|c[oó]digo|2fa|mfa|totp|passcode/i;
   const NOT_AUTH = /postal|zip|post[-_ ]?code|area|country|promo|coupon|referral/i;  // a postal or promotional code is no sign-in code
   const authCode = (name) => CODE_FIELD.test(name) && !NOT_AUTH.test(name);
-  // The words of the form and of the heading right before it: never a menu or a link elsewhere on the page.
-  const around = (form) => {
-    let text = String(form.innerText || "");
-    for (let node = form.previousElementSibling, step = 0; node && step < 2 && /^H[1-6]$/.test(node.tagName); node = node.previousElementSibling, step++) text = `${node.innerText || ""} ${text}`;
-    return text.slice(0, 1500);
-  };
   // A form whose own submit control or heading says it signs in (a secondary «Already applied? Sign in» link inside an application form is neither).
   const SIGN_IN = /^\s*(?:sign[ -]?in|log[ -]?in|iniciar sesi)/i;
-  const signInAction = (form) => [...form.elements].some((c) => (c.tagName === "BUTTON" || c.type === "submit") && SIGN_IN.test(c.value || c.textContent || ""))
+  const signInAction = (form) => [...form.elements].some((c) => c.type === "submit" && c.getBoundingClientRect().width > 0 && SIGN_IN.test(c.tagName === "INPUT" ? c.value : c.textContent || ""))
     || [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].some((h) => SIGN_IN.test(h.textContent) && h.nextElementSibling === form);
   const signals = () => {
     const box = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -434,9 +427,9 @@
         return el.isConnected && s.display !== "none" && s.visibility !== "hidden" && !el.closest(".grecaptcha-badge") && r.width >= 100 && r.height >= 50; });
     const staged = !password && fields.some((el) => /^(email|text)$/.test(el.type) && el.form
       && (["username", "email"].includes(purposeOf(el)) || (!purposeOf(el) && /user|email|correo|login/i.test(`${el.name} ${el.id}`))
-        || (!purposeOf(el) && el.type === "email" && signInAction(el.form)))
+        || (!purposeOf(el) && el.type === "email"))
       && [...el.form.elements].filter((other) => other.tagName === "INPUT" && box(other)).length <= 3
-      && /sign[ -]?in|log[ -]?in|iniciar sesi/i.test(around(el.form)));
+      && signInAction(el.form));
     return { fields, password, code, captcha, staged, otp };
   };
   // The ordinary fill starts only when none of those shows, at the start and at every later step (Workday's watcher too).
