@@ -1220,6 +1220,13 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
                 registro["trasEditar"] = await estado()
                 registro["apodoTrasEditar"] = await jsF("document.getElementById('nick').value")
             } else {
+                if caso == "sin-cambio" {
+                    // The stop line comes after the press and the window's wait to see the page leave (about 8 s on a fast machine): wait for the line itself, not a fixed time.
+                    _ = await esperar(40, cada: 500_000_000) {
+                        guard let pdf = try? await f.web.pdf(), let texto = PDFDocument(data: pdf)?.string else { return false }
+                        return texto.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").contains("la página no cambió")
+                    }
+                }
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
                 registro["final"] = await estado()
                 if caso == "toca" { registro["peticiones"] = await jsF("JSON.stringify(globalThis.peticiones || null)", mundo: VentanaFormulario.mundo) }
