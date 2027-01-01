@@ -235,7 +235,7 @@ def test_a_rule_the_script_cannot_check_is_never_offered_a_password_and_a_page_t
     key = run(page, world, "proponer")["clave"]
     page.eval("""document.getElementById('pw').addEventListener('input', () => { const f = document.getElementById('f'), c = document.getElementById('pw2').cloneNode(true);
       document.getElementById('pw2').replaceWith(c); });""")
-    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "parcial"}  # another control took the place of the second
+    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}  # another control took the place of the second: nothing can be certified
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'")
     key = run(page, world, "proponer")["clave"]
@@ -341,3 +341,37 @@ def test_a_page_that_states_a_condition_the_script_cannot_check_gives_no_passwor
     page, world = open_page(chrome, "entrar-crear.html")  # the page's own stated rules (length, a letter, a number, a symbol) are all checked
     page.eval("document.getElementById('email').value = 'ana@example.com'")
     assert run(page, world, "proponer")["resultado"] == "propuesta"
+
+
+def test_a_sign_sentence_or_a_figure_nobody_checks_gives_no_password_and_a_postal_code_is_no_sign_in_code(chrome):
+    for sentence in ["Password must include +.", "Password must contain 24 digits.", "Password must be 8-64 long."]:
+        page, world = open_page(chrome, "entrar-crear.html")
+        page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(f"<p>{sentence}</p>") + ")")
+        assert run(page, world, "proponer") == {"resultado": "no_creada"}, sentence
+    page, world = open_page(chrome, "entrar-base.html")
+    page.eval("document.getElementById('f').insertAdjacentHTML('beforeend', '<input name=\"codigo_postal\" type=text>')")
+    assert run(page, world, "leer") == {"tipo": "entrar"}  # «código postal» is not a code prompt
+
+
+TYPES = "window.types = []; window.asked = []; window.webkit = {messageHandlers: {hunter: {postMessage: (m) => { window.types.push(m.type); if (m.type === 'entrar') window.asked.push(m.paso); return Promise.resolve({ok: false, quiet: true}); }}}};"
+
+
+def bridge_on(page):
+    page.eval(TYPES)
+    page.eval(WINDOW_JS)
+    page.eval(BRIDGE)
+    page.eval("new Promise((done) => setTimeout(done, 900))", wait=True)
+    return page.eval("window.types")
+
+
+def test_an_application_form_with_a_postal_code_and_a_far_sign_in_link_is_filled_and_a_visible_captcha_stops_the_ordinary_fill(chrome):
+    page, _ = open_page(chrome, "entrar-dos-pasos.html")
+    page.eval("document.querySelector('h1').remove(); document.body.insertAdjacentHTML('afterbegin', '<nav><a href=#>Sign in</a></nav>'); "
+              "document.getElementById('f').insertAdjacentHTML('afterbegin', '<label>Full name <input name=full_name type=text></label><input name=codigo_postal type=text>')")
+    types = bridge_on(page)
+    assert "enviar" in types and "entrar" not in types, types  # the ordinary fill starts; no sign-in look is asked
+    page, _ = open_page(chrome, "entrar-dos-pasos.html")
+    page.eval("document.querySelector('h1').remove(); document.getElementById('f').insertAdjacentHTML('afterbegin', "
+              "'<label>Full name <input name=full_name type=text></label><div class=g-recaptcha style=\"width:304px;height:78px\">captcha</div>')")
+    types = bridge_on(page)
+    assert "enviar" not in types and "entrar" in types, types  # a visible challenge: looked at, never filled

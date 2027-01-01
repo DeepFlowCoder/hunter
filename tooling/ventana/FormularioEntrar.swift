@@ -68,10 +68,12 @@ extension VentanaFormulario {
     private func terminarEntrada(_ resultado: String, _ cargaPedida: String, _ responder: @escaping (Any?, String?) -> Void) {
         let pedido: [String: Any] = ["key": clave, "load": cargaPedida, "main": true, "paso": "resultado", "outcome": resultado]
         servidor.pedir("/llenar/ventana/entrar", pedido) { estado, json in
-            let linea = (json["line"] as? String) ?? ""
-            responder(estado == 200 ? ["ok": true, "line": linea] : ["ok": false, "quiet": true], nil)
+            // A server that does not answer leaves the person a fixed line of the window's own (nothing was typed or pressed again).
+            let linea = estado == 200 ? ((json["line"] as? String) ?? "")
+                : (resultado == "nada" ? "" : "Hunter no pudo registrar lo que pasó con ese portal y no lo intenta de nuevo: revisa la página y entra tú.")
+            responder(!linea.isEmpty || estado == 200 ? ["ok": true, "line": linea] : ["ok": false, "quiet": true], nil)
             // The line waits for the page the window shows next (every load tries it), whether or not that page has loaded yet.
-            guard estado == 200, !linea.isEmpty else { return }
+            guard !linea.isEmpty else { return }
             // The window keeps the attempt's line from now on, so a page that goes on at any later moment (every finished load
             // tries it) still shows it once; while the asking page stays, only the page's own answer shows it.
             self.avisoPendiente = linea
@@ -102,11 +104,11 @@ extension VentanaFormulario {
     }
 
     /// Asks the server for its last yes before anything is typed or saved; it pauses the host when it says yes.
-    /// `fin` gets the server's status: 200 is the yes, 403 its checked refusal (the password was forgotten, replaced or paused
-    /// meanwhile), anything else (no answer, a 5xx) only says that the yes could not be confirmed.
-    private func reservar(_ host: String, _ cuenta: String, _ operacion: String, _ cargaPedida: String, _ fin: @escaping (Int) -> Void) {
+    /// `fin` gets the server's status and whether the door itself named the refusal as a withdrawal (the password was forgotten,
+    /// replaced or paused since the look); any other refusal (an expired pass), no answer or a 5xx only says the yes could not be confirmed.
+    private func reservar(_ host: String, _ cuenta: String, _ operacion: String, _ cargaPedida: String, _ fin: @escaping (Int, Bool) -> Void) {
         let pedido: [String: Any] = ["key": clave, "load": cargaPedida, "url": "https://\(host)/", "main": true, "paso": "reservar", "cuenta": cuenta, "op": operacion]
-        servidor.pedir("/llenar/ventana/entrar", pedido) { estado, _ in fin(estado) }
+        servidor.pedir("/llenar/ventana/entrar", pedido) { estado, json in fin(estado, json["retirada"] as? Bool == true) }
     }
 
     private func entrarConClave(host: String, cuenta: String, guion: String, marco: WKFrameInfo, _ cargaPedida: String,
@@ -121,10 +123,10 @@ extension VentanaFormulario {
                 DispatchQueue.main.async {
                     guard let clave = clave else { self.terminarEntrada("llavero", cargaPedida, responder); return }
                     guard self.vigente(host, cargaPedida, marco) else { self.terminarEntrada("nada", cargaPedida, responder); return }
-                    self.reservar(host, cuenta, "entrar", cargaPedida) { estadoReserva in
+                    self.reservar(host, cuenta, "entrar", cargaPedida) { estadoReserva, retirada in
                         // A checked refusal means the password was forgotten or replaced meanwhile; no answer at all proves nothing
                         // about that. Either way the person is told, and nothing is typed or pressed.
-                        guard estadoReserva == 200 else { self.terminarEntrada(estadoReserva == 403 ? "retirada" : "sin_permiso", cargaPedida, responder); return }
+                        guard estadoReserva == 200 else { self.terminarEntrada(retirada ? "retirada" : "sin_permiso", cargaPedida, responder); return }
                         guard self.vigente(host, cargaPedida, marco) else { self.terminarEntrada("nada", cargaPedida, responder); return }
                         self.correrEntrada(guion, marco, ["modo": "entrar", "clave": clave, "cuenta": cuenta]) { respuesta in
                             // A page that left by itself after the press ended the script: that is a page that went on, not a failure.
@@ -159,7 +161,7 @@ extension VentanaFormulario {
                 guard Portales.confirmarCreacion(host) else { fin("no_creada"); return }
                 guard self.vigente(host, cargaPedida, marco) else { fin("nada"); return }
                 // Saved first: if the server no longer says yes, the Keychain refuses, or Hunter cannot note it, nothing is typed.
-                self.reservar(host, cuenta, "crear", cargaPedida) { estadoReserva in
+                self.reservar(host, cuenta, "crear", cargaPedida) { estadoReserva, _ in
                     guard estadoReserva == 200 else { fin("nada"); return }
                     // The permission and the reservation took time: the page must still offer this very account with rules this
                     // password meets, right before anything is written to the Keychain.

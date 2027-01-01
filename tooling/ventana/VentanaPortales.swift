@@ -32,6 +32,8 @@ extension Ventana {
         guard accion == "guardar" || accion == "olvidar" else { return }
         guard Portales.ocupar(host) else { decir("Hunter está terminando otro cambio de ese portal: espera un momento."); return }
         func fin(_ texto: String) { Portales.soltar(host); decir(texto) }
+        // The one short line of both uncertain endings (no answer, or a newer version that proves nothing), listed or not.
+        let sinConfirmar = "Guardado sin confirmar: dejé el Llavero como está. Escribe ese portal abajo y pulsa «Olvidar este portal»; después guárdala otra vez."
         // The email a change takes over is the one of the saved entry, never what the page says it was.
         servidor.pedir("/llenar/ventana/portal", ["accion": "preparar", "host": host]) { estado, json in
             guard estado == 200 else { fin("Hunter no puede guardar la contraseña de ese portal."); return }
@@ -88,7 +90,7 @@ extension Ventana {
                             // A lost answer proves nothing: ask what the list holds, and touch nothing while that is uncertain.
                             servidor.pedir("/llenar/ventana/portal", ["accion": "preparar", "host": host]) { otro, ahora in
                                 guard otro == 200 else {
-                                    fin("No pude comprobar si Hunter anotó el portal y dejé el Llavero como está: revisa Mis portales y, si no aparece, escribe ese portal abajo y pulsa «Olvidar este portal».")
+                                    fin(sinConfirmar)
                                     return
                                 }
                                 let cambioDeVersion = (ahora["v"] as? String) != versionAntes
@@ -96,7 +98,7 @@ extension Ventana {
                                 if !cambioDeVersion { rematar(false); return }
                                 // A newer version with the same email could be a pause or a resume, not this save: it is not attributed, nothing is removed.
                                 guard ahoraCuenta == cuenta, anterior != cuenta else {
-                                    fin("Guardado sin confirmar: no pude comprobar que Hunter anotara este cambio y dejé el Llavero como está, aunque el portal aparezca en la lista. Para dejarlo limpio, escribe ese portal abajo y pulsa «Olvidar este portal»; después guárdala otra vez.")
+                                    fin(sinConfirmar)
                                     return
                                 }
                                 rematar(true)

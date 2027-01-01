@@ -100,11 +100,13 @@ def test_a_press_is_reserved_first_and_no_load_window_or_outcome_makes_a_second_
     portales.remember(HOST, "ana@example.com")
     open_role(running, role)
     assert ask(running, role)[1]["estado"] == "disponible"
-    assert ask(running, role, paso="reservar", op="entrar", cuenta="otra@example.com")[0] == 403  # not the saved account
+    refused = ask(running, role, paso="reservar", op="entrar", cuenta="otra@example.com")
+    assert refused[0] == 403 and refused[1].get("retirada") is True  # not the saved account: the door names a withdrawal
     assert "pausado" not in portales.load()[HOST]
     assert ask(running, role, paso="reservar", op="entrar", cuenta="ana@example.com")[0] == 200
     assert portales.load()[HOST]["pausado"] is True  # paused before the press, whatever happens next
-    assert ask(running, role, paso="reservar", op="entrar", cuenta="ana@example.com")[0] == 403  # nothing reserves twice
+    twice = ask(running, role, paso="reservar", op="entrar", cuenta="ana@example.com")
+    assert twice[0] == 403 and "retirada" not in twice[1]  # nothing reserves twice, and that is no withdrawal of the person's
     # no outcome at all (the window died): the next load, another window or a new pass still finds the host paused
     again = ask(running, role, load="L2")[1]
     assert again["estado"] == "pausada" and again["cuenta"] == "" and ask(running, role, load="L2", paso="reservar", op="entrar", cuenta="ana@example.com")[0] == 403

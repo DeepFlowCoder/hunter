@@ -393,19 +393,23 @@
   // script's), never the ordinary fill's. The first step is told by its own form (its fields and its words), never by a
   // «Sign in» heading elsewhere on a page whose form is an ordinary one.
   const CODE_FIELD = /otp|one[-_ ]?time|verification|verify[-_ ]?code|c[oó]digo|2fa|mfa|totp|passcode/i;
-  // The words of the form and of the short block that holds it (its heading): never a page's menu or banner far from it.
+  const NOT_AUTH = /postal|zip|post[-_ ]?code|area|country|promo|coupon|referral/i;  // a postal or promotional code is no sign-in code
+  const authCode = (name) => CODE_FIELD.test(name) && !NOT_AUTH.test(name);
+  // The words of the form and of the heading right before it: never a menu or a link elsewhere on the page.
   const around = (form) => {
-    let node = form;
-    for (let step = 0; step < 3 && node.parentElement && String(node.parentElement.innerText || "").length < 800; step++) node = node.parentElement;
-    return String(node.innerText || "").slice(0, 800);
+    let text = String(form.innerText || "");
+    for (let node = form.previousElementSibling, step = 0; node && step < 2 && /^H[1-6]$/.test(node.tagName); node = node.previousElementSibling, step++) text = `${node.innerText || ""} ${text}`;
+    return text.slice(0, 1500);
   };
   const signals = () => {
     const box = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const fields = [...document.querySelectorAll("input")].filter(box);
     const password = fields.some((el) => el.type === "password");
     const code = fields.some((el) => el.type !== "password" && (el.autocomplete === "one-time-code"
-      || CODE_FIELD.test(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
-    const captcha = !!document.querySelector("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], .g-recaptcha, .h-captcha, .cf-turnstile");
+      || authCode(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
+    // A challenge a person can see (an invisible badge is none).
+    const captcha = [...document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], iframe[src*='arkoselabs'], .g-recaptcha, .h-captcha, .cf-turnstile")]
+      .some((el) => { const r = el.getBoundingClientRect(); return !el.closest(".grecaptcha-badge") && r.width >= 100 && r.height >= 50; });
     const staged = !password && fields.some((el) => /^(email|text)$/.test(el.type) && el.form
       && (el.autocomplete === "username" || /user|email|correo|login/i.test(`${el.name} ${el.id}`))
       && [...el.form.elements].filter((other) => other.tagName === "INPUT" && box(other)).length <= 3
@@ -413,7 +417,7 @@
     return { fields, password, code, captcha, staged };
   };
   // The ordinary fill starts only when none of those shows, at the start and at every later step (Workday's watcher too).
-  const ordinary = () => { const now = signals(); return !now.password && !now.code && !now.staged; };
+  const ordinary = () => { const now = signals(); return !now.password && !now.code && !now.captcha && !now.staged; };
   const ready = () => form.hasForm() && ordinary();
   let started = false;
   function start() {

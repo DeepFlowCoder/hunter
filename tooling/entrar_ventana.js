@@ -23,6 +23,9 @@ const CREATE = /^(create (?:an )?account|crear (?:una )?cuenta|register|sign[ -]
 const CHANGING = /current password|old password|change password|contrase[ñn]a actual|cambiar (?:la )?contrase[ñn]a/i;
 const BAD = /incorrect|invalid|wrong|locked|not (?:recogni[sz]ed|match|found)|try again|incorrecta?|inv[aá]lid|no coincide|bloquead/i;
 const CODE_NAME = /otp|one[-_ ]?time|verification|verify[-_ ]?code|c[oó]digo|2fa|mfa|totp|passcode/i;
+// A postal, area or promotional code is no authentication code.
+const NOT_AUTH = /postal|zip|post[-_ ]?code|area|country|promo|coupon|referral/i;
+const authCode = (name) => CODE_NAME.test(name) && !NOT_AUTH.test(name);
 const SYMBOLS = "!@#$%^&*-_";
 // Conditions the page announces that Hunter does not check in a candidate: prohibitions, repetitions, things it may not contain
 // and counts above one of a kind. A page that states any of them gets no password from Hunter.
@@ -64,7 +67,7 @@ function captchaShown() {
 }
 function codePrompt() {
   return [...document.querySelectorAll("input")].some((el) => usable(el) && el.type !== "password"
-    && (el.autocomplete === "one-time-code" || CODE_NAME.test(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
+    && (el.autocomplete === "one-time-code" || authCode(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
 }
 function errorShown() {
   const boxes = document.querySelectorAll("[role='alert'], [aria-live='assertive'], [data-automation-id='errorMessage'], [data-automation-id='errorBanner']");
@@ -143,13 +146,14 @@ const KNOWN = [
   /(?:allowed|permitid[oa]s?|accepted)[^\n:]{0,40}:\s*\S+/g,
   /(?:at least\s+)?(?:one|1|an?|un|una)\s+(?:uppercase|lowercase|upper|lower|capital)?\s*(?:letter|character|number|digit|numeral|symbol|special(?: character)?|may[uú]scula|min[uú]scula|n[uú]mero|d[ií]gito|s[ií]mbolo|car[aá]cter(?: especial)?)/g,
 ];
-const FILLER = /^(?:password|passwords|must|should|need|needs|required?|requires|requirements?|include|includes|contain|contains|have|has|with|and|the|your|for|new|least|most|one|uppercase|lowercase|upper|lower|letters?|numbers?|digits?|special|symbols?|characters?|chars?|contrase[ñn]a|debe|debes|tener|incluir|incluye|contener|contiene|necesita|requiere|requisitos?|una?|con|los|las|del|para|tu|nueva|caracteres?|car[aá]cter|may[uú]sculas?|min[uú]sculas?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|especial(?:es)?|letras?)$/i;
+const FILLER = /^(?:a|an|or|of|to|in|at|be|is|it|as|by|on|password|passwords|must|should|need|needs|required?|requires|requirements?|include|includes|contain|contains|have|has|with|and|the|your|for|new|least|most|one|uppercase|lowercase|upper|lower|letters?|numbers?|digits?|special|symbols?|characters?|chars?|contrase[ñn]a|debe|debes|tener|incluir|incluye|contener|contiene|necesita|requiere|requisitos?|una?|con|los|las|del|para|tu|nueva|caracteres?|car[aá]cter|may[uú]sculas?|min[uú]sculas?|n[uú]meros?|d[ií]gitos?|s[ií]mbolos?|especial(?:es)?|letras?)$/i;
 function unaccounted(words) {
   return words.split(/[.\n;]+/).some((line) => {
     if (!CUE.test(line)) return false;
     let rest = line.toLowerCase();
     for (const known of KNOWN) rest = rest.replace(known, " ");
-    return (rest.match(/[a-záéíóúñü]{3,}/g) || []).some((word) => !FILLER.test(word));
+    // Whatever is left (a word, a figure, a sign) must be filler of the sentence; anything else is a condition Hunter cannot check.
+    return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“¿¡]+|[)."'”:;!?]+$/g, "")).some((token) => token && !FILLER.test(token));
   });
 }
 function rules(pws, root) {
@@ -268,8 +272,9 @@ if (modo === "poner") {
   // The second field is written only while the page still offers this very creation with these very two controls; what the
   // first field kept is said, never hidden.
   const now = sameCreation(cuenta, clave);
-  // Only a second field still empty (the very control that was checked) lets the line say that just one field holds the password.
-  if (!now || now[0] !== first || now[1] !== second) return first.value === clave && second.value === "" ? { resultado: "parcial" } : { resultado: "incierta" };
+  // Only a second field that still belongs to the form and is still empty lets the line say that just one field holds the password;
+  // a control that left the page cannot be certified either way.
+  if (!now || now[0] !== first || now[1] !== second) return first.isConnected && first.value === clave && second.isConnected && second.form === first.form && second.value === "" ? { resultado: "parcial" } : { resultado: "incierta" };
   write(second, clave);
   // Success is declared only if, after the second field's own events, the page still offers this creation with these very controls.
   const end = sameCreation(cuenta, clave);

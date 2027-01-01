@@ -110,7 +110,7 @@ class Views:
         except LookupError as exc:
             return self._json(h, 404, error=str(exc))
         except PermissionError as exc:  # no pass: the window stays quiet, it is no failure of the page
-            return self._json(h, 403, error=str(exc))
+            return self._json(h, 403, error=str(exc), **({"retirada": True} if getattr(exc, "withdrawn", False) else {}))
         except (ValueError, OSError) as exc:
             return self._json(h, 422, error=str(exc))
 

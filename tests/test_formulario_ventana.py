@@ -21,7 +21,7 @@ import time
 from email.parser import BytesParser
 from email.policy import default as email_policy
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
 
@@ -663,7 +663,9 @@ NEW_KEY = f"hunter.portal.{HOST}|bob@example.com"
 
 def test_replacing_the_email_asks_touch_id_first_and_leaves_one_item_and_one_entry(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
     workday_role(monkeypatch, stub_credential_store, tmp_path)
+    received = observe_server(monkeypatch)
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-reemplaza", main_window=True)
+    assert received and not leaks(received, 'Correct Horse "9" Battery!')  # the replacement's request never carries the password
     assert got["toques"] == 2 and "Guardada" in got["estado"], got  # once before reading the old item, once before the read-back of the new one
     assert list(stub_credential_store.items()) == [NEW_KEY], stub_credential_store.items()  # the old email's item is gone, verified
     assert portales.load()[HOST]["cuenta"] == "bob@example.com"
@@ -682,7 +684,9 @@ def test_a_refused_touch_id_on_a_replacement_reads_and_changes_nothing(harness, 
 
 def test_mis_portales_saves_lists_and_forgets_through_the_window_and_the_password_never_reaches_python(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
     workday_role(monkeypatch, stub_credential_store, tmp_path, saved=False)
+    received = observe_server(monkeypatch)
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-guardar", main_window=True)
+    assert received and not leaks(received, 'Correct Horse "9" Battery!')  # the save's request never carries the password
     assert got["claveTrasGuardar"] == "" and "Guardada" in got["estado"] and HOST in got["lista"], got
     assert HOST not in got["listaTrasOlvidar"], got  # Olvidar deleted the Keychain item, then the entry
     assert stub_credential_store.items() == {}, stub_credential_store.items()
@@ -700,32 +704,46 @@ def test_a_portal_forgotten_while_touch_id_is_answered_is_never_typed(harness, r
     assert HOST not in portales.load()
     assert [u["outcome"] for u in portales.uses()] == ["retirada"], portales.uses()  # the person is told, nothing was typed
     # The portal then goes on to another page: the line waits there, visible, and no click was made on either page.
-    assert "ya no tenía vigente esa contraseña" in got["avisoSiguiente"] and got["clicsSiguiente"] == "0" and got["contadores"] == "0|0", got
+    assert got["segundoDocumento"] == "siguiente", "the second document of the portal never loaded"
+    assert "ya no tenía vigente esa contraseña" in got["avisoSiguiente"] and got["clicsSiguiente"] == "0" and got["contadores"] == "0|0"
 
 
 def saved_before_typed(saved_ns, typed_ms):
-    return saved_ns // 1_000_000 <= typed_ms
+    """The Keychain write landed strictly before the page saw its first character; a missing signal is never a yes."""
+    return bool(saved_ns) and bool(typed_ms) and saved_ns < typed_ms * 1_000_000
+
+
+def leaks(bodies, value):
+    """Whether any body the server received holds the value in the clear, as base64 or percent-encoded: a boolean, never the text."""
+    forms = {value, base64.b64encode(value.encode()).decode(), quote(value), quote(value, safe="")}
+    return any(form in body for body in bodies for form in forms)
+
+
+def observe_server(monkeypatch):
+    """Record, in memory, every body the window sends to the sign-in and portal doors."""
+    received = []
+    for name in ("entrar", "portal"):
+        original = getattr(portales_ui.Views, name)
+        monkeypatch.setattr(portales_ui.Views, name, lambda self, body, original=original: (received.append(json.dumps(body, sort_keys=True)), original(self, body))[1])
+    return received
 
 
 def test_a_sign_up_is_saved_first_and_both_fields_get_the_generated_password(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
     workday_role(monkeypatch, stub_credential_store, tmp_path, saved=False)
-    received = []
-    for name in ("entrar", "portal"):  # what Hunter's server actually receives from the window, in memory, never written out
-        original = getattr(portales_ui.Views, name)
-        monkeypatch.setattr(portales_ui.Views, name, lambda self, body, original=original: (received.append(json.dumps(body, sort_keys=True)), original(self, body))[1])
+    received = observe_server(monkeypatch)
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-crear", "entrar-crear.html", logical=LOGIN)
     fields = json.loads(got["campos"])
-    assert fields["password"] and fields["password"] == fields["verifyPassword"] and got["contadores"] == "0|0", got  # Create Account stays the person's
+    assert fields["password"] and fields["password"] == fields["verifyPassword"] and got["contadores"] == "0|0"  # Create Account stays the person's
     assert list(stub_credential_store.items()) == [f"hunter.portal.{HOST}|ana@example.com"] and HOST in portales.load()
     assert fields["password"] not in keychain_traffic(stub_credential_store)
     # What the Keychain holds is the very value the fields received (the item stores its base64), and the save was attempted.
     assert base64.b64decode(stub_credential_store.items()[f"hunter.portal.{HOST}|ana@example.com"]).decode() == fields["password"]
     assert [u["outcome"] for u in portales.uses()] == ["creada"], portales.uses()
-    assert received and not any(fields["password"] in body for body in received), received  # the server learns hosts and outcome words only
-    # The Keychain write landed before the first character reached the page (timestamps only, no value); a reversed order is told apart.
+    assert received and not leaks(received, fields["password"])  # the server learns hosts and outcome words only
+    # The Keychain write landed before the first character reached the page (timestamps only, no value); a missing signal is no yes.
     saved = int((tmp_path / "stub-keychain.log.add").read_text().split()[0])
-    typed = int(got["primeraEscritura"])
-    assert saved_before_typed(saved, typed) and not saved_before_typed(saved + 5_000_000_000, typed)
+    typed = float(got["primeraEscritura"])
+    assert saved_before_typed(saved, typed) and not saved_before_typed(0, typed) and not saved_before_typed(saved, 0)
 
 
 def test_a_sign_up_whose_save_fails_types_nothing_and_leaves_no_entry(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
@@ -736,7 +754,7 @@ def test_a_sign_up_whose_save_fails_types_nothing_and_leaves_no_entry(harness, r
     assert fields["password"] == "" and fields["verifyPassword"] == "" and stub_credential_store.items() == {} and portales.load() == {}, got
     # The window tried to save (so an offer was made) and the person's line says the save failed, not that nothing was offered.
     # The add goes over the tool's standard input (its process starts with `-i` only), so it shows in the commands, never its value.
-    assert any(call[0] == "add-generic-password" for call in stub_credential_store.calls()), stub_credential_store.calls()
+    assert any(call[0] == "add-generic-password" for call in stub_credential_store.calls())  # names only, never the value in a message
     assert [u["outcome"] for u in portales.uses()] == ["no_guardada"], portales.uses()
 
 

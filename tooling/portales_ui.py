@@ -78,6 +78,11 @@ SCRIPT = """
 """
 
 
+class Withdrawn(PermissionError):
+    """The checked refusal of a reservation: the saved password was forgotten, replaced, paused or added since the look."""
+    withdrawn = True
+
+
 class Views:
     def routes(self):
         return []  # every Mis portales action goes through the window's own message handler and the door `portal`
@@ -155,7 +160,7 @@ class Views:
             # added since the look is a different entry, and nothing is typed with it.
             if portales.version_of(entry) != held["v"] or state != ("disponible" if op == "entrar" else "ausente") \
                     or (op == "entrar" and entry.get("cuenta") != account):
-                raise PermissionError("Hunter ya no entra a este portal con esa cuenta.")
+                raise Withdrawn("Hunter ya no entra a este portal con esa cuenta.")
             held["spent"] = True
             if state == "disponible":
                 portales.pause(host)
