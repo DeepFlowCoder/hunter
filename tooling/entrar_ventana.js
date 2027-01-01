@@ -209,10 +209,14 @@ function rules(pws, root) {
   // A list of allowed characters is read as symbols only when its own label says so («Allowed special characters: !@#»); a bare
   // «Allowed characters: !@#» limits the whole password, which the generator does not honour, so it abstains, as it does when the
   // list holds letters or digits.
-  // Any other wording about what is allowed or forbidden («Disallowed», «Prohibited», «No se admiten») is not the one affirmative
-  // label read above, so it is not understood either.
-  const mentions = (words.match(/allow|permit|accept|prohib|forbid|admit|admiten|proh[ií]b/gi) || []).length;
-  const alphabet = mentions > (allowed && !negated ? 1 : 0) || allowed && (negated || /[A-Za-z0-9]/.test(allowed[2]) || !/special|symbol|s[ií]mbolo|especial|punctuation/i.test(allowed[1]));
+  // Any other wording about what characters are allowed or forbidden («Disallowed», «Prohibited», «No se admiten») is not the one
+  // affirmative label read above, so it is not understood either; a line about something else («I accept the terms») is not about them.
+  // The label's own line must end with its list: a modifier after it («(at most one)») is a condition nobody checks.
+  const about = /charact|symbol|s[ií]mbol|car[aá]cter|special|especial|punctuation/i;
+  const mentions = words.split("\n").filter((line) => about.test(line)).reduce((n, line) => n + (line.match(/allow|permit|accept|prohib|forbid|admit/gi) || []).length, 0);
+  const lineEnd = allowed ? words.indexOf("\n", allowed.index) : -1;
+  const tailed = allowed && !/^[^:]*:\s*\S+\s*[.;]?\s*$/.test(words.slice(allowed.index, lineEnd < 0 ? undefined : lineEnd));
+  const alphabet = mentions > (allowed && !negated ? 1 : 0) || allowed && (negated || tailed || /[A-Za-z0-9]/.test(allowed[2]) || !/special|symbol|s[ií]mbolo|especial|punctuation/i.test(allowed[1]));
   return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || alphabet || unaccounted(words, captions) || described.some((line) => line.split(/[\n.;]+/).some((part) => unaccountedLine(part, true))), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
 }
