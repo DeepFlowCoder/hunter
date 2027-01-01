@@ -184,7 +184,20 @@ function rules(pws, root) {
   const elements = [...ids].map((id) => document.getElementById(id)).filter((el) => el && shown(el));
   const described = elements.map((el) => String(el.innerText || ""));
   const whole = [String(root.innerText || ""), ...elements.filter((el) => !root.contains(el)).map((el) => String(el.innerText || ""))].join("\n");
-  const words = whole.slice(0, 6000);
+  // Text that belongs to another control (the label or description of an attachment, a checkbox, any field that is not one of the
+  // two passwords) is that control's, whatever words it holds; what the password fields point to as their description is theirs.
+  const foreign = new Set();
+  for (const el of root.querySelectorAll("input, select, textarea")) {
+    if (pws.includes(el)) continue;
+    const own = [...(el.labels || [])];
+    for (const id of String(el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)) { const d = document.getElementById(id); if (d) own.push(d); }
+    for (const node of own) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) foreign.add(line.trim());
+  }
+  // What the two passwords' own labels and descriptions say is theirs, even when another control's text is the same phrase.
+  const mine = new Set();
+  for (const node of [...elements, ...pws.flatMap((pw) => [...(pw.labels || [])])]) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) { mine.add(line.trim()); foreign.delete(line.trim()); }
+  // Every reader below (lengths, maximum, prohibitions, lists) reads the same lines: the ones no other control owns.
+  const words = whole.split("\n").filter((line) => !foreign.has(line.trim())).join("\n").slice(0, 6000);
   const number = (rx) => { const m = words.match(rx); return m ? Number(m[1]) : 0; };
   const min = Math.max(...pws.map((pw) => (pw.minLength > 0 ? pw.minLength : 0)),
     number(/(?:at least|minimum(?: of)?|m[ií]nimo(?: de)?|al menos)\s*(\d{1,3})\s*(?:characters?|chars?|caracteres)/i));
@@ -195,18 +208,7 @@ function rules(pws, root) {
   // («I accept the terms», «Accepted file types: PDF») is neither read as a rule nor counted against one. Recognising a restriction
   // and reading its list use these same lines.
   const about = /password|contrase[ñn]a|charact|symbol|s[ií]mbol|car[aá]cter|special|especial|punctuation|digit|d[ií]gito|letter|letra|number|n[úu]mero|upper|lower|may[uú]scula|min[uú]scula/i;
-  // Text that belongs to another control (the label or description of an attachment, a checkbox, any field that is not one of the
-  // two passwords) is that control's, whatever words it holds; what the password fields point to as their description is theirs.
-  const foreign = new Set();
-  for (const el of root.querySelectorAll("input, select, textarea")) {
-    if (pws.includes(el)) continue;
-    const own = [...(el.labels || [])];
-    for (const id of String(el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)) { const d = document.getElementById(id); if (d) own.push(d); }
-    for (const node of own) for (const line of String(node.innerText || "").split("\n")) if (line.trim()) foreign.add(line.trim());
-  }
-  for (const node of elements) for (const line of String(node.innerText || "").split("\n")) foreign.delete(line.trim());
-  const mine = new Set(described.flatMap((text) => text.split("\n").map((line) => line.trim()).filter(Boolean)));
-  const scopedLines = words.split("\n").filter((line) => (mine.has(line.trim()) || about.test(line)) && !foreign.has(line.trim()));
+  const scopedLines = words.split("\n").filter((line) => [...mine].some((own) => line.includes(own)) || about.test(line));
   const scoped = scopedLines.join("\n");
   // Only the visible Create Account button, whose text is its own action and never a rule, is left out of the list of requirements, once
   // per such button. Any other text, a button that explains a rule or a hidden one included, is read as a condition or makes it abstain.
@@ -235,8 +237,11 @@ function rules(pws, root) {
   // What comes after the list's line, across blank lines (a blank line does not prove the instruction ended), is a modifier nobody
   // checks unless it is the form's own Create Account caption or the text of another control.
   const wordsEnd = allowed ? words.indexOf("\n", words.indexOf(allowed[0])) : -1;
-  const next = allowed && wordsEnd >= 0 ? words.slice(wordsEnd).split("\n").map((line) => line.trim()).find(Boolean) : "";
-  const continued = Boolean(next) && !captions.has(next.toLowerCase()) && !foreign.has(next);
+  const after = allowed && wordsEnd >= 0 ? words.slice(wordsEnd).split("\n").map((line) => line.trim()).filter(Boolean) : [];
+  // A following line is another complete rule when it holds a rule Hunter reads and nothing else; the same rules in either order
+  // are understood alike. Anything else after the list (a modifier like «(at most one)») is a condition nobody checks.
+  const complete = (line) => KNOWN.some((rx) => (line.toLowerCase().match(rx) || []).length) && !unaccountedLine(line, true);
+  const continued = after.some((line) => !captions.has(line.toLowerCase()) && !complete(line));
   const tailed = allowed && (!/^[^:]*:\s*\S+\s*[.;]?\s*$/.test(scoped.slice(allowed.index, lineEnd < 0 ? undefined : lineEnd)) || continued);
   const alphabet = mentions > (allowed && !negated ? 1 : 0) || allowed && (negated || tailed || /[A-Za-z0-9]/.test(allowed[2]) || !/special|symbol|s[ií]mbolo|especial|punctuation/i.test(allowed[1]));
   return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || alphabet || unaccounted(words, captions) || described.some((line) => line.split(/[\n.;]+/).some((part) => unaccountedLine(part, true))), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,

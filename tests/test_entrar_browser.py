@@ -742,3 +742,21 @@ def test_text_about_something_else_never_counts_as_a_password_rule_and_the_field
               "document.getElementById('f').insertAdjacentHTML('beforeend', '<p id=tip>Allowed: !@#</p>')")
     holds = run(page, world, "proponer") == {"resultado": "no_creada"}
     assert holds
+
+    page, world = open_page(chrome, "entrar-crear.html")  # the same list as the label of the password field itself is its own instruction
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('pw').id = 'pwx'; "
+              "document.getElementById('go').insertAdjacentHTML('beforebegin', '<label for=pwx style=display:block>Allowed: !@#</label>')")
+    holds = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert holds
+
+
+def test_a_file_label_is_no_password_rule_and_a_second_complete_rule_after_the_symbol_list_is_understood_in_either_order(chrome):
+    for tail in ["<p>Allowed special characters: !@#</p><p>At most 20 characters</p>", "<p>At most 20 characters</p><p>Allowed special characters: !@#</p>"]:
+        page, world = open_page(chrome, "entrar-crear.html")
+        page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').insertAdjacentHTML('beforebegin', "
+                  + json.dumps("<label>Cover letter, PDF only, at most 2 characters of name <input type=file></label>" + tail) + ")")
+        offered = run(page, world, "proponer")
+        clave = offered.get("clave", "")
+        fine = offered.get("resultado") == "propuesta" and len(clave) <= 20 and any(c in "!@#" for c in clave) and all(c.isalnum() or c in "!@#" for c in clave)
+        assert fine, tail
+
