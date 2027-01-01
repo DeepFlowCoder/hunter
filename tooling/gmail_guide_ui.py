@@ -3,9 +3,11 @@
 Each person connects with a Google Cloud project of their own: a shared one would need Google's verification of a
 restricted Gmail scope. Google's Personal mode makes that project and its Desktop-app credential in one step and, unlike
 an External project left in Testing, does not end the access every 7 days; the Testing steps stay folded for a console
-that does not offer it. The steps mirror docs/gmail.md; `Views` is built and routed in app.make_handler.
+that does not offer it. A Desktop-app credential brings Google's answer back to the Mac only, so «Desde tu teléfono»
+makes a Web-application one registered with the Mac's loopback and tailnet https addresses, the exact ones this app
+uses. The steps mirror docs/gmail.md; `Views` is built and routed in app.make_handler.
 """
-from tooling import gmail_alerts, sources_ui
+from tooling import gmail_alerts, phone, sources_ui
 from tooling.ui_base import _e
 
 from tooling import rutas
@@ -58,6 +60,34 @@ TESTING_STEPS = (
 )
 
 
+def _phone_box(mac, tailnet):
+    """How Gmail connects from the phone: a Web-application credential registered with both addresses this app uses."""
+    intro = ("<p>La credencial de escritorio solo deja que Google regrese a tu Mac. Para conectar Gmail desde tu "
+             "teléfono, crea una credencial de tipo <b>Aplicación web</b> (<i>Web application</i>) con las dos "
+             "direcciones a las que Google puede regresar: la de tu Mac y la de tu Mac en tu red privada.</p>")
+    if tailnet is None:
+        return (f"<section class=box id=telefono aria-labelledby=telefono-t><h2 id=telefono-t>Desde tu teléfono</h2>"
+                f"{intro}<p>Primero enciende el acceso en <a href=/ajustes/telefono>Ajustes → Teléfono</a>: la segunda "
+                f"dirección lleva el nombre de tu Mac en tu red privada, y esta guía te la mostrará.</p></section>")
+    lines = [
+        "Elige tu proyecto en modo Personal (el del paso 1). <i>Tipo de aplicación</i> (<i>Application type</i>): "
+        "<b>Aplicación web</b> (<i>Web application</i>).",
+        "<i>URIs de redireccionamiento autorizados</i> (<i>Authorized redirect URIs</i>) → <b>Agregar URI</b> "
+        f"(<i>Add URI</i>) dos veces, exactamente así, con la barra final: <code>{_e(mac)}</code> y "
+        f"<code>{_e(tailnet)}</code>.",
+        "Acepta las condiciones → <b>Continuar</b> → <b>Descargar JSON</b> antes de cerrar.",
+        "En <a href=/fuentes?fuente=gmail>Fuentes → Gmail</a> → <b>Cambiar la credencial</b>, elige ese JSON. Google "
+        "ata el acceso a la credencial que lo pidió: conecta una vez más, desde tu teléfono o desde tu Mac.",
+        "Google puede tardar unos minutos en aceptar direcciones nuevas. Si responde <code>redirect_uri_mismatch</code>, "
+        "revisa que estén escritas igual que aquí.",
+    ]
+    return (f"<section class=box id=telefono aria-labelledby=telefono-t><h2 id=telefono-t>Desde tu teléfono</h2>{intro}"
+            f"<p><a href=\"{PERSONAL}\" target=_blank rel=noopener>Abrir el modo Personal en Google ↗</a></p>"
+            f"<ol>{''.join(f'<li>{line}</li>' for line in lines)}</ol>"
+            "<p class=hint>Con un proyecto <i>En prueba</i>: <b>Clientes</b> → <b>Crear cliente</b> → <b>Aplicación "
+            "web</b>, con las mismas dos direcciones.</p></section>")
+
+
 def _steps(steps):
     return "".join(
         f"<li><b>{_e(title)}</b> — <a href=\"{url}\" target=_blank rel=noopener>abrir en Google ↗</a>"
@@ -80,13 +110,14 @@ class Views:
             top = f"<p class=\"flash ok\">Gmail ya está conectado{' · ' + _e(gm['email']) if gm.get('email') else ''}.</p>"
         elif gm.get("client_saved"):
             top = (f"<p class=\"flash ok\">Tu credencial ya está guardada. Salta al paso {len(STEPS) + 1}: "
-                   f"{sources_ui.connect_link(h, 'Conectar Gmail', 't')}</p>")
+                   f"{sources_ui.connect_link(h, self.app, 'Conectar Gmail', 't')}</p>")
         else:
             top = ""
         if gm.get("client_saved"):  # a credential of a project left in Testing: the one change that ends the weekly cut
             top += ("<p>¿Google te desconecta cada 7 días? Tu proyecto sigue <i>En prueba</i>. Haz los pasos 1 y 2, y en "
                     "<a href=/fuentes?fuente=gmail>Fuentes → Gmail</a> → <b>Cambiar la credencial</b> elige el JSON "
                     "nuevo; luego conecta una vez más.</p>")
+        phone_box = _phone_box(self.app.redirect_uri, phone.address(self.app.phone_cfg()))
         body = (f"<h1>Conectar Gmail, paso a paso</h1>"
                 f"<p class=sub>Hunter lee tu Gmail con una credencial de Google que es tuya: gratis, unos 5 minutos "
                 f"y se hace una sola vez. Así tus permisos nunca pasan por el proyecto de otra persona.</p>{top}"
@@ -103,7 +134,7 @@ class Views:
                 f"<ol>{_steps(TESTING_STEPS)}</ol>"
                 f"<p>Luego sigue con el paso {len(STEPS) + 1} de arriba. Al conectar aparece <i>«Google no verificó esta "
                 f"app»</i>: es la tuya. <b>Configuración avanzada</b> (<i>Advanced</i>) → <b>Ir a {APP_NAME} (no "
-                f"seguro)</b>.</p></details>"
+                f"seguro)</b>.</p></details>{phone_box}"
                 f"<p class=hint>Qué lee Hunter: alertas de LinkedIn, correos tuyos con asunto «Vacante», mensajes de "
                 f"reclutadores que LinkedIn copia a Gmail (solo remitente, asunto y fecha) y, de los correos de las "
                 f"empresas de tu embudo que hablan de una postulación, el estado (respuesta, rechazo, invitación) y la "

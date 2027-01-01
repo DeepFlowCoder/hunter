@@ -805,7 +805,7 @@ def make_handler(app):
                 return ""
             return ("<p class=warn><b>Reconecta Gmail.</b> Google cerró el acceso de Hunter a tu Gmail; la lectura de "
                     "alertas queda en pausa hasta que reconectes. Si Google lo cierra cada 7 días, "
-                    f"<a href=/gmail/guia>así lo evitas</a>. {sources_ui.connect_link(self, 'Reconecta Gmail', 't')}</p>")
+                    f"<a href=/gmail/guia>así lo evitas</a>. {sources_ui.connect_link(self, app, 'Reconecta Gmail', 't')}</p>")
 
         def _example_warning(self):
             if private_profiles():

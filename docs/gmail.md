@@ -101,7 +101,30 @@ Audience](https://support.google.com/cloud/answer/15549945)).
 
 Google sends its answer to `127.0.0.1`, the Mac Hunter runs on: a Desktop-app credential allows no other address. On
 the phone, Hunter says to connect from the Mac instead of starting a sign-in that would end on an address the phone
-cannot reach.
+cannot reach, and links to the way below.
+
+### From the phone: a Web-application credential
+
+A *Web application* credential sends Google's answer to the exact addresses registered with it (Google's rules: [Manage
+OAuth Clients](https://support.google.com/cloud/answer/15549257); `https` except for loopback, a host under the public
+suffix list, which includes `ts.net`). Registered with the Mac's tailnet address, the answer reaches the phone's browser
+through `tailscale serve`, and the Mac exchanges the code as before. It needs phone access on (`docs/telefono.md`).
+**Fuentes → Gmail → Guía paso a paso → Desde tu teléfono** shows both addresses as this Hunter uses them.
+
+1. Open <https://console.cloud.google.com/auth/overview/personal>, pick the Personal-mode project of step 1, and
+   choose *Tipo de aplicación* (*Application type*) **Aplicación web** (*Web application*).
+2. *URIs de redireccionamiento autorizados* (*Authorized redirect URIs*) → **Agregar URI** (*Add URI*) twice:
+   `http://127.0.0.1:18094/` (the Mac; Hunter's port) and `https://<your Mac's tailnet name>/` (the phone), each with
+   its final slash.
+3. Accept the terms → **Continuar** → **Descargar JSON** before closing it.
+4. **Fuentes → Gmail → Cambiar la credencial**: pick that JSON. Google ties the refresh token to the client that got it,
+   so Gmail waits to be connected once more, from the phone or from the Mac.
+
+With this credential, **Conectar Gmail** on the phone sends Google back to `https://<tailnet name>/`, and on the Mac to
+`http://127.0.0.1:18094/`; the state's `client_kind` (`web`) tells the app which credential it keeps without reading the
+Keychain. Google may take minutes to apply a new address: until then, or with an address typed differently, it answers
+`redirect_uri_mismatch`. With a project in Testing: **Clientes** → **Crear cliente** → **Aplicación web**, with the same
+two addresses.
 
 ### Already connected with a project in Testing
 
@@ -134,7 +157,8 @@ that Gmail needs reconnecting.
 
 ### If the app does not connect: from the terminal
 
-Same result, without the app's form:
+Same result, without the app's form, for a Desktop-app credential (a Web-application one accepts only its registered
+addresses, so it connects from the app):
 
 ```sh
 python3 -m tooling.gmail_alerts connect --client-json ~/Downloads/client_secret_….json
