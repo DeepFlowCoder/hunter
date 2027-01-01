@@ -10,7 +10,7 @@ import json
 import re
 from pathlib import Path
 
-from tooling import envio_ui
+from tooling import envio_ui, portales_ui
 
 ROOT = Path(__file__).resolve().parents[1]
 CLICKS = re.compile(r"\.click\(|requestSubmit\(|\.submit\(|new MouseEvent\(|initMouseEvent|dispatchEvent\(\s*new (Mouse|Pointer)Event")
@@ -56,6 +56,7 @@ def test_every_script_that_reaches_a_companys_page_clicks_only_where_expected_an
     assert {name: n for name, n in found.items() if n} == {
         "extension/form.js": 2,           # the two functions named in the next test
         "tooling/enviar_ventana.js": 1,   # the one press of a final button
+        "tooling/entrar_ventana.js": 1,   # the one press of a portal's own Sign In (Mis portales), never a send
         "tooling/envio_ui.py": 1,         # Hunter's own «Llenar en Hunter» button on the permit screen, never a control of an employer's page
     }
 
@@ -99,3 +100,22 @@ def test_the_press_function_is_called_nowhere_else_and_presses_a_button_only_for
     for path in [*(ROOT / "tooling").rglob("*"), *(ROOT / "extension").rglob("*")]:
         if path.suffix in {".js", ".swift", ".html"} and path.name != "enviar_ventana.js":
             assert "HunterEnviar.press" not in path.read_text(encoding="utf-8"), path
+
+
+def test_the_sign_in_script_presses_only_a_labelled_sign_in_once_and_only_the_sign_in_door_hands_it_out():
+    """Intent (Mis portales): the window types a saved password and presses a portal's Sign In; that click is a different script
+    from the send, it runs only after the latch, and only `portales_ui.Views.entrar` reads it after the door's own conditions."""
+    script = code((ROOT / "tooling" / "entrar_ventana.js").read_text(encoding="utf-8"))
+    assert script.count("button.click()") == 1 and script.count("const button = signInButton(pw)") == 1
+    assert script.index("if (state.pressed) return") < script.index("button.click()") and script.index("state.pressed = true;") < script.index("button.click()")
+    assert "SIGN_IN.test(text(el))" in script and "(sign[ -]?in|log[ -]?in|" in script and "create" not in script.split("const SIGN_IN")[1].split("\n")[0].lower()
+    owners = [p.relative_to(ROOT).as_posix() for p in (ROOT / "tooling").rglob("*")
+              if p.suffix in {".py", ".swift", ".js"} and re.search(r"[\"']entrar_ventana\.js[\"']", p.read_text(encoding="utf-8"))]
+    assert sorted(owners) == ["tooling/portales_ui.py"]
+    source = inspect.getsource(portales_ui.Views.entrar)
+    assert source.count("ENTRAR_JS.read_text") == 1
+    assert source.index("portales.entrance(") < source.index("passes.expires(") < source.index("ENTRAR_JS.read_text")
+    assert "ENTRAR_JS" not in inspect.getsource(portales_ui).replace(source, "").replace("ENTRAR_JS = Path", "")
+    for path in [*(ROOT / "tooling").rglob("*"), *(ROOT / "extension").rglob("*")]:
+        if path.suffix in {".js", ".swift", ".html"} and path.name != "entrar_ventana.js":
+            assert "HunterEntrar" not in path.read_text(encoding="utf-8"), path

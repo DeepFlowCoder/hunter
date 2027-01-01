@@ -1,0 +1,190 @@
+"""Mis portales: which company sign-in pages Hunter's Mac window may type a saved password into.
+
+What lives here is only what Python may know: the exact host, how its password is kept ("llavero": one Keychain item named
+by the host, made and read by the window's native code; "1password": an `op://` reference, which is no secret), the email
+it belongs to, the date, whether the host is paused, and one line per use (host, date, outcome). The password itself never
+enters this module, a receipt, `failures`, `search_log`, Tus datos or a model send: the page's form hands it to the
+window's own message handler, and the window writes it to the Keychain on `security`'s standard input. The files sit
+beside the form window's other per-Mac state and are never exported (`datos_zip.MACHINE_FILES`).
+"""
+import datetime
+import ipaddress
+import json
+import re
+import urllib.parse
+from pathlib import Path
+
+from tooling import career_sites, prefill, state_file
+
+FILE = "portales.json"
+USES = "portales_uso.jsonl"
+METHODS = ("llavero", "1password")
+HOST_RX = re.compile(r"(?=.{4,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+")
+REF_RX = re.compile(r"op://[A-Za-z0-9 ._-]{1,80}/[A-Za-z0-9 ._-]{1,80}/[A-Za-z0-9 ._-]{1,80}")
+ACCOUNT_RX = re.compile(r"[A-Za-z0-9._%+-]{1,100}@[A-Za-z0-9.-]{1,100}")
+MAX_USES = 500
+# What each ending of a use says, in the one line the person sees; the outcome words are the only thing that leaves the window.
+OUTCOMES = {
+    "entro": "Hunter escribió tu contraseña y pulsó Sign In. Sigue tú.",
+    "siguio": "Hunter pulsó Sign In y la página siguió sola. Revisa que hayas entrado.",
+    "error": "El portal no aceptó la contraseña. Hunter no lo intenta de nuevo: revísala en Mis portales y entra tú.",
+    "codigo": "El portal pide un código. Hunter no escribe nada aquí: entra tú.",
+    "dos_pasos": "El portal entra en dos pasos. Hunter no escribe nada aquí: entra tú.",
+    "captcha": "Hay un captcha. Hunter no escribe nada aquí: entra tú.",
+    "sin_respuesta": "El portal no respondió al Sign In. Hunter no lo intenta de nuevo: mira la página y entra tú.",
+    "sin_boton": "No encontré un único botón de Sign In. Hunter no escribió nada: entra tú.",
+    "sin_campo": "No encontré el campo de contraseña. Hunter no escribió nada: entra tú.",
+    "cancelado": "Cancelaste el permiso de tu Mac. Hunter no escribió nada: entra tú.",
+    "llavero": "No pude leer la contraseña del Llavero (¿está bloqueado?). Hunter no escribió nada: entra tú.",
+    "op": "No pude leer la contraseña de 1Password. Hunter no escribió nada: entra tú.",
+    "creada": "Hunter guardó una contraseña nueva en tu Llavero y la escribió en los dos campos. Crear la cuenta, los términos y el correo de verificación son tuyos.",
+    "no_guardada": "No pude guardar la contraseña nueva en tu Llavero, así que no escribí nada. Créala tú.",
+    "no_creada": "No creé la contraseña: no escribí nada. Créala tú.",
+}
+# An ending after which Hunter never types again on that host until the person replaces the password or presses Reanudar:
+# a wrong password is the one case where a second try locks an account out.
+PAUSING = {"error", "sin_respuesta"}
+
+
+def _path(name):
+    return Path(prefill.STATE_DIR) / name
+
+
+def _is_ip(host):
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def host_of(text):
+    """The exact host of an https page address or of a bare host; ValueError says why a host is not accepted."""
+    raw = str(text or "").strip().lower()
+    if not raw:
+        raise ValueError("Escribe la dirección del portal.")
+    parts = urllib.parse.urlsplit(raw if "://" in raw else "https://" + raw)
+    if parts.scheme != "https" or parts.username or parts.password:
+        raise ValueError("Hunter solo usa portales https.")
+    try:
+        host = parts.hostname or ""
+        port = parts.port
+    except ValueError:
+        raise ValueError("La dirección del portal no es válida.") from None
+    if port not in (None, 443):
+        raise ValueError("Hunter solo usa portales en el puerto normal de https.")
+    host = host.rstrip(".")
+    if _is_ip(host):
+        raise ValueError("Escribe el nombre del portal, no una dirección numérica.")
+    if not HOST_RX.fullmatch(host) or host == "linkedin.com" or host.endswith(".linkedin.com"):
+        raise ValueError("Ese portal no es válido para Hunter.")
+    return host
+
+
+def account_of(text):
+    value = str(text or "").strip()
+    if not ACCOUNT_RX.fullmatch(value):
+        raise ValueError("Escribe el correo con el que entras a ese portal.")
+    return value
+
+
+def ref_of(text):
+    value = str(text or "").strip()
+    if not REF_RX.fullmatch(value):
+        raise ValueError("La referencia de 1Password tiene la forma op://bóveda/elemento/campo.")
+    return value
+
+
+def load():
+    """{host: entry}; an existing file that cannot be read raises state_file.Unreadable, it is never replaced."""
+    hosts = state_file.read(_path(FILE), {}).get("hosts", {})
+    return hosts if isinstance(hosts, dict) else {}
+
+
+def _save(hosts):
+    state_file.write(_path(FILE), json.dumps({"hosts": hosts}, ensure_ascii=False, indent=2))
+
+
+def saved(host):
+    return load().get(host)
+
+
+def today():
+    return datetime.date.today().isoformat()
+
+
+def remember(host, method, account="", ref=""):
+    """A password (or reference) was saved or replaced for `host`: one entry, never paused again by an older failure."""
+    if method not in METHODS:
+        raise ValueError("Elige dónde está tu contraseña: Llavero o 1Password.")
+    hosts = state_file.read_for_write(_path(FILE), {}).get("hosts", {})
+    hosts[host_of(host)] = {"metodo": method, "cuenta": account_of(account), "guardado": today(),
+                            **({"ref": ref_of(ref)} if method == "1password" else {})}
+    _save(hosts)
+
+
+def forget(host):
+    hosts = state_file.read_for_write(_path(FILE), {}).get("hosts", {})
+    hosts.pop(host, None)
+    _save(hosts)
+
+
+def pause(host, paused=True):
+    hosts = state_file.read_for_write(_path(FILE), {}).get("hosts", {})
+    if host in hosts:
+        hosts[host] = {**{k: v for k, v in hosts[host].items() if k != "pausado"}, **({"pausado": True} if paused else {})}
+        _save(hosts)
+
+
+def log_use(host, outcome, today_=None):
+    """One line of use: host, date, outcome word. The newest MAX_USES stay."""
+    if outcome not in OUTCOMES:
+        raise ValueError("Resultado desconocido.")
+    path = _path(USES)
+    lines = []
+    try:
+        lines = [x for x in path.read_text(encoding="utf-8").splitlines() if x][-(MAX_USES - 1):]
+    except FileNotFoundError:
+        pass
+    lines.append(json.dumps({"host": host_of(host), "date": today_ or today(), "outcome": outcome}, ensure_ascii=False))
+    state_file.write(path, "\n".join(lines) + "\n")
+
+
+def uses(limit=20):
+    try:
+        lines = _path(USES).read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+    out = []
+    for line in lines[-limit:]:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return list(reversed(out))
+
+
+def offered(rows):
+    """The hosts where a role in Preparando applies, Workday's first, each once."""
+    hosts = []
+    for row in rows:
+        if row.get("status") not in prefill.PREPARING:
+            continue
+        url = prefill.apply_url(row)
+        host = (urllib.parse.urlsplit(url).hostname or "").lower() if url else ""
+        if host and host not in hosts:
+            hosts.append(host)
+    workday = career_sites.VENDOR_HOSTS["workday"]
+    return sorted(hosts, key=lambda x: (not workday.fullmatch(x), hosts.index(x)))
+
+
+def entrance(url, rows):
+    """(host, saved entry or None) for an https page address whose host is exactly the apply host of a role in `rows` in
+    Preparando; None for any other page. The caller answers a None with nothing at all."""
+    try:
+        host = host_of(url)
+    except ValueError:
+        return None
+    if urllib.parse.urlsplit(str(url)).scheme != "https" or host not in offered(rows):
+        return None
+    return host, load().get(host)

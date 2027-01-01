@@ -7,6 +7,7 @@ with a pass, once per page load; Submit and every field prefill leaves stay the 
 Chrome» hands the page on screen to the default browser. The employer's page is a loopback fixture: the harness maps it
 onto the employer address the server knows the role by, and nothing reaches the internet or the person's WebKit store.
 """
+import base64
 import hashlib
 import http.server
 import json
@@ -27,7 +28,7 @@ import pytest
 from tests.support_formulario_ui import PDF, credential
 from tests.support_prefill import FIXTURES, FORM_URL
 from tests.support_ventana import _remove_harness_plist, run_harness, write_vive
-from tooling import app_core, documents, envio_auto, envio_ui, formulario_ui, prefill, prefill_ui
+from tooling import app_core, documents, envio_auto, envio_ui, formulario_ui, portales, prefill, prefill_ui
 
 pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc")
 
@@ -608,3 +609,44 @@ def test_a_refused_send_says_why_in_the_window_and_clicks_nothing(harness, runni
     script.write_text("throw new Error('test');")
     monkeypatch.setattr(envio_ui, "ENVIAR_JS", script)
     assert_unknown(panel())
+
+
+# «Mis portales» and the sign-in (docs/prellenado.md): `security` is the suite's stub over a JSON file, never the real Keychain.
+HOST = "job-boards.greenhouse.io"
+SECRET = "Correct Horse 9 Battery!"
+
+
+def seed(stub_credential_store, monkeypatch, tmp_path, host=HOST):
+    monkeypatch.setenv("HUNTER_SEGURIDAD", str(stub_credential_store.bindir / "security"))
+    portales.remember(host, "llavero", "ana@example.com")
+    path = tmp_path / "stub-keychain.json"
+    path.write_text(json.dumps({f"{host}|ana@example.com": base64.b64encode(SECRET.encode()).decode()}))
+
+
+def test_the_window_types_the_saved_password_after_touch_id_and_presses_sign_in_once(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    seed(stub_credential_store, monkeypatch, tmp_path)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-guardada", "entrar-base.html")
+    assert got["touchId"], got  # the person was asked once before the value was read
+    assert json.loads(got["campos"])["pw"] == SECRET and got["contadores"] == "1|0", got
+    assert got["claveEnLaPagina"] == "undefined", got  # the page's own world never sees the script
+    assert SECRET not in json.dumps(stub_credential_store.argv()), "the value never rides in argv"
+
+
+def test_a_refused_touch_id_and_another_host_type_nothing(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    seed(stub_credential_store, monkeypatch, tmp_path)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-cancela", "entrar-base.html")
+    assert json.loads(got["campos"])["pw"] == "" and got["contadores"] == "0|0", got
+    other = tmp_path / "otro"
+    other.mkdir()
+    got, _ = window(harness, running, role, employer, other, monkeypatch, "entrar-otro-host", "entrar-base.html")
+    assert json.loads(got["campos"])["pw"] == "" and got["contadores"] == "0|0", got
+
+
+def test_mis_portales_hands_the_password_to_the_keychain_and_clears_the_field(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    monkeypatch.setenv("HUNTER_SEGURIDAD", str(stub_credential_store.bindir / "security"))
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-guardar")
+    assert got["claveTrasGuardar"] == "", got
+    items = stub_credential_store.items()
+    assert base64.b64decode(items[f"{HOST}|ana@example.com"]).decode() == 'Correct Horse "9" Battery!', items
+    assert portales.load()[HOST]["metodo"] == "llavero"
+    assert "Correct Horse" not in json.dumps(stub_credential_store.argv())

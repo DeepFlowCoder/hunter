@@ -964,17 +964,43 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         }
         try? await Task.sleep(nanoseconds: 30_000_000_000)
         exit(9)  // the way out did not end the app
+    case "portales-guardar":
+        // Mis portales in Hunter's own window: the form hands the password to the window, which writes the Keychain item.
+        let entorno = ProcessInfo.processInfo.environment
+        Portales.seguridad = entorno["HUNTER_SEGURIDAD"]!
+        _ = await esperar(20) { v.web?.url?.path == "/" && v.servidorDeFormularios != nil }
+        v.web.load(URLRequest(url: URL(string: "/prellenado", relativeTo: v.web.url)!.absoluteURL))
+        _ = await esperar(15) { v.web.url?.path == "/prellenado" && !v.web.isLoading }
+        registro["visible"] = await js("String(!document.querySelector('[data-portales]').hidden)")
+        _ = await js("""
+        (() => { const r = document.querySelector('[data-portales]');
+          r.querySelector('[data-portal-host]').value = 'job-boards.greenhouse.io';
+          r.querySelector('[data-portal-cuenta]').value = 'ana@example.com';
+          r.querySelector('[data-portal-clave]').value = 'Correct Horse "9" Battery!';
+          r.querySelector('[data-portal-guardar]').click(); })()
+        """)
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        registro["claveTrasGuardar"] = await js("document.querySelector('[data-portal-clave]').value")
+        registro["estado"] = await js("document.querySelector('[data-portal-estado]').textContent")
+        imprimirYSalir()
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
          "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono",
          "formulario-cv", "formulario-cv-salir", "formulario-cv-ocupado",
-         "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo", "envio-manual":
+         "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo", "envio-manual",
+         "entrar-guardada", "entrar-cancela", "entrar-crear", "entrar-otro-host":
         // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
         // so the window's address rule lets loopback through and reports the employer address the server knows the role by.
         let entorno = ProcessInfo.processInfo.environment
         let base = URL(string: entorno["HUNTER_FORM_BASE"]!)!
         let pagina = entorno["HUNTER_FORM_PAGE"] ?? "greenhouse.html"
         let logica = URL(string: entorno["HUNTER_FORM_LOGICAL"]!)!
-        let esEnvio = escenario.hasPrefix("envio-")
+        let esEnvio = escenario.hasPrefix("envio-") || escenario.hasPrefix("entrar-")
+        if escenario.hasPrefix("entrar-") {
+            // Mis portales: a stand-in for /usr/bin/security (a folder of items), the person's Touch ID and their yes to a generated password.
+            Portales.seguridad = entorno["HUNTER_SEGURIDAD"]!
+            Portales.autenticar = { motivo, fin in anotar("touchId", motivo); fin(escenario != "entrar-cancela") }
+            Portales.confirmarCreacion = { host in anotar("ofrecio", host); return true }
+        }
         let confirmationPath = logica.appendingPathComponent("confirmacion").path
         _ = await esperar(20) { v.web?.url?.path == "/" && v.servidorDeFormularios != nil }
         registro["credencial"] = v.servidorDeFormularios != nil
@@ -1133,6 +1159,13 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             }
             registro["envioNativo"] = await jsF("typeof HunterEnviar", mundo: VentanaFormulario.mundo)
             registro["envioEnLaPagina"] = await jsF("typeof HunterEnviar")
+        case "entrar-guardada", "entrar-cancela", "entrar-crear", "entrar-otro-host":
+            // The page is a loopback fixture mapped onto the address the test gives; the sign-in script runs in the window's own world.
+            try? await Task.sleep(nanoseconds: 9_000_000_000)  // time enough for the look, Touch ID (answered at once), the press and the outcome report
+            registro["campos"] = await jsF(valoresDelFormulario)
+            registro["contadores"] = await jsF("[window.pressed, window.created].join('|')")
+            registro["claveEnLaPagina"] = await jsF("typeof HunterEntrar")
+            registro["claveEnSuMundo"] = await jsF("typeof HunterEntrar", mundo: VentanaFormulario.mundo)
         case "formulario-dos-veces":
             registro["lleno"] = await esperar(15) { await panel() }
             registro["flechasAlAbrir"] = [f.botonAtras?.isEnabled ?? true, f.botonAdelante?.isEnabled ?? true]

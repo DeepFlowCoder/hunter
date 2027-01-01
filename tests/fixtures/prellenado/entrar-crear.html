@@ -1,0 +1,14 @@
+<!doctype html><meta charset=utf-8><title>Create Account (synthetic)</title>
+<h1>Create Account</h1>
+<form id=f>
+  <input id=email name=email type=email autocomplete=username>
+  <input id=pw name=password type=password autocomplete=new-password>
+  <input id=pw2 name=verifyPassword type=password autocomplete=new-password>
+  <p>Password must be at least 12 characters, and include an uppercase letter, a number and a special character.</p>
+  <input class=off style="position:absolute;left:-5000px" name=hp_field type=text tabindex=-1>
+  <button type=submit id=go>Create Account</button>
+</form>
+<script>
+  window.created = 0; window.pressed = 0;
+  document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); window.created++; });
+</script>

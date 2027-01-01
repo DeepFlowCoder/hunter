@@ -414,4 +414,28 @@
     observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
     setTimeout(() => observer.disconnect(), 30 * 60 * 1000);
   }
+  // Mis portales: the top frame tells the window when a password field shows, so it can look at the page for a saved portal's
+  // sign-in or a create-account page. At most three looks per load, one for each password-field count that appears; the window
+  // and Hunter's server decide everything, and what comes back is one line to show.
+  if (window === window.top) {
+    const counts = new Set();
+    let asking = false;
+    const shownPasswords = () => [...document.querySelectorAll("input[type='password']")].filter((el) => {
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && box.height > 0;
+    }).length;
+    const look = async () => {
+      const count = shownPasswords();
+      if (asking || !count || counts.has(count) || counts.size >= 3) return;
+      counts.add(count);
+      asking = true;
+      try {
+        const answer = await native.postMessage({ type: "entrar", paso: "pedir" });
+        if (answer && answer.line) globalThis.HunterPuente.result(answer.line);
+      } catch { /* the window stays quiet */ }
+      asking = false;
+    };
+    new MutationObserver(look).observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+    look();
+  }
 })();

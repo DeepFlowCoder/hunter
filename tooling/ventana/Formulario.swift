@@ -254,6 +254,11 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
             tratarEnvio(tipo, cuerpo, m, replyHandler)
             return
         }
+        // A saved portal's sign-in, or a create-account page (FormularioEntrar.swift): the top frame asks, Hunter's server and this window decide.
+        if m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], cuerpo["type"] as? String == "entrar" {
+            tratarEntrada(m, replyHandler)
+            return
+        }
         guard m.world == VentanaFormulario.mundo, let cuerpo = m.body as? [String: Any], let tipo = cuerpo["type"] as? String,
               tipo == "fill" || tipo == "agent" || tipo == "attach", let marco = m.frameInfo.request.url ?? web.url, permitir(marco)
         else { replyHandler(nil, "Petición no válida."); return }
@@ -336,7 +341,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
             }
         }
     }
-    private func sinFragmento(_ u: URL) -> String {
+    func sinFragmento(_ u: URL) -> String {
         var partes = URLComponents(url: u, resolvingAgainstBaseURL: false)
         partes?.fragment = nil
         return partes?.string ?? u.absoluteString

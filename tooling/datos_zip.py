@@ -39,7 +39,8 @@ EXCLUDED_PREFIXES = (".private-",)
 # What this Mac imported and when the person finished setting it up again: it describes this Mac, so it never travels.
 RECORD_REL = "data/import_record.json"
 MACHINE_FILES = {"data/gmail_state.json", "data/phone.json", "data/apns.json", "data/prellenado/navegador.json",
-                 "data/prellenado/envio/permisos.json", "data/prellenado/envio/intentos.json", RECORD_REL}
+                 "data/prellenado/envio/permisos.json", "data/prellenado/envio/intentos.json", "data/prellenado/portales.json",
+                 "data/prellenado/portales_uso.jsonl", RECORD_REL}
 CHUNK = 1 << 20
 
 _rename = os.rename  # tests replace it to break the swap midway

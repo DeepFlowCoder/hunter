@@ -1,0 +1,5 @@
+<!doctype html><meta charset=utf-8><title>Sign in with captcha (synthetic)</title>
+<form id=f><input id=email name=email type=email><input id=pw type=password>
+<div class=g-recaptcha style="width:304px;height:78px;border:1px solid #888">captcha</div>
+<button type=submit id=go>Sign In</button></form>
+<script>window.pressed = 0; document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); window.pressed++; });</script>
