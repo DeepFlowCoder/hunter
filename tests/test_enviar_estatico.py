@@ -51,12 +51,13 @@ def test_the_scan_sees_a_click_in_every_kind_of_file_that_reaches_a_page():
 
 def test_every_script_that_reaches_a_companys_page_clicks_only_where_expected_and_the_send_function_is_the_one_final_press():
     scanned = sorted(set(IN_THE_COMPANYS_PAGE) | set(handed_to_a_page()))
-    assert {"tooling/puente_ventana.js", "tooling/enviar_ventana.js", "extension/form.js"} <= set(scanned)
+    assert {"tooling/puente_ventana.js", "tooling/enviar_ventana.js", "tooling/avanzar_ventana.js", "extension/form.js"} <= set(scanned)
     assert [name for name in scanned if not (ROOT / name).is_file()] == []
     found = {name: clicks_in((ROOT / name).read_text(encoding="utf-8")) for name in scanned}
     assert {name: n for name, n in found.items() if n} == {
         "extension/form.js": 2,           # the two functions named in the next test
         "tooling/enviar_ventana.js": 1,   # the one press of a final button
+        "tooling/avanzar_ventana.js": 1,  # the one press of a step's advance button, from its own fixed table
         "tooling/entrar_ventana.js": 1,   # the one press of a portal's own Sign In (Mis portales), never a send
         "tooling/envio_ui.py": 1,         # Hunter's own «Llenar en Hunter» button on the permit screen, never a control of an employer's page
     }
@@ -103,6 +104,12 @@ def test_the_press_function_is_called_nowhere_else_and_presses_a_button_only_for
             assert "HunterEnviar.press" not in path.read_text(encoding="utf-8"), path
 
 
+
+def test_only_the_form_windows_bridge_calls_the_advance_step():
+    callers = [p.relative_to(ROOT).as_posix() for folder in ("tooling", "extension") for p in (ROOT / folder).rglob("*")
+               if p.suffix in {".py", ".swift", ".js", ".html"} and p.name != "avanzar_ventana.js"
+               and re.search(r"HunterAvanzar\.step\(", p.read_text(encoding="utf-8"))]
+    assert sorted(callers) == ["tooling/puente_ventana.js"]
 def test_the_sign_in_script_presses_only_a_labelled_sign_in_once_and_only_the_sign_in_door_hands_it_out():
     """Intent (Mis portales): the window types a saved password and presses a portal's Sign In; that click is a different script
     from the send, it is the script's only click, it comes after the latch is set, the window runs only the text whose hash

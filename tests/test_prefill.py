@@ -879,3 +879,15 @@ def test_a_malformed_discarded_origin_does_not_stop_the_window_from_getting_its_
     jd.write_text("# Role\n- **URL:** https://mercadolibre.eightfold.ai/careers/job/41\n---\nbody\n", encoding="utf-8")
     row = {"url": "https://www.linkedin.com:99999/jobs/view/41", "key": "k", "jd_path": str(jd)}
     assert prefill.vacancy(row, page) == {"destinations": [page]}
+
+
+def test_a_field_the_window_flags_as_reworded_is_matched_by_its_question_and_not_by_its_old_name():
+    plain = {"id": "f1", "kind": "text", "type": "text", "name": "legalNameSection_firstName", "label": "Portfolio Site", "options": []}
+    assert prefill.plan(prefill.descriptors([plain]), {**ANA, "answers": []}, "k", "workday")[0]["value"] == ANA["first_name"]  # the extension's reading is as it was
+    flagged = prefill.descriptors([{**plain, "reworded": True}])
+    assert flagged[0]["reworded"] is True
+    assert prefill.plan(flagged, {**ANA, "answers": []}, "k", "workday")[0]["action"] == "leave"
+    salary = prefill.descriptors([{**plain, "label": "Desired salary", "reworded": True}])
+    assert prefill.never(salary[0]) == "sueldo"  # the flag takes nothing from the reserved-question checks
+    named = prefill.descriptors([{**plain, "name": "salary_expectation", "reworded": True}])  # a neutral label on a field whose name is the reserved question's
+    assert prefill.never(named[0]) == "sueldo" and prefill.plan(named, {**ANA, "answers": []}, "k", "workday")[0]["action"] == "leave"

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply · Example Co · Workday</title></head>
+<body>
+<!-- Synthetic three-step page modeled on a Workday tenant's /apply: My Information, My Experience (a menu and a secondary Add) and Review. Test data only.
+     Next and Review share one automation id on purpose: a button is told apart by its visible text. -->
+<div id="step1"><h2>My Information</h2>
+
+<div class="field"><label for="first">First Name *</label><input id="first" required data-automation-id="legalNameSection_firstName" type="text"></div>
+<button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button>
+</div>
+<div id="step2" hidden><h2>My Experience</h2>
+
+<div class="field"><label for="linkedin">LinkedIn Profile *</label><input id="linkedin" required data-automation-id="linkedinQuestion" type="text"></div>
+<div role="group" aria-labelledby="age-question"><div id="age-question">Are you age 18 or over?*</div>
+  <button type="button" id="age" aria-label="Select One Required" aria-haspopup="listbox" aria-expanded="false" data-options="Yes|No">Select One</button></div>
+<button type="button" data-automation-id="add-button">Add Another</button>
+<button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button>
+</div>
+<div id="step3" hidden><h2>Review</h2>
+
+<p>Check everything.</p>
+<button type="button" data-automation-id="pageFooterNextButton">Submit</button>
+</div>
+<script src="harness.js"></script>
+<script>
+// Workday draws a list only while its button is open and removes it once an option is chosen.
+const age = document.getElementById("age");
+age.addEventListener("click", () => {
+  document.querySelectorAll("ul[role=listbox]").forEach((n) => n.remove());
+  const list = document.createElement("ul");
+  list.setAttribute("role", "listbox");
+  for (const text of age.dataset.options.split("|")) {
+    const item = document.createElement("li");
+    item.setAttribute("role", "option");
+    item.textContent = text;
+    item.addEventListener("click", () => { age.textContent = text; age.setAttribute("aria-label", `Are you age 18 or over? ${text} Required`); list.remove(); });
+    list.append(item);
+  }
+  age.after(list);
+});
+const steps = ["step1", "step2", "step3"];
+for (const [i, id] of steps.entries()) {
+  const next = document.querySelector(`#${id} button[data-automation-id=pageFooterNextButton]`);
+  next.addEventListener("click", () => {
+    if (i === 2) { window.submittedByButton = (window.submittedByButton || 0) + 1; return; }
+    document.getElementById(id).hidden = true;
+    document.getElementById(steps[i + 1]).hidden = false;
+  });
+}
+</script>
+</body>
+</html>

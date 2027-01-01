@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply · Example Co · Workday</title></head>
+<body>
+<!-- Synthetic three-step page for the form window's own WebKit (tests/ventana_harness, scenario formulario-cv-avanza): no form element,
+     a CV field, a Workday-style menu, a Review step with Submit and Edit. The test injects @CASO@ and inlines harness.js. Test data only. -->
+<div id="step1"><h2>My Information</h2>
+<div class="field"><label for="first">First Name *</label><input id="first" required data-automation-id="legalNameSection_firstName" type="text"></div>
+<button type="button" id="next1" data-automation-id="pageFooterNextButton">Save and Continue</button></div>
+<div id="step2" hidden><h2>My Experience</h2>
+<div class="field"><label for="linkedin">LinkedIn Profile *</label><input id="linkedin" required data-automation-id="linkedinQuestion" type="text"></div>
+<div class="field"><label for="resume">Resume/CV</label><input id="resume" name="file-upload-input-ref" data-automation-id="file-upload-input-ref" type="file"></div>
+<div class="field"><label class="label">Gender</label>
+  <button type="button" id="gender" aria-label="Gender Select One Required" aria-haspopup="listbox" aria-expanded="false" data-options="Male|Female|I don't wish to answer">Select One</button></div>
+<button type="button" id="next2" data-automation-id="pageFooterNextButton">Save and Continue</button></div>
+<div id="step3" hidden><h2>Review</h2><p>Check everything.</p>
+<div class="field"><label for="nick">Nickname</label><input id="nick" type="text"></div>
+<button type="button" id="edit">Edit</button>
+<button type="button" id="submit" data-automation-id="pageFooterNextButton">Submit</button></div>
+<script>window.CASO = "@CASO@";</script>
+<script>@HARNESS@</script>
+<script>
+window.paso = 1;
+const show = (n) => { window.paso = n; for (const i of [1, 2, 3]) document.getElementById("step" + i).hidden = i !== n; };
+// Workday draws a list only while its button is open.
+const gender = document.getElementById("gender");
+gender.addEventListener("click", () => {
+  document.querySelectorAll("ul[role=listbox]").forEach((n) => n.remove());
+  const list = document.createElement("ul");
+  list.setAttribute("role", "listbox");
+  for (const text of gender.dataset.options.split("|")) {
+    const item = document.createElement("li");
+    item.setAttribute("role", "option");
+    item.textContent = text;
+    item.addEventListener("click", () => { gender.textContent = text; gender.setAttribute("aria-label", `Gender ${text} Required`); list.remove(); });
+    list.append(item);
+  }
+  gender.after(list);
+});
+document.getElementById("next1").addEventListener("click", () => { if (window.CASO !== "sin-cambio") show(2); });
+document.getElementById("next2").addEventListener("click", () => show(3));
+document.getElementById("edit").addEventListener("click", () => show(2));
+window.volverAEditar = () => show(2);
+// "toca": the first step appears only when the harness shows it, so its key can be sent before the window's deferred fill; the page records what the field held then.
+if (window.CASO === "toca") {
+  document.getElementById("step1").hidden = true;
+  window.tiempos = {};
+  window.mostrarPaso1 = () => { show(1); window.tiempos.mostrado = performance.now(); };
+  window.orden = [];  // what reached the page, in order: the person's key, then Hunter's write of the step's first field
+  document.addEventListener("keydown", (e) => { window.tecla = { trusted: e.isTrusted, primero: document.getElementById("first").value }; window.orden.push("tecla"); window.tiempos.tecla = performance.now(); }, true);
+  document.getElementById("first").addEventListener("input", (e) => { if (!e.isTrusted && window.orden[window.orden.length - 1] !== "llena") { window.orden.push("llena"); window.tiempos.llena = performance.now(); } });
+}
+document.getElementById("submit").addEventListener("click", () => { window.submitted += 1; });
+if (window.CASO === "error") document.getElementById("step1").insertAdjacentHTML("beforeend", '<div data-automation-id="errorMessage">The field First Name is required</div>');
+if (window.CASO === "ambiguo") document.getElementById("step1").insertAdjacentHTML("beforeend", '<button type="button" id="also">Review and Submit</button>');
+if (window.CASO === "pregunta-nueva") document.getElementById("first").addEventListener("input", () => setTimeout(() => {
+  if (!document.getElementById("apodo")) document.getElementById("step1").insertAdjacentHTML("afterbegin", '<div class="field"><label for="apodo">Nickname</label><input id="apodo" type="text"></div>');
+}, 150));
+</script>
+</body>
+</html>

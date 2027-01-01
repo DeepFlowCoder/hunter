@@ -146,7 +146,7 @@ globalThis.MiBusquedaWorkday = (k) => {
       const { box, wanted } = await awaitOption(() => (input.isConnected ? listFor(input, before, owner) : null), value, stop);
       const mine = () => !theirs && ours() && input.value === value && !owner.querySelector(SELECTED);
       if (!wanted || !mine() || !press(wanted, { kind: "option", owner, listbox: box, label })) {
-        if (!theirs && ours() && input.value === value) {
+        if (!theirs && !stop() && ours() && input.value === value) {  // after a stop (Review, another question) nothing more is written, not even taking the text back
           native.input.call(input, "");
           notify(input);
           input.blur();
@@ -164,8 +164,9 @@ globalThis.MiBusquedaWorkday = (k) => {
   const left = (n) => Boolean(promptOf(n)) && (promptOf(n).querySelector(SELECTED) !== null || n.value !== "" || isDate(n, labelOf(n, true) || ""));
   const buttons = () => [...document.querySelectorAll("button[aria-haspopup]")].filter((b) => isDropdown(b) && !b.disabled && visible(b) && !b.closest("select"));
   // The entries describe() lists for the buttons: a question is a menu of no options, since its list exists only while it is open.
-  const dropdowns = (strict) => buttons().map((button) => ({ button, kind: "menu", type: "listbox", label: dropdownLabel(button, strict), options: [],
-    name: button.getAttribute("data-automation-id") || button.id || "" })).filter(({ button, label }) => label && !isDate(button, label) && EMPTY_MENU.test(clean(button.textContent)));
+  // `keep`: the menus that hold an answer the page kept for another question are described too, so the saved answer can tell whether that selection is this question's.
+  const dropdowns = (strict, keep = null) => buttons().map((button) => ({ button, kind: "menu", type: "listbox", label: dropdownLabel(button, strict), options: [],
+    name: button.getAttribute("data-automation-id") || button.id || "" })).filter(({ button, label }) => label && !isDate(button, label) && (EMPTY_MENU.test(clean(button.textContent)) || Boolean(keep && keep.has(button))));
   // A menu or prompt the person already answered is theirs: apply() neither writes it nor lists it as left undone. A step's menus are
   // told apart by their question, never by an id the page renumbers.
   const answered = (t) => (isDropdown(t) ? !EMPTY_MENU.test(clean(t.textContent)) : Boolean(promptOf(t).querySelector(SELECTED)) || t.value !== "");
@@ -182,6 +183,7 @@ globalThis.MiBusquedaWorkday = (k) => {
     if (isDropdown(t)) for (const type of ["pointerdown", "mousedown", "click"]) t.addEventListener(type, (e) => { if (e.isTrusted) theirs = true; }, true);
     return () => theirs;
   }
-  return { isDropdown, isPrompt: (n) => Boolean(promptOf(n)), left, type: (n) => (isDropdown(n) ? "listbox" : promptOf(n) ? "prompt" : ""), isMenu: (n) => isDropdown(n) || Boolean(promptOf(n)), dropdowns, label: (t) => dropdownLabel(t, true),
+  return { isDate, isDropdown, buttons: () => [...buttons().filter((b) => !EMPTY_MENU.test(clean(b.textContent)) && dropdownLabel(b, true)),
+      ...[...document.querySelectorAll("[data-automation-id=searchBox]")].filter((n) => promptOf(n) && visible(n) && labelOf(n, true) && promptOf(n).querySelector(SELECTED) !== null && !isDate(n, labelOf(n, true) || ""))], isPrompt: (n) => Boolean(promptOf(n)), left, type: (n) => (isDropdown(n) ? "listbox" : promptOf(n) ? "prompt" : ""), isMenu: (n) => isDropdown(n) || Boolean(promptOf(n)), dropdowns, label: (t) => dropdownLabel(t, true),
     answered, shown, choose, present, signature, opened, chosen: (t, value) => isDropdown(t) && says(t.textContent, value) };
 };

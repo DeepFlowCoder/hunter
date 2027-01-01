@@ -1,5 +1,5 @@
 // Hunter's form window: the application page of one role, in the WebKit of the Mac, filled on load with the same
-// form.js the Chrome extension uses. The person reviews it and presses Enviar, or has given Hunter a permission for that one role (see tratarEnvio); nothing else here submits or clicks, except the one Sign In of a company portal the person saved a password for (FormularioEntrar.swift, once per portal, after Touch ID).
+// form.js the Chrome extension uses. The person reviews it and presses Enviar, or has given Hunter a permission for that one role (see tratarEnvio); nothing else here submits or clicks, except the one Sign In of a company portal the person saved a password for (FormularioEntrar.swift, once per portal, after Touch ID) and, on a confirmed Workday application step only, the one «Save and Continue» of avanzar_ventana.js (never on Review; docs/prellenado.md «Advancing steps»).
 // The page runs in WebKit's page world. form.js and puente_ventana.js run in a content world of their own, the only
 // one with a message handler, so the page cannot reach it. Each fill is asked of Hunter's server with the credential the
 // launcher handed this window (Servidor), never from the page, and with the address WebKit reports, never one the page gave.
@@ -73,6 +73,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     /// Where that folder is made: the person's own temporary folder.
     var temporal: URL = FileManager.default.temporaryDirectory
     var permitir: (URL) -> Bool = DestinoFormulario.permite
+    /// How the page is loaded; a test window answers an address from a page of its own instead of the network.
+    var cargar: (WKWebView, URL) -> Void = { web, url in web.load(URLRequest(url: url)) }
     /// The address Hunter's server is told for a page. The app reports what WebKit shows, unchanged; the harness maps its
     /// loopback fixture pages onto the employer addresses they stand for.
     var direccionAlServidor: (URL) -> URL = { $0 }
@@ -141,7 +143,7 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         colocar(window)
         window.makeKeyAndOrderFront(nil)
         traerAlFrente()
-        web.load(URLRequest(url: url))
+        cargar(web, url)
     }
 
     /// A turn of the form agent waiting for the model when the load it belongs to ends (window closed, page replaced): Hunter
@@ -287,7 +289,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
         }
         guard let campos = cuerpo["fields"] as? [Any] else { replyHandler(nil, "Petición no válida."); return }
         let direccion = direccionAlServidor(m.frameInfo.isMainFrame ? (web.url ?? marco) : marco)
-        let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccion), "main": m.frameInfo.isMainFrame, "fields": campos]
+        let pedido: [String: Any] = ["key": clave, "load": carga, "url": sinFragmento(direccion), "main": m.frameInfo.isMainFrame, "fields": campos,
+                                     "only": (cuerpo["only"] as? Bool) ?? false]
         let cargaPedida = carga
         let responder: (Int, [String: Any]) -> Void = { [weak self] estado, json in
             // 403 is «no pass for this load»: the page was opened without Llenar en Hunter, or already filled.

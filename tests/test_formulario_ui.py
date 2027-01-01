@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import socket
+import sqlite3
 
 import pytest
 
@@ -168,10 +169,12 @@ def test_pressing_the_button_gives_the_page_to_open_and_a_pass_only_for_a_role_b
     assert a.passes.expires(ahead) is None
     status, answer = win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
     assert status == 200 and answer["url"] == FORM_URL and answer["company"] == "Example Co"
-    window_js, workday_js, form_js, bridge = answer["scripts"]
+    window_js, workday_js, form_js, advance, bridge = answer["scripts"]
     assert window_js == (prefill.EXTENSION_DIR / "form_window.js").read_text()
     assert workday_js == (prefill.EXTENSION_DIR / "form_workday.js").read_text()
     assert form_js == (prefill.EXTENSION_DIR / "form.js").read_text() and "HunterPuente" in bridge
+    assert advance == prefill.EXTENSION_DIR.parent.joinpath("tooling", "avanzar_ventana.js").read_text()  # served before the bridge, whose first fill reads the step from it
+    assert bridge == prefill.EXTENSION_DIR.parent.joinpath("tooling", "puente_ventana.js").read_text()
     assert a.passes.expires(role) is not None
     assert "abierto en Hunter" in running.browser.get("/por-enviar")[2]
     sent = running.browser.post("/etapa", {"csrf": running.browser.csrf(), "k": role, "actual": "To Apply", "etapa": "Applied"})
@@ -359,6 +362,27 @@ def test_workday_steps_refill_only_inside_the_load_that_took_the_pass(running, r
     win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
     assert fill(running, role, load="first", url=FORM_URL)[0] == 200
     assert fill(running, role, load="first", url=FORM_URL)[0] == 403  # only Workday repeats
+
+
+def test_reading_a_workday_summary_without_fields_spends_no_pass_and_leaves_no_receipt(running, role, monkeypatch):
+    a, cred = running.app, credential(running)
+    base = "https://example.wd1.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Engineer_JR0001"
+    step, review = base + "/apply/autofillWithResume", base + "/apply/review"
+    sqlite3.connect(running.db).execute("UPDATE opportunities SET url=? WHERE key=?", (base, role)).connection.commit()
+    row = app_core.find_row(role, running.targets)
+    monkeypatch.setattr(prefill, "match", lambda url, rows, sources: row)
+    monkeypatch.setattr(prefill, "_official", lambda r: "")
+    monkeypatch.setattr(prefill.a, "official_url", lambda r: "")
+    read = lambda u=review, load="r-load", main=True: win(a, "/llenar/ventana/llenar", {"key": role, "load": load, "url": u, "main": main, "fields": [], "only": True}, cred=cred)
+    assert read()[0] == 403  # no pass yet
+    win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
+    assert read(main=False)[0] == 403 and read(FORM_URL)[0] == 403  # a frame, or a page that is no Workday step, is never read this way
+    status, answer = read(step)  # an admitted step address is identified as the chosen application's
+    assert status == 200 and answer["fields"] == [] and answer["vacancy"]["page"] == step
+    status, answer = read()  # a summary of an address the door does not admit is read, and identified as nothing
+    assert status == 200 and answer["fields"] == [] and "page" not in answer.get("vacancy", {}) and not prefill.receipts(row)
+    assert fill(running, role, load="another-load", url=step)[0] == 200  # the pass is still there for a different load of the chosen vacancy
+    assert len(prefill.receipts(row)) == 1
 
 
 def test_workday_menus_fill_only_from_a_saved_answer_and_a_robots_field_is_never_listed(running, role, monkeypatch):

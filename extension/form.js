@@ -23,7 +23,7 @@
   };
   let [controls, labels, readings] = [new Map(), new Map(), new Map()];  // readings: id -> the window's reading of the question (see read())
   let appForm, appAction, appPage;  // the one form that holds every described control (null: none or several) and its destination then; appPage: those controls sit in no form at all (a Workday step)
-  let writingNow = [], guards = 0, watching = false;  // writingNow: the real controls of the question this script is writing: only their events are its own
+  let writingNow = [], guards = 0;  // writingNow: the real controls of the question this script is writing: only their events are its own
   // One state per question, by its identity (text, field name, destination: a replaced node keeps it): the rule answer this script put
   // there as "action\nvalue" (null once it no longer stands), whether a rule's answer ever stood, who changed the answer last (null,
   // "person" for a real user action, "page" for any other event) and the answer last read, which tells a change of selection from a notification.
@@ -32,6 +32,9 @@
   const whose = (key) => { const s = of(key); return s.by === "person" ? `Lo cambiaste tú: ${s.ruled ? "ya no es tu regla." : "revísala."}` : "La página cambió esta respuesta: revísala tú."; };
   // The CV field the window's prefill filled is the one positive sign of the application's form; "many" is sticky (a later partial fill cannot tell which of two is the vacancy's).
   let application, applicationForm;
+  const askedOf = new WeakMap();  // a control -> the question it answered at the window's last describe() (`questionOf`)
+  const reworded = new WeakSet();  // a control the page kept for another question: its field name belongs to the earlier one and never picks a value again
+  const owed = new Map();  // a control the page reused for another question while it held an answer -> that question: the answer is the earlier one's and stays the person's to settle
   let entries = new Map();  // the last describe(): what scopeIds judges only when the form agent asks
   const decided = new Map(); // control -> the value it read right after the fill wrote it (only for the window, `track`)
   // What the fill decided for one control, bound to where it goes: the name it is sent under, the option value it chose and
@@ -182,10 +185,11 @@
   // windowOnly: the form window's reading, which also records what the standing answers are judged on and watches the
   // person's edits; the extension's reading is the one it always was.
   let reading = 0; // which describe() the numbers belong to: each one renumbers the controls
-  function describe({ windowOnly = false } = {}) {
+  // reword: the window's fill of the page the server confirmed as the chosen application's step, the only reading that tells a control the page kept for another question.
+  function describe({ windowOnly = false, reword = false } = {}) {
     reading += 1;
     [controls, labels, readings, appForm] = [new Map(), new Map(), new Map(), null];
-    if (windowOnly) { wholeOptions = true; watchEdits(); }
+    if (windowOnly) { wholeOptions = true; win.watchEdits(); }
     const [out, groups] = [[], new Map()];
     for (const el of document.querySelectorAll("input, select, textarea")) {
       const type = (el.type || "").toLowerCase();
@@ -218,7 +222,7 @@
       entry.options = items.map(optionLabel);
       if (windowOnly && win.ownRequired(items, entry.label)) entry.required = true;
     }
-    for (const { button, ...found } of wd.dropdowns(windowOnly)) {
+    for (const { button, ...found } of wd.dropdowns(windowOnly, windowOnly ? { has: win.keeps } : null)) {
       const entry = { id: `f${out.length}`, ...found };
       if (windowOnly && win.ownRequired([button], entry.label)) entry.required = true;
       controls.set(entry.id, button); out.push(entry);
@@ -254,6 +258,7 @@
     }
     // A rule needs the page's application form to be certain: every described control sits in one and the same form, so the
     // address the door checked is that form's. Two forms (an alerts form beside it) or controls in none: nothing is written.
+    if (windowOnly) win.track(out, reword);
     const forms = new Set(out.flatMap((entry) => realControls(controls.get(entry.id)).map((el) => el.form)));
     [appForm, appPage] = [forms.size === 1 && !forms.has(null) ? [...forms][0] : null, forms.size === 1 && forms.has(null)];
     appAction = appForm && appForm.getAttribute("action");
@@ -310,49 +315,15 @@
     return target instanceof HTMLElement && !(target instanceof HTMLInputElement) ? [...target.querySelectorAll("button")].map((b) => clean(b.textContent)) : [];
   }
 
-  // A control the person touched, even if they put it back as it was, is theirs; this script's own writes are not edits.
-  function edited(event) {
-    const hit = event.target;
-    if (!(hit instanceof Element) || writingNow.some((el) => el === hit || el.contains(hit))) return;
-    for (const [id, target] of controls) {
-      for (const el of realControls(target)) {
-        if (el === hit || el.contains(hit)) {
-          // Native controls say by input or change that the value changed (reopening a menu or re-pressing a radio does not); only a button pair, which sends neither, counts by its click.
-          if (event.type === "click" && (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) continue;
-          const key = readings.get(id).key, now = stateOf(target), st = of(key);
-          // A pair that shows no choice is judged as the click arrives (a button that stops the event never reaches the bubbling phase); one that shows a choice, after the page handled it.
-          if (event.type === "click" && event.eventPhase === Event.CAPTURING_PHASE && now !== "") continue;
-          // A pair's click is judged after the page handled it (bubbling): the answer it shows now against the one last read, so a press that toggled the chosen button off is an edit and one the page ignored is not. A pair that shows no choice either time cannot prove the press changed nothing.
-          if (now !== null && now === st.last && (event.type !== "click" || now !== "")) continue;
-          st.last = now; st.by = event.isTrusted ? "person" : "page";  // the last known change tells who: a script's event shows the answer moved, not who moved it
-          const retire = Boolean(st.rule);  // only an applied rule has a mark to take off; any other pending row keeps its reason
-          st.rule = null;
-          if (retire || drawn?.left.some((item) => item.key === key && (st.ruled || /^(?:Lo cambiaste tú|La página cambió)/.test(item.note || "")))) correct(key, target, retire);
-        }
-      }
-    }
-  }
-
   // What the window's panel shows, kept (rows and names only, never values or files) so a correction can move a row from
   // «Con tu regla» to what is left; rows are matched by the question's identity, since ids change with each reading.
   let drawn = null;
-  function correct(key, target, retire) {
-    if (retire) unmark(target);
-    if (!drawn || !document.getElementById("mi-busqueda-panel")) return;
-    const row = drawn.filled.find((item) => item.key === key);
-    if (!row && !drawn.left.some((item) => item.key === key)) return;
-    panel({ ...drawn, filled: drawn.filled.filter((item) => item !== row), left: [...drawn.left.filter((item) => item.key !== key), { ...(row || drawn.left.find((item) => item.key === key)), note: whose(key) }] });
-  }
-
-  function watchEdits() {
-    if (!watching) for (const [type, capture] of [["input", true], ["change", true], ["click", true], ["click", false]]) document.addEventListener(type, edited, capture);
-    watching = true;
-  }
-
-  function notify(el, leaving = true) {
+  // `stale`: asked between the events, because the page's handler of one may change the question the next would announce an answer to.
+  function notify(el, leaving = true, stale = () => false) {
     el.dispatchEvent(new Event("input", { bubbles: true }));
+    if (stale()) return;
     el.dispatchEvent(new Event("change", { bubbles: true }));
-    if (leaving) el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    if (leaving && !stale()) el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   }
 
   // The one place the extension clicks. ctx: {kind: "option" | "open", owner: the question's own element, listbox: its menu
@@ -570,20 +541,22 @@
 
   // handOff: the form window's own way in (puente_ventana.js), which says whether the field took the PDF (or that the person chose a file there instead); WebKit then told
   // the page itself, as for a file the person picks. Without it, or when it fails, the file is made here.
-  async function attach(input, file, which, handOff) {  // handOff(input, file, which, noted): `noted` takes the File the window's delivery put in the field
+  async function attach(input, file, which, handOff, stale = () => false) {  // handOff(input, file, which, noted): `noted` takes the File the window's delivery put in the field
     if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.isConnected || !file) return false;
+    if (stale()) return false;
     let delivered = null;  // the first File the window's own picker put in; kept only once the window confirms the delivery
     const handed = handOff ? await handOff(input, file, which, (first) => { delivered = delivered || first; }) : false;
     if (handed === true) { written = { file: delivered }; return true; }
     if (handed === "held") return false;  // the person acted on the field and no file arrived: nothing is written over it, and it stays for them
     if (handed === "manual") return "manual";  // the person chose another file in that field: it stays, and is reported apart
+    if (stale()) return false;  // the fill or the question moved on while the window worked: no copy of Hunter's own is made
     const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
     const transfer = new DataTransfer();
     transfer.items.add(new File([bytes], file.name, { type: "application/pdf", lastModified: Date.now() }));
     input.files = transfer.files;
     written = { file: input.files[0] || null };
     const ok = input.files.length === 1 && input.files[0].name === file.name;
-    notify(input);  // Lever uploads on change; dropzones read the files then
+    notify(input, true, stale);  // Lever uploads on change; dropzones read the files then
     return ok;
   }
 
@@ -638,7 +611,7 @@
   // candidate for the application form (a cover letter never is). vacancy: the application addresses the app knows for the
   // chosen vacancy. page: the address the plan was asked for; navigating while pending ends the reading. onlyEmpty (a
   // step that appeared later): controls already answered are skipped.
-  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, stop = () => false, strict = false, handOff, reading: at } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false, current: live = () => true, vacancy: given, page = location.href, windowOnly = false, stop = () => false, strict = false, handOff, reading: at } = {}) {
     const replaced = () => at !== undefined && at !== reading;  // a plan belongs to the reading that asked for it
     const results = [];
     const [attached, pass] = [new Map(), {}];  // pass.taken: the person took a Workday box over during this pass
@@ -665,7 +638,24 @@
             }
             continue;
           }
-          if (answered(target)) continue;
+          const members = target ? (wd.isDropdown(target) ? [target] : realControls(target)) : [];  // any member of a group may be the one the page changed
+          if (answered(target)) {
+            // A control the page reused for another question: the answer it holds is the earlier question's unless it is what this one's saved answer says, so it stays with the person, on every later reading too.
+            if (members.some((el) => owed.has(el))) {
+              if (d.action === "fill" && (wd.isDropdown(target) ? wd.chosen(target, d.choices || d.value) : shownAnswer(target) === d.value)) members.forEach((el) => owed.delete(el));
+              else results.push({ ...d, key, done: false, owed: true, target: members.find((el) => owed.has(el)), note: "La pregunta cambió y el campo conserva una respuesta: revísala tú." });
+            }
+            continue;
+          }
+          members.forEach((el) => owed.delete(el));
+        }
+        // The question is the one described: a control the page changed to another while Hunter waited is never written.
+        const asked = windowOnly && d.action !== "leave" && target ? realControls(target) : [];
+        const moved = () => asked.some((el) => askedOf.has(el) && win.questionOf(el) !== askedOf.get(el));  // the control now asks another question than the one described
+        if (moved()) {
+          if (target) unmark(target);  // an earlier reading's mark no longer describes this question
+          results.push({ ...d, key, done: false, note: "La pregunta cambió mientras Hunter trabajaba: revísala tú." });
+          continue;
         }
         if (wd.type(target) !== (["listbox", "prompt"].find((t) => t === (entries.get(d.id) || {}).type) || "")) { results.push({ ...d, key, done: false }); continue; }  // the page reused the control for another kind
         if (wd.isMenu(target) && answered(target)) continue;
@@ -679,13 +669,18 @@
         writingNow = target ? realControls(target) : [];  // this script's own events for this question are not the person's edits
         let done;
         try {
-          done = stale ? false : d.action === "fill" ? await fill(target, rule && d.choices ? d.choices : d.value, labels.get(d.id), () => stop(d) || replaced(), strict, rule, d.label || labels.get(d.id), pass)
+          done = stale ? false : d.action === "fill" ? await fill(target, rule && d.choices ? d.choices : d.value, labels.get(d.id), () => stop(d) || replaced() || moved(), strict, rule, d.label || labels.get(d.id), pass)
             : d.action === "tick" ? windowOnly && tick(d.id, target)
             : d.action === "off" ? windowOnly && boxIsUsable(d.id, target) && !target.checked  // «keep it off»: a box the page already ticked is the person's to settle
-            : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff) : false;
+            : d.action === "file" ? await attach(target, (files || {})[d.which], d.which, handOff, () => windowOnly && (stop(d) || moved())) : false;
         } finally {
           writingNow = [];
           if (windowOnly && target) of(key).last = stateOf(target);  // the answer after this script's own write, so a person's change back to the earlier state still counts
+        }
+        if (done && windowOnly && moved()) {  // the question changed while the write was under way: nothing of it is kept as the application's
+          if (target) unmark(target);  // an earlier reading's mark no longer describes this question
+          results.push({ ...d, key, done: false, note: "La pregunta cambió mientras Hunter trabajaba: revísala tú." });
+          continue;
         }
         if (done && target && track) decided.set(target, remember(target, d, labels.get(d.id), written, nameBefore, typeBefore));
         if (done === null) continue;  // the person answered this menu themself while Hunter waited, before any option was pressed: nothing was left undone
@@ -694,7 +689,9 @@
       }
     } finally {
       setTimeout(() => guard(false), 1500); // first: nothing below may keep the person's send blocked
-      if (attached.size) {
+      // A newer fill's, a finished journey's, or a reworded field's file identity is never put back.
+      const sound = !windowOnly || (live() && !stop() && [...attached.keys()].every((el) => !askedOf.has(el) || win.questionOf(el) === askedOf.get(el)));
+      if (attached.size && sound) {
         const known = application instanceof WeakRef ? application.deref() : undefined;
         const other = known && known.isConnected && !attached.has(known);
         const [[file, owner]] = [...attached];
@@ -704,7 +701,7 @@
         vacancy = unsure ? undefined : given;
         applicationPage = unsure ? undefined : page;
       }
-      if (track && windowOnly) [pageVacancy, pagePage] = win.onPage([], given, page) ? [given, page] : [undefined, undefined];
+      if (track && windowOnly && live() && !stop()) identify(given, page);  // a newer fill's identity is never put back
     }
     // Only an answer that still shows the rule's option, after every write of this pass, is listed as done and kept as the rule's.
     for (const r of results) {
@@ -712,49 +709,63 @@
       if (!(windowOnly && r.origin === "regla" && r.done)) continue;
       const key = (readings.get(r.id) || {}).key;
       // A person's edit while Hunter waited on another field stays theirs even if they chose the saved value again.
-      if (!of(key).by && stillApplied(r, target, page, given)) { Object.assign(of(key), { rule: `${r.action}\n${r.value}`, ruled: true }); if (stateful(target) || wd.isDropdown(target)) followPair(key, target, r.choices || r.value); }
+      if (!of(key).by && stillApplied(r, target, page, given)) { Object.assign(of(key), { rule: `${r.action}\n${r.value}`, ruled: true }); if (stateful(target) || wd.isDropdown(target)) win.followPair(key, target, r.choices || r.value); }
       else { r.done = false; unmark(target); }
     }
     return results;
   }
 
-  // A button pair's selection changed by the page itself after Hunter's write (the person's own press reaches edited first), or a Workday list's answer changed from its list (drawn outside the button, so edited() never sees it: the person's when they opened the list themself), leaves the rule's mark and row; this only reads the selection and never answers again.
-  function followPair(key, target, value) {
-    const [menu, opened] = [wd.isDropdown(target), wd.opened(target)];
-    const watcher = new MutationObserver(() => setTimeout(() => {
-      if (!of(key).rule) return watcher.disconnect();
-      if (menu ? wd.chosen(target, value) : shownAnswer(target) === value) return;
-      watcher.disconnect(); Object.assign(of(key), { by: opened() ? "person" : "page", last: stateOf(target), rule: null }); correct(key, target, true);
-    }, 0));
-    for (const button of realControls(target)) watcher.observe(button, menu ? { childList: true, subtree: true, characterData: true } : { attributes: true, attributeFilter: ["aria-pressed", "aria-checked", "class"] });
+  // The step's page and vacancy the manual check reads: nothing is written or counted by this.
+  function identify(given, page) {
+    [pageVacancy, pagePage] = win.onPage([], given, page) ? [given, page] : [undefined, undefined];
   }
 
   // Multi-step forms (Workday): when the page swaps in another step, call back
-  // so it fills too. Watching never presses Save and Continue; the person does.
-  function watchSteps(callback) {
-    const signature = () => [...document.querySelectorAll("input, select, textarea, button[aria-haspopup=listbox]")]
+  // so it fills too. Watching never presses: in the form window only avanzar_ventana.js presses a Workday step; the extension leaves it to the person.
+  function watchSteps(callback, { titled = () => false, questions = null, baseline = null } = {}) {
+    const fields = () => [...document.querySelectorAll("input, select, textarea, button[aria-haspopup=listbox]")]
       .filter((el) => el.type !== "hidden" && visible(el) && (!(el instanceof HTMLButtonElement) || wd.isDropdown(el)))
       .map((el) => wd.signature(el) ?? (el.getAttribute("data-automation-id") || el.name || el.id)).join("|");
+    // The window only: a step that reuses the same controls has its own title, compared between two readings made while the confirmed page lasts.
+    const titles = () => (titled() ? [...document.querySelectorAll("h1, h2")].filter(visible).map((n) => n.textContent.trim()).join("/") : null);
+    // The window only: the questions' own text as the fill reads it (`questions`), so a reworded question in the same step is read again.
+    const signature = () => ({ fields: fields(), titles: titles(), questions: questions ? questions() : null });
+    const differs = (a, b) => a.fields !== b.fields || (a.titles !== null && b.titles !== null && a.titles !== b.titles)
+      || (a.questions !== null && b.questions !== null && a.questions !== b.questions);
+    // The window has already confirmed the role's own Workday page, so a step with a single question is a form too.
+    const present = () => hasForm() || (titled() && [...document.querySelectorAll("input:not([type=hidden]), textarea, select")].some(visible));
     let last = signature();
+    // What the first fill read is the baseline: a question that changed while that fill ran is read again.
+    if (baseline !== null && questions) last.questions = baseline;
     let timer = 0;
     let runs = 0;
-    const observer = new MutationObserver(() => {
+    const recheck = () => {
+      // The window's reading is scheduled, not debounced: a page that keeps changing some other text still gets its questions read.
+      if (questions && timer) return;
       clearTimeout(timer);
       timer = setTimeout(async () => {
+        timer = 0;
         const now = signature();
-        if (now === last || !hasForm() || runs >= 20) return;
+        if (!differs(now, last) || !present() || runs >= 20) return;
         runs += 1;
         last = now;
+        let done = null;
         try {
-          await callback();
+          done = await callback();
         } finally {
           last = signature();
+          // The window's fill says which questions it read: one reworded while it ran is read again.
+          if (done && questions && typeof done.readKey === "string") last.questions = done.readKey;
+          if (differs(signature(), last)) recheck();
         }
       }, 600);
-    });
+    };
+    const observer = new MutationObserver(recheck);
     // A step may be swapped by adding nodes or by showing hidden ones.
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true,
-                                      attributeFilter: ["hidden", "style", "class", "aria-hidden"] });
+    // The window also watches the signals a question is read from: a text node's content and the attributes that name a control.
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: Boolean(questions),
+                                      attributeFilter: ["hidden", "style", "class", "aria-hidden", ...(questions ? ["aria-label", "aria-labelledby", "title", "placeholder", "label"] : [])] });
+    if (differs(signature(), last)) recheck();
     return () => observer.disconnect();
   }
 
@@ -801,26 +812,6 @@
     if (text) node.textContent = text;
     if (css) node.style.cssText = css;
     return node;
-  }
-
-  const REASONS = { password: "Hay una contraseña: ponla tú.", captcha: "Hay un captcha: resuélvelo tú.",
-    forms: "No distingo cuál es el formulario de la solicitud: revísala tú.", custom: "Hay una pregunta que no sé leer: revísala tú.",
-    buttons: "No distingo cuál es el botón que envía la solicitud: envíala tú cuando estés seguro.",
-    upload: "No puedo comprobar que el CV salga con la solicitud: revísala tú.",
-    "no-send": "No veo el botón que envía la solicitud: revísala tú." };
-
-  function describeReading(r) {
-    const list = (items) => items.slice(0, 5).join(", ") + (items.length > 5 ? ` y ${items.length - 5} más` : "");
-    if (r.state === "filling") return "Hunter aún está llenando: espera y vuelve a comprobar.";
-    if (r.state === "help") return `Necesito tu ayuda. ${REASONS[r.reason] || ""}`;
-    if (r.state === "ready") return "Lista para tu clic: todo lo obligatorio está contestado y veo un solo botón que envía. Pulsa Enviar tú.";
-    if (r.state === "step") {
-      const todo = [r.missing.length ? `falta: ${list(r.missing)}` : "", r.flagged.length ? `revisa: ${list(r.flagged)}` : ""].filter(Boolean);
-      return todo.length ? `Es un paso intermedio y ${todo.join("; ")}. Pulsa Siguiente tú cuando esté listo.`
-        : "Es un paso intermedio y no veo nada obligatorio sin contestar. Pulsa Siguiente tú.";
-    }
-    if (r.state === "missing") return `Falta contestar: ${list(r.missing)}.`;
-    return `La página marca algo para revisar: ${list(r.flagged)}.`;
   }
 
   // The parts of the open panel that change when the person chooses a file in a field left pending.
@@ -870,7 +861,7 @@
 
   function panel(summary) {
     summary = settle(summary);
-    const rowOf = (item) => ({ id: item.id, key: item.key || (readings.get(item.id) || {}).key, label: item.label, origin: item.origin, note: item.note });
+    const rowOf = (item) => ({ id: item.id, key: item.key || (readings.get(item.id) || {}).key, label: item.label, origin: item.origin, note: item.note, owed: item.owed, target: item.owed ? item.target : undefined });
     drawn = summary.error || typeof summary.check !== "function" ? null : { ...summary, filled: summary.filled.map(rowOf), left: summary.left.map(rowOf),
       agent: summary.agent && { ...summary.agent, filled: summary.agent.filled.map(({ label, note }) => ({ label, note })) },
       upload: summary.upload && { name: summary.upload.name, source: summary.upload.source },
@@ -927,7 +918,8 @@
       box.append(leftList);
     }
     const note = el("p", summary.after || (summary.sending ? "Hunter está enviando esta vacante con el permiso que le diste."
-      : "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. Hunter no envió la solicitud."),
+      : advances() ? "Si «Te tocan» tiene preguntas, resuélvelas tú primero. Si el paso queda completo, Hunter puede pulsar «Save and Continue»; si no lo hace, púlsalo tú. En Revisión, revisa todo y pulsa Enviar tú: Hunter no envió la solicitud."
+        : "Revisa todo, resuelve el captcha si lo hay y pulsa Enviar tú. Hunter no envió la solicitud."),
       "font-weight:600;color:#1f5f8b;margin:8px 0 0");
     // Only the form window passes `check`: a reading on the person's own press, never on a timer, that presses nothing.
     if (typeof summary.check === "function") {
@@ -940,7 +932,7 @@
         // A reading that cannot be made replaces the old answer: a stale «Lista» must never stand.
         note.textContent = "Hunter no envió la solicitud al comprobarla: el clic es tuyo.";
         try {
-          out.textContent = `Última comprobación: ${describeReading(summary.check())} Si cambias algo, vuelve a comprobar.`;
+          out.textContent = `Última comprobación: ${win.describeReading(summary.check())} Si cambias algo, vuelve a comprobar.`;
         } catch (error) {
           out.textContent = "No pude comprobar esta página: revísala tú.";
         }
@@ -962,6 +954,9 @@
       || [...b.querySelectorAll("*")].some((c) => getComputedStyle(c).pointerEvents !== "none" && getComputedStyle(c).visibility !== "hidden"
         && [...c.getClientRects()].some((r) => r.width > 0 && r.height > 0)));
   const usable = (b) => visible(b) && !b.matches(":disabled") && !b.closest("[inert], [aria-disabled=true]") && !faded(b) && reachable(b);
+
+  // The form window on a Workday tenant's own page, where avanzar_ventana.js presses «Save and Continue» for the person.
+  const advances = () => window === window.top && typeof globalThis.HunterAvanzar === "object";
 
   function hasForm() {
     return document.querySelectorAll("input:not([type=hidden]), textarea, select").length >= 2 || wd.present();
@@ -992,9 +987,9 @@
   // The window's reading and the form agent's scope (form_window.js, injected by the window only): what the extension's own
   // script never needs. The getters give it the live state of this script, never a copy.
   const win = typeof globalThis.MiBusquedaWindow === "function" ? globalThis.MiBusquedaWindow({
-    get controls() { return controls; }, get labels() { return labels; }, get application() { return application; }, get entries() { return entries; }, get guards() { return guards; },
+    get controls() { return controls; }, get drawn() { return drawn; }, askedOf, reworded, owed, get writingNow() { return writingNow; }, get readings() { return readings; }, of, whose, stateOf, shownAnswer, unmark, realControls, peersOf, groupLabel, optionText, panel, advances, get labels() { return labels; }, get application() { return application; }, get entries() { return entries; }, get guards() { return guards; },
     get applicationForm() { return applicationForm; }, get applicationPage() { return applicationPage; }, get vacancy() { return vacancy; }, get pageVacancy() { return pageVacancy; }, get pagePage() { return pagePage; }, wd,
     get decided() { return decided; }, typedIn, digests, labelOf, EDITABLE, IGNORE, PAGE_ERRORS, SKIP, YES_NO, agentSafe, alone, answered, clean, common, nearby, norm, optionLabel, ownLabelText, quietText, seen, usable, visible }) : { expose: {} };
 
-  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, update, targetOf: (id) => controls.get(id) });
+  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, identify, update, targetOf: (id) => controls.get(id) });
 })();

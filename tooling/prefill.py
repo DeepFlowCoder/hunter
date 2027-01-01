@@ -771,14 +771,14 @@ def descriptors(raw):
         out.append({"id": item["id"], "kind": kind if kind in KINDS else "other", "type": _text(item.get("type"), 20).lower(),
                     "name": _text(item.get("name"), 200), "label": label[:MAX_LABEL_READ],
                     "options": [_text(o, MAX_OPTION_READ) for o in options[:100]] if isinstance(options, list) else [],
-                    **({"required": True} if item.get("required") is True else {}),
+                    **{k: True for k in ("required", "reworded") if item.get(k) is True},
                     **({"cut": True} if len(label) > MAX_LABEL_READ or (isinstance(options, list) and (
                         len(options) > 100 or any(len(str(o)) > MAX_OPTION_READ for o in options))) else {})})  # a cut label or option list is never matched as if whole
     return out
 
 
 def _known(field, system):
-    by_name = NAMES.get(system, {}).get(field["name"].lower())
+    by_name = None if field.get("reworded") else NAMES.get(system, {}).get(field["name"].lower())  # a reworded question is matched by what it asks
     if by_name:
         return by_name
     label = _clean(field["label"])

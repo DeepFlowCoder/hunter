@@ -23,7 +23,7 @@ import urllib.parse
 from typing import Any
 from pathlib import Path
 
-from tooling import agente_formulario as agent, prefill, uploads
+from tooling import agente_formulario as agent, paso_workday, prefill, uploads
 
 from tooling import rutas
 
@@ -33,6 +33,7 @@ AGENT_TTL = 1800             # seconds a fill's record waits for its one agent t
 MAX_VISITS = 50
 INTENT_TTL = 30             # seconds a press waits for its window to open
 BRIDGE = Path(__file__).resolve().parent / "puente_ventana.js"
+ADVANCE = Path(__file__).resolve().parent / "avanzar_ventana.js"
 
 
 class Views:
@@ -128,7 +129,8 @@ class Views:
             raise ValueError("No sé qué página abre el formulario de esta vacante: ábrelo tú desde su enlace.")
         # form_window.js and form_workday.js go first: form.js reads them while it loads (the extension never has form_window.js).
         scripts = [(prefill.EXTENSION_DIR / name).read_text(encoding="utf-8") for name in ("form_window.js", "form_workday.js", "form.js")]
-        scripts.append(BRIDGE.read_text(encoding="utf-8"))
+        # The advance script goes before the bridge: the bridge starts its first fill while it loads and reads the step from it.
+        scripts += [ADVANCE.read_text(encoding="utf-8"), BRIDGE.read_text(encoding="utf-8")]
         self.app.passes.grant(row["key"])
         # The window names the press it opened for; without a valid one nobody reads the form's receipts.
         with self.lock:
@@ -167,6 +169,12 @@ class Views:
             raise ValueError("Petición no válida.")
         unlisted = system == prefill.ANY_SYSTEM
         passes = self.app.passes
+        if body.get("only") is True:  # a Workday summary with no field: whose page it is, asked without spending the pass, filling or leaving a receipt
+            if system != "workday" or body.get("main") is not True or passes.expires(row["key"]) is None:
+                raise PermissionError("No hay un pase de Hunter para leer esta página: pulsa «Llenar en Hunter» en la vacante.")
+            found, step = prefill.vacancy(row, url), paso_workday.page(row, url)
+            return {"company": row.get("company") or "", "title": row.get("title") or "", "fields": [], "warnings": [],
+                    **({"vacancy": {**(found or {}), **({"page": step} if step else {})}} if found or step else {})}
         if unlisted and passes.expires(row["key"]) is not None:  # without a pass, no question: the page stays quiet
             host = urllib.parse.urlsplit(url).hostname or ""
             if prefill.site(host) not in prefill.sites(row) and body.get("confirm") != host:

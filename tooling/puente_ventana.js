@@ -18,7 +18,28 @@
   for (const type of ["keydown", "pointerdown", "input", "change"]) {
     window.addEventListener(type, (event) => { if (event.isTrusted && !ownDelivery(event)) touched = true; }, true);
   }
+  // A count of the person's own key, pointer, click or edit outside Hunter's panel, for avanzar_ventana.js: it stops the step it began in.
+  // Counted only in the top frame of a Workday tenant's page, the one place that script can press.
+  // Touches are kept by the step they happened in: the step whose title is on screen (`own`) and what happened while no single title was
+  // (`between`: a loading screen, the moment after a step left), which belongs to whichever step opens next. What the person did before
+  // the first titled step (a sign-in, say) belongs to none.
+  let countedFor = null;
+  let own = 0;
+  let between = 0;
+  const stillThere = () => countedFor !== null && Boolean(globalThis.HunterAvanzar) && globalThis.HunterAvanzar.has(countedFor);
+  if (window === window.top && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) {
+    for (const type of ["keydown", "pointerdown", "click", "input", "change"]) {
+      window.addEventListener(type, (event) => {
+        if (!event.isTrusted || ownDelivery(event) || event.composedPath().some((node) => node && node.id === "mi-busqueda-panel")) return;
+        const now = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.id() : "";
+        if (countedFor === null && now) countedFor = now;
+        if (now && (now === countedFor || stillThere())) own += 1;  // a subtitle under the step's own title is the same step
+        else between += 1;
+      }, true);
+    }
+  }
   let lastPanel = null;
+  let stopLine = null;  // the line Hunter left when it gave a step back: a redraw of that same step keeps it
   // Once a click is on record the panel keeps saying so: a later redraw (another fill pass of a stepped form) never turns it back into an invitation.
   let unknownText = null;
   // What the panel says about sending (a notice, the line after a click, the sending state) outlives a redraw by a later fill step or the
@@ -38,8 +59,15 @@
   // preselected answer or a custom control, makes the form not verifiable and the click stays the person's.
   globalThis.HunterPuente = Object.freeze({
     touched: () => touched,
+    touches: (id) => {
+      // A title added under the step's own (a subtitle) is the same step: the person's touches stay with it until its own title is gone.
+      const same = stillThere();
+      if (id && id !== countedFor && !same) { own = countedFor === null ? 0 : between; between = 0; countedFor = id; }
+      return own + (id === countedFor || same ? between : 0);
+    },
     snapshot: () => wire(form.sentSnapshot()),
     resume: () => trySend().catch(() => null),
+    note: (text) => { stopLine = { id: globalThis.HunterAvanzar ? globalThis.HunterAvanzar.id() : "", text }; show({ ...(lastPanel || {}), notice: text }); },  // one line; the panel keeps «Comprobar ahora»
     result: (text) => {
       if (/No lo repitas/.test(text)) unknownText = text;
       show({ ...(lastPanel || {}), check: undefined, sending: false, notice: undefined, after: text });
@@ -134,9 +162,9 @@
   const handing = new Map();
   let marks = 0;
   globalThis.HunterEntrega = (mark) => {
-    const input = handing.get(mark);
+    const { input, gone } = handing.get(mark) || {};
     handing.delete(mark);
-    if (!(input instanceof HTMLInputElement) || !input.isConnected) return false;
+    if (!(input instanceof HTMLInputElement) || !input.isConnected || gone()) return false;  // Review ended the journey: nothing more is handed over
     // A challenge or sign-in step that appeared after the CV was requested: the picker never opens, so the window never copies the file.
     if (!ordinary()) return false;
     // The person chose a file before the window's call arrived: the picker must not open over their choice.
@@ -181,11 +209,16 @@
   // -> true when the field took the PDF the window handed it, "manual" when the person put a file there instead, false
   // when the hand-off failed on its own (form.js then makes the file itself).
   async function handOff(input, file, which, noted) {
+    if (endedAtReview()) return "held";  // Review ended the journey: the field stays as it is, and form.js writes nothing over it
     if (!ordinary()) return "held";  // a challenge or a sign-in step is showing: no delivery, the window's or form.js's own
     const mark = String(++marks);
     let took = false;
     let unsure = false;  // a file is in the field that neither the person (a trusted input) nor Hunter's own picker put there
     const at = step;
+    const where = location.href;
+    const asks = form.questionOf(input);
+    const gone = () => endedAtReview() || step !== at || location.href !== where || form.questionOf(input) !== asks;  // the fill that asked is no longer the newest, Review or another page came, or the field asks another question
+    if (gone()) return "held";
     const state = { name: file.name.normalize(), manual: false, cancelled: false, started: false };
     // Read at WebKit's own input and change events, in the capture phase on the window, before any handler of the page, which may
     // upload the file and empty the field. Only a file that arrives while the window's own picker is open can be Hunter's: the same name alone proves nothing.
@@ -202,7 +235,9 @@
     // A file the page announced itself is attributed to nobody: it stays, and stays pending.
     const outcome = () => {
       if (state.occupied) unsure = true;
+      if (!took && input.files.length > 0) unsure = true;  // a file is in the field that nothing here put there
       let result = state.manual ? "manual" : state.cancelled ? "held" : took ? (confirmed ? true : "manual") : choosing || unsure ? "held" : false;
+      if (result === false && gone()) result = "held";  // the journey moved on: form.js never writes its own copy
       // A failed delivery is never followed by form.js making the file itself while a challenge shows.
       if (result === false && !ordinary()) result = "held";
       // Anything but Hunter's own delivery or a plain failure means the person (or the page) is at the field: the turn of the step that
@@ -228,12 +263,13 @@
     };
     window.addEventListener("input", saw, true);
     window.addEventListener("change", saw, true);
-    handing.set(mark, input);
+    handing.set(mark, { input, gone });
     receiving.set(input, state);
     try {
       const answer = await native.postMessage({ type: "attach", which, token: mark });
       confirmed = !!answer && answer.handed === true;
       choosing = !!answer && answer.choosing === true;
+      if (endedAtReview()) return "held";
       if (!state.cancelled && (!answer || answer.handed !== true)) return outcome();
       for (let i = 0; i < 20 && !took && !unsure && !state.cancelled; i += 1) await new Promise((done) => setTimeout(done, 100));
       // A drop the page refuses leaves the field empty: it is neither Hunter's file nor a chosen one, so it stays pending.
@@ -279,8 +315,18 @@
     }, true);
   }
 
-  async function fill(onlyEmpty = false) {
+  let confirmedAt = "";  // the address of the last fill the server confirmed as the chosen application's step
+  // Review ends the confirmed request's journey for good: a later answer, or a later fill that the door no longer identifies, never reopens it.
+  let ended = false;
+  const endedAtReview = () => {
+    if (!ended && confirmedAt && globalThis.HunterAvanzar && globalThis.HunterAvanzar.reviewed()) ended = true;
+    return ended;
+  };
+  // `only`: a Review that shows a summary and no field is read for whose page it is, without filling, spending the pass or leaving a receipt.
+  async function fill(onlyEmpty = false, only = false) {
     const page = location.href;
+    const stepAt = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.id() : "";  // the step on screen when this fill began
+    if (stepAt && countedFor === null) countedFor = stepAt;  // a step seen titled owns what follows under a blank title
     epoch += 1;
     step += 1;
     stopWaiting();
@@ -292,11 +338,30 @@
     foreign = new Set();
     base = null;
     stopWhy = null;
-    const described = form.describe({ windowOnly: true });
+    const described = only ? [] : form.describe({ windowOnly: true, reword: Boolean(confirmedAt) && confirmedAt === page });
+    const read = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.shape() : null;  // the questions this fill reads: a press waits if they change
+    const readKey = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.questions() : null;
     const at = form.reading();
-    const answer = await native.postMessage({ type: "fill", fields: described });
-    if (!answer || answer.quiet) return { ok: false, quiet: true };
+    const answer = await Promise.resolve(native.postMessage({ type: "fill", fields: described, ...(only ? { only: true } : {}) })).catch(() => null);  // a refused or failed ask is a refusal
+    if (mine !== step) return { ok: false, quiet: true };  // a newer fill began: this answer is stale and touches nothing, not even the shared identity
+    // Review's end is noted first, so a refusal that follows it never takes that memory away.
+    endedAtReview();
+    if (!answer || answer.quiet) {
+      if (window === window.top) confirmedAt = "";  // a refusal of the newest fill takes the confirmation back (the ordinary watching of fields stays)
+      return { ok: false, quiet: true };
+    }
+    // Only the newest fill updates the permission: one the door no longer identifies takes the confirmation back (the ordinary watching of fields stays).
+    if (window === window.top && mine === step) confirmedAt = answer.ok && answer.vacancy && typeof answer.vacancy.page === "string" ? page : "";
+    if (endedAtReview()) {
+      // Review ended the journey: nothing is written or pressed, and the manual check stays on the panel.
+      if (window === window.top && answer.ok) form.identify(answer.vacancy, page);  // the manual check reads the confirmed page's identity; nothing is written
+      if (window === window.top && answer.ok) show({ company: answer.company, title: answer.title, vacancy: answer.vacancy, filled: [], left: [], chosen: [], upload: null, noteUpload: null,
+                                                       warnings: answer.warnings || [], check: form.check, notice: "Estás en Revisión: Hunter ya no escribe ni avanza. Comprueba y envía tú." });
+      return { ok: false, quiet: true };  // what follows is the person's
+    }
+    if (only) return { ok: false, quiet: true };
     await knownClick();
+    if (mine !== step) return { ok: false, quiet: true };  // a page that moved meanwhile still gets its panel: apply() writes nothing of this plan there (`stop`)
     if (!answer.ok) {
       // A click on record is what the panel keeps saying: a failed pass (a later step of a stepped form included) never replaces it with its error.
       if (unknownText) show({});
@@ -305,16 +370,22 @@
     }
     // A challenge or a sign-in step that appeared while the answer was awaited is the person's: not one field is written.
     if (!ordinary()) return { ok: false, quiet: true };
-    const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
-      { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at, stop: () => !ordinary() });
+    let results;
+    try {
+      results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
+        { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at, current: () => mine === step && location.href === page, stop: () => endedAtReview() || mine !== step || location.href !== page || !ordinary() });
+    } catch (error) {
+      if (window === window.top && mine === step) confirmedAt = "";  // a fill that failed gives no permission to read the step again
+      throw error;
+    }
     if (step !== mine) return { ok: false, quiet: true };  // another step began meanwhile: this one's summary and turn are over
     // "manual": the person put a file in that field themselves; it is neither Hunter's attachment nor a task left for them.
     const chosen = results.filter((r) => r.action === "file" && r.done === "manual");
     const filled = results.filter((r) => r.action !== "leave" && r.done && r.done !== "manual");
     const noteOf = (r) => (r.action === "file" && foreign.has(form.targetOf(r.id))
       ? "Apareció un archivo que no elegiste: revisa que sea el que quieres enviar." : "No pude llenarlo: hazlo tú.");
-    const left = results.filter((r) => r.action === "leave" || !r.done)
-      .map((r) => (r.action === "leave" ? r : { ...r, note: r.note || noteOf(r) }));
+    const left = [...results.filter((r) => r.action === "leave" || !r.done)
+      .map((r) => (r.action === "leave" ? r : { ...r, note: r.note || noteOf(r) })), ...form.owedRows(results)];
     results.filter((r) => r.done !== "manual").forEach((r) => form.mark(r.id, r.action !== "leave" && r.done, r.origin, true));
     const sent = (which) => filled.some((r) => r.action === "file" && r.which === which);
     const summary = { company: answer.company, title: answer.title, vacancy: answer.vacancy, filled, left, chosen,
@@ -324,11 +395,11 @@
     // A challenge that appeared during the batch ends it: the notice already on the panel stays, the fill is not reported as
     // complete and the agent does not start.
     if (!ordinary()) { show(summary); return { ok: false, quiet: true }; }
-    show({ ...summary, notice: undefined, after: undefined, sending: undefined });
-    if (answer.agente && window === window.top) {
-      agent(summary, asked, page, mine).catch(() => { if (step === mine && form.panelOpen()) show(summary); });
-    }
-    return { ok: true };
+    show({ ...summary, notice: stopLine && stopLine.id === stepAt ? stopLine.text : undefined, after: undefined, sending: undefined });
+    const settled = answer.agente && window === window.top
+      ? agent(summary, asked, page, mine).catch(() => { if (step === mine && form.panelOpen()) show(summary); }) : null;
+    // `live`: this fill is still the newest and the request has not reached Review, so what it read still describes the step.
+    return { ok: true, vacancy: answer.vacancy, page, done: settled, id: stepAt, read, readKey, pending: form.pending, live: () => step === mine && !endedAtReview() };
   }
 
   // The panel shows the step's last state with the files the person chose in pending fields moved from «Te tocan» to what they chose:
@@ -349,6 +420,7 @@
     const redraw = (extra) => { if (step === mine && form.panelOpen()) show({ ...summary, ...extra }); };
     const stopped = (why = "Tomaste el control de la página: el agente se detuvo y no escribió nada.") =>
       redraw({ agent: { filled: [], helps: [why] } });
+    if (endedAtReview()) return stopped("Llegaste a Revisión: el agente no escribió nada.");
     if (epoch !== asked) return stopped(stopWhy || undefined); // the person already touched the page: no turn is started
     redraw({ working: "El agente de Hunter está revisando lo que falta…" });
     const scope = form.scopeIds();
@@ -382,14 +454,15 @@
     // The same live questions the model was shown: when the page replaced, moved or relabelled any of them the whole turn is
     // dropped, never part of it.
     // describe() renumbers the controls: each pending question keeps the control it named, never the number it had.
-    for (const item of summary.left) item.target = form.targetOf(item.id);
+    for (const item of summary.left) if (item.id) item.target = form.targetOf(item.id);
     form.describe({ windowOnly: true });  // the same reading as the fill's: the snapshot compares what both described
+    if (endedAtReview()) return stopped("Llegaste a Revisión: el agente no escribió nada.");
     const map = stale() || !ordinary() ? null : form.rebind(snap, answer.fields.map((d) => d.id));
     if (!map) return stopped(changedWords);
     const was = new Map([...map].map(([old, now]) => [now, old]));
     const fields = answer.fields.map((d) => ({ ...d, id: map.get(d.id) }));
     const results = await form.apply(fields, {}, { onlyEmpty: true, track: true, vacancy: summary.vacancy, page, strict: true,
-      stop: (d) => epoch !== asked || stale() || !ordinary() });
+      stop: (d) => epoch !== asked || stale() || endedAtReview() || !ordinary() });
     const done = results.filter((r) => r.done);
     done.forEach((r) => form.mark(r.id, true, undefined, true));
     const ids = new Set(done.map((r) => was.get(r.id)));  // the summary still lists the first description's numbers
@@ -397,6 +470,21 @@
     if (results.length > done.length || epoch !== asked) helps.push("Hay algo que el agente no pudo escribir: revísalo tú.");
     redraw({ left: summary.left.filter((item) => !ids.has(item.id)), agent: { filled: done, helps } });
   }
+
+  // avanzar_ventana.js presses a step's «Save and Continue» (its own table, Workday only) once the fill left nothing for the person.
+  // It takes the step address the server confirmed for this page, the questions this fill read and the step's pending questions after the agent's one turn.
+  const advance = (result) => {
+    if (result && result.ok && window === window.top && globalThis.HunterAvanzar) {
+      Promise.resolve(result.done).then(() => globalThis.HunterAvanzar.step({ vacancy: result.vacancy, page: result.page, id: result.id, read: result.read, pending: result.pending, live: result.live })).catch(() => null);
+    }
+    return result;
+  };
+
+  // A Workday Review that shows only its summary, Edit and Submit has no field: it still gets the manual check.
+  const summaryOnly = () => window === window.top && /(^|\.)myworkdayjobs\.com$/.test(location.hostname) && Boolean(globalThis.HunterAvanzar) && globalThis.HunterAvanzar.reviewed();
+  // A Review can keep the inputs of the steps before it in the page, hidden: what it shows is what decides whether it has a field to read.
+  const fieldsShown = () => [...document.querySelectorAll("input:not([type=hidden]), textarea, select, button[aria-haspopup=listbox]")]
+    .some((n) => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden");
 
   // One reading of the sign-in signals of the page, shared by the ordinary fill and the sign-in look: a password field, a code
   // prompt, a captcha, or the email-only first step of a sign-in. Whichever shows, the page is the person's (or the sign-in
@@ -443,17 +531,22 @@
   };
   // The ordinary fill starts only when none of those shows, at the start and at every later step (Workday's watcher too).
   const ordinary = () => { const now = signals(); return !now.password && !now.code && !now.captcha && !now.staged; };
-  const ready = () => form.hasForm() && ordinary();
+  // A Workday Review that shows only its summary has no field, yet it still gets the manual check; the sign-in signals keep the page the person's.
+  const ready = () => (form.hasForm() || summaryOnly()) && ordinary();
   let started = false;
   function start() {
     if (started || !ready()) return false;
     started = true;
     firstAsk = native.postMessage({ type: "enviar" }).catch(() => null);
     // The state ask never depends on the fill: when the fill is quiet, refused or fails, a click already on record is still answered.
-    fill().then((result) => {
+    fill(false, !form.hasForm() || (summaryOnly() && !fieldsShown())).then((result) => {
       if (!result.ok) trySend().catch(() => null);
-      if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) form.watchSteps(() => (ordinary() ? fill(true) : Promise.resolve()).catch(() => null));
-      if (result.ok) { wasFilled = true; trySend().catch(() => null); }
+      if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) {
+        // A title or a lone question is a step of its own only on the top frame's confirmed page (the latest fill's), for as long as that page is the one showing.
+        form.watchSteps(() => (endedAtReview() || !ordinary() ? null : fill(true).then(advance, () => null)), { titled: () => Boolean(confirmedAt) && location.href === confirmedAt,
+          questions: () => (globalThis.HunterAvanzar && confirmedAt && location.href === confirmedAt ? globalThis.HunterAvanzar.questions() : null), baseline: result.readKey });
+      }
+      if (result.ok) { wasFilled = true; advance(result); trySend().catch(() => null); }
     }, () => { trySend().catch(() => null); });
     return true;
   }
