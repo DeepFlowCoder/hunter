@@ -941,3 +941,40 @@ def test_a_sign_in_field_named_for_robots_by_words_a_component_shows_is_never_fi
     assert holds
     holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
     assert holds
+
+
+def test_a_visible_code_field_whose_label_a_component_shows_is_still_a_challenge_and_stops_the_sign_in(chrome):
+    page, world = open_page(chrome, "entrar-base.html")
+    page.eval("const h = document.createElement('div'); h.id = 'lb'; h.attachShadow({mode: 'open'}).innerHTML = 'Code'; document.body.append(h); "
+              "document.getElementById('f').insertAdjacentHTML('beforeend', '<input id=otp name=otp autocomplete=one-time-code aria-labelledby=lb>')")
+    holds = run(page, world, "leer")["tipo"] == "codigo"
+    assert holds
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "codigo"}
+    assert holds
+    holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
+    assert holds
+
+
+@pytest.mark.parametrize("how", ["slotted", "reference", "host"])
+def test_a_sign_in_field_whose_notice_a_component_may_show_or_a_reference_cannot_resolve_leaves_the_whole_sign_in_manual(chrome, how):
+    page, world = open_page(chrome, "entrar-base.html")
+    if how == "reference":
+        page.eval("document.getElementById('pw').setAttribute('aria-describedby', 'missing')")
+    elif how == "slotted":
+        page.eval("const h = document.createElement('div'); h.attachShadow({mode: 'open'}).innerHTML = '<slot></slot><p>This field is for robots only</p>'; "
+                  "document.body.append(h); h.append(document.getElementById('pw'))")
+    else:
+        page.eval("const h = document.createElement('div'); h.attachShadow({mode: 'open'}).innerHTML = '<slot></slot>'; document.body.append(h); h.append(document.getElementById('email'))")
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] in ("sin_campo", "dos_pasos")
+    assert holds
+    holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
+    assert holds
+
+
+@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("Confirm password", True), ("New password", True)])
+def test_a_password_instruction_outside_a_list_is_never_left_unchecked_and_a_plain_field_name_is_no_instruction(chrome, sentence, offered):
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('afterbegin', '<p>{sentence}</p>')")
+    got = run(page, world, "proponer")
+    holds = (got["resultado"] == "propuesta") == offered
+    assert holds

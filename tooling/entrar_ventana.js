@@ -42,9 +42,9 @@ function shown(el) {
 function opaque(el) {
   return el.tagName === "SLOT" || !!el.shadowRoot || [...el.querySelectorAll("*")].some((node) => node.tagName === "SLOT" || node.shadowRoot);
 }
-// A person-facing field: shown, awake, with no hidden, transparent or inert ancestor, and not set aside for robots by its
-// name, its label or the words around it.
-function usable(el) {
+// A field a person could see and type into: shown, awake, with no hidden, transparent or inert ancestor. Whether Hunter may
+// write into it is `usable`; whether a challenge is on show is decided on this alone, so a field whose words cannot be read is still a challenge.
+function visible(el) {
   if (!shown(el) || el.disabled || el.readOnly || el.tabIndex === -1) return false;
   for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
     const style = getComputedStyle(node);
@@ -52,12 +52,18 @@ function usable(el) {
       || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
   }
   const box = el.getBoundingClientRect();
-  if (box.right <= 0 || box.bottom <= 0 || box.left >= innerWidth + 1 || box.top >= innerHeight + 5000) return false;
+  return !(box.right <= 0 || box.bottom <= 0 || box.left >= innerWidth + 1 || box.top >= innerHeight + 5000);
+}
+// A field Hunter may write into: visible, and not set aside for robots by its name, its label or the words around it. Words that
+// cannot be read (an unresolved label reference, a label a component shows, a field a component presents or slots in) leave it to the person.
+function usable(el) {
+  if (!visible(el)) return false;
   const labelNodes = [...(el.labels || [])];
-  const linkedNodes = ["aria-labelledby", "aria-describedby"].flatMap((name) => String(el.getAttribute(name) || "").split(/\s+/).filter(Boolean))
-    .map((id) => document.getElementById(id)).filter(Boolean);
-  // Words that a component shows from inside itself cannot be read here: a field whose own words cannot be verified is left to the person.
-  if (el.getRootNode() !== document || [...labelNodes, ...linkedNodes].some(opaque)) return false;
+  const ids = ["aria-labelledby", "aria-describedby"].flatMap((name) => String(el.getAttribute(name) || "").split(/\s+/).filter(Boolean));
+  const linkedNodes = ids.map((id) => document.getElementById(id));
+  if (linkedNodes.some((node) => !node) || el.getRootNode() !== document || el.assignedSlot
+    || [...labelNodes, ...linkedNodes].some(opaque)) return false;
+  for (let node = el.parentElement; node; node = node.parentElement) if (node.shadowRoot) return false;
   const labels = labelNodes.map((l) => l.textContent).join(" ");
   const linked = linkedNodes.map((node) => node.textContent).join(" ");
   const near = `${labels} ${linked} ${el.getAttribute("aria-label") || ""} ${el.placeholder || ""} ${el.parentElement ? el.parentElement.textContent.slice(0, 200) : ""}`;
@@ -77,7 +83,7 @@ function captchaShown() {
   });
 }
 function codePrompt() {
-  return [...document.querySelectorAll("input")].some((el) => usable(el) && el.type !== "password"
+  return [...document.querySelectorAll("input")].some((el) => visible(el) && el.type !== "password"
     && (el.autocomplete === "one-time-code" || authCode(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
 }
 function errorShown() {
@@ -181,12 +187,17 @@ function unaccounted(words, captions = new Map()) {
     return whole.split(/[.;]+/).some((line) => unaccountedLine(line, wasBlock));
   });
 }
+// A line outside a list that speaks of the password is an instruction about it even without a cue word («New password: add a tilde
+// (~).»): it is explained only if nothing but the field's own name is left; the generator knows nothing else.
+const NAMING_WORD = /^(?:confirm\w*|create|choose|enter|repeat|re-?enter|re-?type|verify|again|otra|vez|confirmar|repetir|repite|escribe|elige|crear)$/i;
 function unaccountedLine(line, inBlock) {
-    if (!inBlock && !CUE.test(line)) return false;
-    let rest = line.toLowerCase();
+    const plain = !inBlock && !CUE.test(line);
+    if (plain && !/password|contrase[ñn]a/i.test(line)) return false;
+    // A required-field marker on a bare field name is no condition (a line already in a list keeps every sign).
+    let rest = plain && /^[\s*]*[^:*]*[\s:*]*$/.test(line) ? line.toLowerCase().replace(/\*/g, " ") : line.toLowerCase();
     for (const known of KNOWN) rest = rest.replace(known, " ");
     // Whatever is left (a word, a figure, a sign) must be filler of the sentence; anything else is a condition Hunter cannot check.
-    return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).some((token) => token && !FILLER.test(token));
+    return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).some((token) => token && !FILLER.test(token) && !(plain && NAMING_WORD.test(token)));
 }
 // The text of an element as a person reads it, line by line, without the given elements and what they hold: read from the tree, so
 // the page is never written to (its own and Hunter's change observers see nothing).
