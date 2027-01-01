@@ -138,11 +138,25 @@ def test_a_new_password_is_reserved_only_over_an_absent_entry(running, role):
 
 def test_a_replacement_takes_the_previous_email_from_the_saved_entry_and_a_shared_host_has_none(running, role):
     cred = credential(running)
-    assert win(running.app, "/llenar/ventana/portal", {"accion": "preparar", "host": HOST}, cred=cred)[1] == {"anterior": ""}
+    assert win(running.app, "/llenar/ventana/portal", {"accion": "preparar", "host": HOST}, cred=cred)[1] == {"anterior": "", "v": ""}
     portales.remember(HOST, "ana@example.com")
-    assert win(running.app, "/llenar/ventana/portal", {"accion": "preparar", "host": HOST, "anterior": "otra@example.com"}, cred=cred)[1] == {"anterior": "ana@example.com"}
+    assert win(running.app, "/llenar/ventana/portal", {"accion": "preparar", "host": HOST, "anterior": "otra@example.com"}, cred=cred)[1]["anterior"] == "ana@example.com"
     assert win(running.app, "/llenar/ventana/portal", {"accion": "preparar", "host": "job-boards.greenhouse.io"}, cred=cred)[0] == 422  # shared hosts stay manual
     assert win(running.app, "/llenar/ventana/portal", {"accion": "preparar", "host": HOST}, cred=None)[0] == 401
+
+
+def test_a_staged_sign_in_stays_manual_and_a_late_word_never_pauses_a_newer_entry(running, role):
+    portales.remember(HOST, "ana@example.com")
+    open_role(running, role)
+    assert ask(running, role)[1]["estado"] == "disponible"
+    assert ask(running, role, paso="resultado", outcome="dos_pasos")[0] == 200
+    assert portales.load()[HOST]["pausado"] is True  # the password step of the next page finds it paused
+    portales.pause(HOST, False)
+    open_role(running, role)
+    assert ask(running, role, load="L2")[1]["estado"] == "disponible"
+    portales.remember(HOST, "bob@example.com")  # replaced while the first attempt's word is still to come
+    assert ask(running, role, load="L2", paso="resultado", outcome="error")[0] == 200
+    assert "pausado" not in portales.load()[HOST] and portales.load()[HOST]["cuenta"] == "bob@example.com"
 
 
 def test_a_paused_portal_is_not_absent_and_a_wrong_password_leaves_one_line(running, role):

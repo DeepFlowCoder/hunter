@@ -15,7 +15,7 @@ enum Portales {
     static var seguridad = "/usr/bin/security"
     /// The SHA-256 of tooling/entrar_ventana.js this window runs with a password: the server hands the text out, but only
     /// this exact text is ever given one (tests/test_enviar_estatico.py keeps it equal to the file).
-    static let huellaDelGuion = "fe949fd13da8c87b6e6363249fd15796c8f479012f3c6ea685dcc2d7165cce2c"
+    static let huellaDelGuion = "bfd62e6365e64305a68d08e0cdd948865f30ce5efd4665f4e6e42442278b7cc7"
     static func guionFijo(_ texto: String) -> Bool {
         SHA256.hash(data: Data(texto.utf8)).map { String(format: "%02x", $0) }.joined() == huellaDelGuion
     }
@@ -102,11 +102,13 @@ enum Portales {
         return (h, c)
     }
 
-    private static func escribir(_ h: String, _ c: String, _ clave: String) -> Bool {
+    /// `verificar` reads the value back (only after Touch ID); without it the tool's yes and the item's presence are what counts.
+    private static func escribir(_ h: String, _ c: String, _ clave: String, verificar: Bool = false) -> Bool {
         let valor = Data(clave.utf8).base64EncodedString()
         let orden = "add-generic-password -U -s \"\(servicio(h))\" -a \"\(c)\" -l \"\(h)\" -j \"Hunter\" -w \"\(valor)\"\n"
         guard orden.utf8.count < 4000, let r = correr(seguridad, ["-i"], entrada: Data(orden.utf8)), r.estado == 0 else { return false }
-        return existe(host: h, cuenta: c) == .presente  // the tool said yes; the value is never read back
+        if verificar { return leer(host: h, cuenta: c) == clave }
+        return existe(host: h, cuenta: c) == .presente
     }
 
     enum Presencia { case presente, ausente, incierta }
@@ -142,12 +144,28 @@ enum Portales {
         return existe(host: h, cuenta: c) == .ausente
     }
 
+    /// Every item of Hunter's own for this host, whatever its email (a replacement that could not remove the old email leaves two):
+    /// true only when the Keychain confirmed that none is left.
+    static func borrarTodos(host: String) -> Bool {
+        guard let h = hostValido(host), h == host, desbloqueado() else { return false }
+        for _ in 0..<6 {
+            guard let r = correr(seguridad, ["find-generic-password", "-s", servicio(h)]) else { return false }
+            if r.estado == 44 { return true }
+            guard r.estado == 0, let d = correr(seguridad, ["delete-generic-password", "-s", servicio(h)]), d.estado == 0 else { return false }
+        }
+        return false
+    }
+
     /// What a save changed, so that it can be confirmed or undone until Hunter's list has noted it.
     struct Cambio {
         let host: String, cuenta: String
         let antes: String?          // the value the same email had
         let otraCuenta: String?     // the email it replaces, when the person changed it
+        let verificado: Bool        // Touch ID was given, so what is written (and restored) is read back
     }
+
+    /// Set by `guardar` when it failed and could not confirm that the previous value is back. Read on the main thread after the call.
+    static var restauracionIncierta = false
 
     /// Saves and verifies that the item exists; nil (with the old pair kept or restored) when the value was not kept. The one
     /// read this makes, of an item already there so that it can be restored, happens only when the caller has just asked for
@@ -164,11 +182,12 @@ enum Portales {
         }
         var otra: String? = nil
         if let a = anterior, a != c, let valida = cuentaValida(a), valida == a { otra = a }
-        guard escribir(h, c, clave) else {
-            if let previo = antes { _ = escribir(h, c, previo) } else { borrar(host: h, cuenta: c) }
+        restauracionIncierta = false
+        guard escribir(h, c, clave, verificar: autorizado) else {
+            if let previo = antes { restauracionIncierta = !escribir(h, c, previo, verificar: true) } else { restauracionIncierta = !borrar(host: h, cuenta: c) }
             return nil
         }
-        return Cambio(host: h, cuenta: c, antes: antes, otraCuenta: otra)
+        return Cambio(host: h, cuenta: c, antes: antes, otraCuenta: otra, verificado: autorizado)
     }
 
     /// The server noted the save: the item of an email the person replaced goes, and only a verified removal is success.
@@ -180,7 +199,7 @@ enum Portales {
     /// The save could not be noted: the Keychain goes back to what it held; false when it could not.
     @discardableResult
     static func deshacer(_ cambio: Cambio) -> Bool {
-        if let previo = cambio.antes { return escribir(cambio.host, cambio.cuenta, previo) }
+        if let previo = cambio.antes { return escribir(cambio.host, cambio.cuenta, previo, verificar: cambio.verificado) }
         return borrar(host: cambio.host, cuenta: cambio.cuenta)
     }
 

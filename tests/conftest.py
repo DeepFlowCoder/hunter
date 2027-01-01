@@ -115,6 +115,8 @@ def run(args):
     def opt(flag):
         return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else None
     key = f"{opt('-s')}|{opt('-a')}"
+    if opt('-a') is None:  # by service alone, as the real tool does: the first item of that service
+        key = next((k for k in data if k.startswith(f"{opt('-s')}|")), key)
     cmd = args[0] if args else ""
     if cmd == "find-generic-password":
         if key not in data:

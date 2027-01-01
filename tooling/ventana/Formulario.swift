@@ -49,6 +49,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     private(set) var carga = UUID().uuidString
     /// Set when the window closes: no sign-in attempt that was waiting (Touch ID, the Keychain, the server) goes on after it.
     private(set) var cerrada = false
+    /// The result line of a sign-in attempt whose page went on before the line could be shown: a later page shows it, without any press.
+    var avisoPendiente: String?
     var alCerrar: ((VentanaFormulario) -> Void)?
     /// The toolbar's arrows, kept so they can mirror WebKit's history: with nowhere to go they are dim, as in the main window.
     private(set) var botonAtras: NSToolbarItem?
@@ -199,6 +201,8 @@ final class VentanaFormulario: NSObject, NSWindowDelegate, NSToolbarDelegate, WK
     // MARK: navigation: https only, never LinkedIn, no downloads
 
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) { detenerTurno(); carga = UUID().uuidString; archivos = [:] }
+
+    func webView(_ w: WKWebView, didFinish n: WKNavigation!) { mostrarAvisoPendiente() }
 
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let u = a.request.url else { decisionHandler(.cancel); return }

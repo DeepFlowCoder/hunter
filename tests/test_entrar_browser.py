@@ -75,6 +75,14 @@ def test_a_page_with_no_form_has_no_sign_in_and_a_page_that_changes_after_typing
     page.eval("document.getElementById('pw').addEventListener('input', () => document.getElementById('go').remove())")
     assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "sin_pulsar"}
     assert (page.eval("window.pressed") or 0) == 0  # the password reached its field: the line says so
+    assert values(page)["pw"] == SECRET  # and that is what the outcome word stands for
+    page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
+    page.eval("document.getElementById('email').addEventListener('input', () => document.getElementById('go').remove())")
+    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "tras_correo"}
+    assert values(page)["pw"] == "" and values(page)["email"] == "ana@example.com"  # the email is written, the password is not
+    page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
+    page.eval("document.body.insertAdjacentHTML('beforeend', '<button type=submit form=f formmethod=get id=out>Sign In</button>')")
+    assert run(page, world, "leer")["tipo"] == "sin_boton"  # a second Sign In attached from outside the tag is not the one Sign In
 
 
 def test_the_robot_only_fields_stay_empty_and_the_account_goes_only_into_an_empty_visible_field(chrome):
@@ -205,7 +213,7 @@ def test_two_password_fields_are_a_create_account_only_in_one_form_with_an_email
 
 
 def test_a_rule_the_script_cannot_check_is_never_offered_a_password_and_a_page_that_changes_after_the_offer_is_not_written(chrome):
-    for words in ["The password must not contain your email.", "Use at least 2 numbers.", "No consecutive repeated characters."]:
+    for words in ["The password must not contain your email.", "It must be exactly 8 characters.", "Use at least 2 numbers.", "No consecutive repeated characters."]:
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>{words}</p>')")
         assert run(page, world, "proponer") == {"resultado": "no_creada"}, words
@@ -215,6 +223,12 @@ def test_a_rule_the_script_cannot_check_is_never_offered_a_password_and_a_page_t
     page.eval("document.getElementById('pw').maxLength = 12; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>Use at most 10 characters.</p>')")
     assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "no_creada"}  # the page now says something else
     assert values(page)["pw"] == ""
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'")
+    key = run(page, world, "proponer")["clave"]
+    page.eval("document.getElementById('pw').addEventListener('input', () => { document.getElementById('pw2').style.display = 'none'; })")
+    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "no_creada"}  # the first field's events hid the second
+    assert values(page)["pw2"] == ""
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'")
     key = run(page, world, "proponer")["clave"]

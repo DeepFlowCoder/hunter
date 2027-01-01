@@ -34,6 +34,7 @@ OUTCOMES = {
     "sin_respuesta": "El portal no respondió al Sign In. Hunter no lo intenta de nuevo: mira la página y entra tú.",
     "sin_boton": "No encontré un único botón de Sign In. Hunter no escribió nada: entra tú.",
     "sin_pulsar": "Hunter escribió tu contraseña, pero la página cambió antes del clic y no pulsé Sign In. Revisa la página y entra tú; Hunter no lo repite hasta que pulses Reanudar.",
+    "tras_correo": "La página cambió al escribir tu correo: Hunter no escribió la contraseña ni pulsó Sign In. Entra tú.",
     "sin_campo": "No encontré el campo de contraseña. Hunter no escribió nada: entra tú.",
     "cancelado": "Cancelaste el permiso de tu Mac. Hunter no escribió nada: entra tú.",
     "llavero": "No pude leer la contraseña del Llavero (¿está bloqueado?). Hunter no escribió nada: entra tú.",
@@ -45,7 +46,7 @@ OUTCOMES = {
 # Endings that also pause the host (every press has already paused it before the click, see portales_ui.Views.reserve): Hunter
 # never types again on that host until the person replaces the password or presses Reanudar, because a second try after a
 # wrong password can lock an account out and a page that moved on cannot say whether it took the first.
-PAUSING = {"error", "sin_respuesta"}
+PAUSING = {"error", "sin_respuesta", "dos_pasos"}  # a sign-in by steps stays the person's, whatever page of it comes next
 
 
 def _path(name):

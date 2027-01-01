@@ -32,7 +32,7 @@ SCRIPT = """
   const form = root.querySelector('[data-portal-alta]');
   const host = root.querySelector('[data-portal-host]'), account = root.querySelector('[data-portal-cuenta]');
   const secret = root.querySelector('[data-portal-clave]');
-  let previous = '';
+  const DOC = crypto.randomUUID();  // answers of the window carry it back: one of an older document is dropped
   const say = (text) => { state.textContent = String(text).slice(0, 240); };
   const el = (tag, text, attrs) => { const n = document.createElement(tag); if (text) n.textContent = text; Object.assign(n, attrs || {}); return n; };
   const action = (label, run) => { const b = el('button', label, { type: 'button', className: 'btn t' }); b.addEventListener('click', run); return b; };
@@ -42,9 +42,9 @@ SCRIPT = """
       const li = el('li'), row = el('span', '', { className: 'row' });
       li.append(el('b', item.host, { className: 'inf-mono' }), el('span', ' · ' + item.cuenta + ' · Llavero de la Mac · guardada ' + item.guardado));
       if (item.pausado) li.append(el('mark', ' · pausado: Hunter no entra solo hasta que pulses Reanudar'));
-      row.append(action('Reemplazar', () => { form.open = true; host.value = item.host; account.value = item.cuenta; previous = item.cuenta; secret.focus(); }),
-                 action('Olvidar', () => bridge.postMessage({ accion: 'olvidar', host: item.host, cuenta: item.cuenta })));
-      if (item.pausado) row.append(action('Reanudar', () => bridge.postMessage({ accion: 'reanudar', host: item.host })));
+      row.append(action('Reemplazar', () => { form.open = true; host.value = item.host; account.value = item.cuenta; secret.focus(); }),
+                 action('Olvidar', () => bridge.postMessage({ accion: 'olvidar', host: item.host, doc: DOC })));
+      if (item.pausado) row.append(action('Reanudar', () => bridge.postMessage({ accion: 'reanudar', host: item.host, doc: DOC })));
       li.append(' ', row);
       list.append(li);
     }
@@ -53,18 +53,18 @@ SCRIPT = """
     uses.replaceChildren(...data.usos.map((u) => el('li', u.host + ' · ' + u.date + ' · ' + u.texto, { className: 'hint' })));
   };
   window.HunterPortales = Object.freeze({
-    lista: (json) => draw(JSON.parse(json)),
-    listo: (text) => { say(text); bridge.postMessage({ accion: 'lista' }); },
-    dice: say,
+    lista: (json, doc) => { if (doc === DOC) draw(JSON.parse(json)); },
+    listo: (text, doc) => { if (doc !== DOC) return; say(text); bridge.postMessage({ accion: 'lista', doc: DOC }); },
+    dice: (text, doc) => { if (doc === DOC) say(text); },
   });
   root.querySelector('[data-portal-guardar]').addEventListener('click', () => {
     const value = secret.value;
     secret.value = '';
     if (!host.value.trim() || !account.value.trim() || !value) { say('Escribe el portal, tu correo y la contraseña.'); return; }
     say('Guardando en tu Llavero…');
-    bridge.postMessage({ accion: 'guardar', host: host.value.trim(), cuenta: account.value.trim(), valor: value, anterior: previous });
+    bridge.postMessage({ accion: 'guardar', host: host.value.trim(), cuenta: account.value.trim(), valor: value, doc: DOC });
   });
-  bridge.postMessage({ accion: 'lista' });
+  bridge.postMessage({ accion: 'lista', doc: DOC });
 })();
 """
 
@@ -158,11 +158,12 @@ class Views:
                 raise PermissionError("No hay un resultado que recibir para esta página.")
             held["waiting"] = False
             held["closed"] = outcome != "nada"
-            host = held["host"]
+            host, spent, seen = held["host"], held["spent"], held["v"]
         if outcome == "nada":
             return {"line": ""}
         portales.log_use(host, outcome)
-        if outcome in portales.PAUSING:
+        # A press that was reserved already paused the host; a later word never pauses again an entry that was replaced or resumed since.
+        if outcome in portales.PAUSING and not spent and portales.version_of(portales.load().get(host)) == seen:
             portales.pause(host)
         return {"line": portales.OUTCOMES[outcome]}
 
@@ -177,7 +178,8 @@ class Views:
         host = portales.company_host(body.get("host"))
         if action == "preparar":
             # The email a replacement takes over comes from the saved entry, never from what the page says it was.
-            return {"anterior": (portales.load().get(host) or {}).get("cuenta", "")}
+            entry = portales.load().get(host) or {}
+            return {"anterior": entry.get("cuenta", ""), "v": portales.version_of(entry) or ""}
         if action == "guardada":
             portales.remember(host, body.get("cuenta"))
         elif action == "reanudada":

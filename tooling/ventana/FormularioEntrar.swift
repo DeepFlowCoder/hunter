@@ -70,22 +70,37 @@ extension VentanaFormulario {
         servidor.pedir("/llenar/ventana/entrar", pedido) { estado, json in
             let linea = (json["line"] as? String) ?? ""
             responder(estado == 200 ? ["ok": true, "line": linea] : ["ok": false, "quiet": true], nil)
-            if estado == 200, !linea.isEmpty, self.carga != cargaPedida { self.mostrarTrasNavegar(linea, 0) }
+            // The line waits for the page the window shows next (every load tries it), whether or not that page has loaded yet.
+            guard estado == 200, !linea.isEmpty else { return }
+            if self.carga != cargaPedida { self.avisoPendiente = linea; self.mostrarTrasNavegar(0); return }
+            // The page may go on just after this answer: one that did within moments gets the line too.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self = self, self.carga != cargaPedida, self.avisoPendiente == nil else { return }
+                self.avisoPendiente = linea
+                self.mostrarTrasNavegar(0)
+            }
         }
     }
 
-    private func mostrarTrasNavegar(_ linea: String, _ intento: Int) {
+    /// Tries to show the waiting line on the current page; the page's own bridge takes it once it exists. Called after a delay and
+    /// again by every finished load (`mostrarAvisoPendiente`), so a line is kept until a page has shown it.
+    func mostrarTrasNavegar(_ intento: Int) {
         let esperas: [Double] = [0.8, 2.5, 5.0]
-        guard !cerrada, intento < esperas.count,
+        guard !cerrada, avisoPendiente != nil, intento < esperas.count else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + esperas[intento]) { [weak self] in
+            guard let self = self else { return }
+            self.mostrarAvisoPendiente()
+            self.mostrarTrasNavegar(intento + 1)
+        }
+    }
+
+    func mostrarAvisoPendiente() {
+        guard !cerrada, let linea = avisoPendiente,
               let datos = try? JSONSerialization.data(withJSONObject: linea, options: [.fragmentsAllowed]),
               let literal = String(data: datos, encoding: .utf8) else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + esperas[intento]) { [weak self] in
-            guard let self = self, !self.cerrada else { return }
-            let guion = "(globalThis.HunterPuente && globalThis.HunterPuente.result) ? (globalThis.HunterPuente.result(\(literal)), true) : false"
-            self.web.evaluateJavaScript(guion, in: nil, in: VentanaFormulario.mundo) { resultado in
-                if case .success(let valor) = resultado, (valor as? Bool) == true { return }
-                self.mostrarTrasNavegar(linea, intento + 1)
-            }
+        let guion = "(globalThis.HunterPuente && globalThis.HunterPuente.result) ? (globalThis.HunterPuente.result(\(literal)), true) : false"
+        web.evaluateJavaScript(guion, in: nil, in: VentanaFormulario.mundo) { [weak self] resultado in
+            if case .success(let valor) = resultado, (valor as? Bool) == true, self?.avisoPendiente == linea { self?.avisoPendiente = nil }
         }
     }
 
@@ -152,8 +167,10 @@ extension VentanaFormulario {
                                 Portales.cola.async {
                                     let quitada = Portales.deshacer(cambio)
                                     DispatchQueue.main.async {
+                                        // The entry is the way back to an item that is still there: it goes only once the item's absence is confirmed.
+                                        guard quitada else { fin("no_deshecha"); return }
                                         self.servidor.pedir("/llenar/ventana/portal", ["accion": "olvidada", "host": host]) { estado, _ in
-                                            fin(quitada && estado == 200 ? palabra : "no_deshecha")
+                                            fin(estado == 200 ? palabra : "no_deshecha")
                                         }
                                     }
                                 }

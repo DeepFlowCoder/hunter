@@ -26,7 +26,7 @@ const CODE_NAME = /otp|one[-_ ]?time|verification|verify[-_ ]?code|c[oó]digo|2f
 const SYMBOLS = "!@#$%^&*-_";
 // Conditions the page announces that Hunter does not check in a candidate: prohibitions, repetitions, things it may not contain
 // and counts above one of a kind. A page that states any of them gets no password from Hunter.
-const UNCHECKED = /must not|should not|cannot|can't|can not|may not|not (?:contain|include|use|start|end|be the|match)|no (?:more than|two|repeat|consecutive)|consecutive|repeated|repeating|sequen|dictionary|common (?:word|password)|same as|no debe|no puede|(?:at least|minimum(?: of)?|al menos|m[ií]nimo(?: de)?)\s*(?:[2-9]|two|three|four|five|dos|tres|cuatro|cinco)\s*(?:digits?|numbers?|numerals?|upper|lower|letters?|special|symbols?|d[ií]gitos|n[uú]meros|may[uú]sculas?|min[uú]sculas?|s[ií]mbolos?)/i;
+const UNCHECKED = /exactly|exactamente|between|entre \d|only|solo|solamente|start with|end with|begin|empiez|termin|unique|different|previous|last \d|spaces?|must not|should not|cannot|can't|can not|may not|not (?:contain|include|use|start|end|be the|match)|no (?:more than|two|repeat|consecutive)|consecutive|repeated|repeating|sequen|dictionary|common (?:word|password)|same as|no debe|no puede|(?:at least|minimum(?: of)?|al menos|m[ií]nimo(?: de)?)\s*(?:[2-9]|two|three|four|five|dos|tres|cuatro|cinco)\s*(?:digits?|numbers?|numerals?|upper|lower|letters?|special|symbols?|d[ií]gitos|n[uú]meros|may[uú]sculas?|min[uú]sculas?|s[ií]mbolos?)/i;
 
 function shown(el) {
   if (!el || !el.isConnected) return false;
@@ -50,7 +50,7 @@ function usable(el) {
   return !TRAP.test(`${el.name} ${el.id} ${el.className}`) && !ROBOTS.test(near);
 }
 function passwords() { return [...document.querySelectorAll("input[type='password']")].filter(usable); }
-// The email field of a form: a field that really belongs to that form (fields attached from elsewhere through form= are not).
+// The email field of a form: a field of that form (`form.elements` also holds fields attached from outside the tag through form=, which belong to it).
 function userField(form) {
   const fields = [...form.elements].filter((el) => el.tagName === "INPUT" && el.form === form && ["text", "email", "tel", ""].includes(el.type) && usable(el));
   return fields.find((el) => /username|email/i.test(el.autocomplete) || /user|email|correo|login/i.test(`${el.name} ${el.id}`)) || null;
@@ -91,8 +91,9 @@ function sendsHere(el) {
 function signInButton(pw) {
   const form = pw.form;
   if (!form || !sendsHere(form)) return null;
-  const found = [...form.querySelectorAll("button, input[type='submit'], input[type='button']")]
-    .filter((el) => el.form === form && shown(el) && !el.disabled && SIGN_IN.test(text(el)));
+  const found = [...form.elements]  // also the buttons attached to it from outside the tag
+    .filter((el) => (el.tagName === "BUTTON" || (el.tagName === "INPUT" && ["submit", "button"].includes(el.type))) && el.form === form
+      && shown(el) && !el.disabled && SIGN_IN.test(text(el)));
   return found.length === 1 && sendsHere(found[0]) ? found[0] : null;
 }
 // One create-account form: two new-password fields of the same POST form (a page with no such form leaves it to the person),
@@ -105,8 +106,9 @@ function createPair(pws) {
   if (!root.contains(pws[1]) || pws.some((pw) => pw.autocomplete === "current-password") || CHANGING.test(String(document.body.innerText || "").slice(0, 6000))) return null;
   const mail = userField(form);
   const marked = pws.every((pw) => pw.autocomplete === "new-password");
-  const creates = [...form.querySelectorAll("button, input[type='submit']")].filter((el) => shown(el) && CREATE.test(text(el)));
-  if (creates.some((el) => el.form !== form || !sendsHere(el))) return null;
+  const creates = [...form.elements].filter((el) => (el.tagName === "BUTTON" || (el.tagName === "INPUT" && el.type === "submit"))
+    && shown(el) && CREATE.test(text(el)));
+  if (creates.some((el) => !sendsHere(el))) return null;
   return mail && mail.form === form && (marked || creates.length) ? { root, mail } : null;
 }
 function describe() {
@@ -177,7 +179,6 @@ function generate(rule) {
   return null;
 }
 function write(el, value) {
-  el.focus();
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
   el.dispatchEvent(new Event("input", { bubbles: true }));
   el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -200,7 +201,7 @@ async function enter(key, account) {
   if (mail && mail.value.trim() && mail.value.trim().toLowerCase() !== String(account || "").toLowerCase()) return { resultado: "otra_cuenta" };
   if (mail && !mail.value.trim() && account) {
     write(mail, String(account));
-    if (!still()) return { resultado: "sin_boton" };  // the page reacted to the email: no password was typed
+    if (!still()) return { resultado: "tras_correo" };  // the page reacted to the email: the email is there, the password is not
   }
   write(pw, key);
   // The page may have reacted to what was typed: the same single Sign In of the same form, or nothing is pressed.
@@ -238,7 +239,11 @@ if (modo === "comprobar") return sameCreation(cuenta, clave) ? { resultado: "ok"
 if (modo === "poner") {
   const pws = sameCreation(cuenta, clave);
   if (!pws) return { resultado: "no_creada" };
-  for (const pw of pws) write(pw, clave);
+  for (const pw of pws) {
+    // Each field is written only while the page still offers this very creation, for this email and with these rules.
+    if (!sameCreation(cuenta, clave)) return { resultado: "no_creada" };
+    write(pw, clave);
+  }
   return { resultado: "creada" };
 }
 return { resultado: "sin_campo" };

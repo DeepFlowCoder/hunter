@@ -441,9 +441,9 @@ companies share (Greenhouse, Lever, Ashby) cannot tell whose account a password 
 - **Where the password lives.** The Llavero of the Mac, one item of Hunter's own per host (service `hunter.portal.<host>`, account = the
   email, never another program's item), made by the window's native code with `security -i` and the command on standard input, never in
   argv, a file, a log, a receipt, Tus datos or a model send. The page's field has no `name` and is no part of a POST form: it posts to
-  the window's own message handler, which checks it was asked by Mis datos' own origin and path, writes the item, reads it back, and
+  the window's own message handler, which checks it was asked by Mis datos' own origin and path, writes the item, checks it is there (a replacement, after Touch ID, reads the value back), and
   tells Hunter's server only the host, the email and the outcome. A replaced password keeps the old pair until the new one is verified
-  and noted, and is restored if it cannot be; Olvidar deletes the Keychain item first and keeps the entry if that fails. A locked
+  and noted, and is restored if it cannot be; Olvidar deletes every Keychain item of the host first (so none is left without an entry) and keeps the entry unless the Keychain confirmed none is left. A locked
   Keychain is never asked to open: Hunter says so and types nothing. The list is read through the window's credentialed door, so the
   page a browser or the phone loads holds no portal, email or use.
 - **Typing it.** Only the window's native code reads it, after the person's Touch ID (`LocalAuthentication`), and passes it as an argument
@@ -459,7 +459,7 @@ companies share (Greenhouse, Lever, Ashby) cannot tell whose account a password 
   Every wait (Touch ID, Keychain, server) is followed by a check that the window is open, the page is the same load and origin (port included) and the server still agrees;
   the reservation names the operation and the exact saved entry the look saw, and is used once, so a password forgotten, replaced or added meanwhile is never typed.
   A sign-in with no `<form>` that sends by POST to the portal's own origin (the method and address the browser really resolves, button overrides included) stays manual, and the
-  email goes in only as the saved account, never the password. A first step that only asks for an email ends with the same one line; when the page navigates, the line is shown on the page the window shows then.
+  email field receives only the saved account; the password goes only into the password field. A first step that only asks for an email ends with the same one line; when the page navigates, the line is shown on the page the window shows then.
 - **Changes to the saved password.** Replacing reads the old item only after Touch ID, takes the previous email from the saved entry (never the page), and says «Guardada» only
   once the old item's removal is verified; Olvidar keeps the entry unless the Keychain confirmed the item is gone. One change per portal runs at a time (a new account included),
   and the list is answered only to the Mis datos page that asked.
