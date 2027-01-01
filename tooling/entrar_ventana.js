@@ -42,10 +42,10 @@ function shown(el) {
 function opaque(el) {
   return el.tagName === "SLOT" || !!el.shadowRoot || [...el.querySelectorAll("*")].some((node) => node.tagName === "SLOT" || node.shadowRoot);
 }
-// A field a person could see and type into: shown, awake, with no hidden, transparent or inert ancestor. Whether Hunter may
-// write into it is `usable`; whether a challenge is on show is decided on this alone, so a field whose words cannot be read is still a challenge.
+// A field a person could see: shown, with no hidden, transparent or inert ancestor. Whether a challenge is on show is decided on this
+// alone, so a code field is a challenge even when Hunter could not type into it or cannot read its words.
 function visible(el) {
-  if (!shown(el) || el.disabled || el.readOnly || el.tabIndex === -1) return false;
+  if (!shown(el)) return false;
   for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
     const style = getComputedStyle(node);
     if (node.hidden || node.inert || node.getAttribute("aria-hidden") === "true" || style.display === "none"
@@ -54,18 +54,22 @@ function visible(el) {
   const box = el.getBoundingClientRect();
   return !(box.right <= 0 || box.bottom <= 0 || box.left >= innerWidth + 1 || box.top >= innerHeight + 5000);
 }
-// A field Hunter may write into: visible, and not set aside for robots by its name, its label or the words around it. Words that
-// cannot be read (an unresolved label reference, a label a component shows, a field a component presents or slots in) leave it to the person.
-function usable(el) {
-  if (!visible(el)) return false;
+// Whether the words that say what a field is for cannot be verified here: a label reference that does not resolve, a label a
+// component shows, a field a component presents or slots in.
+function unreadable(el) {
   const labelNodes = [...(el.labels || [])];
   const ids = ["aria-labelledby", "aria-describedby"].flatMap((name) => String(el.getAttribute(name) || "").split(/\s+/).filter(Boolean));
   const linkedNodes = ids.map((id) => document.getElementById(id));
-  if (linkedNodes.some((node) => !node) || el.getRootNode() !== document || el.assignedSlot
-    || [...labelNodes, ...linkedNodes].some(opaque)) return false;
-  for (let node = el.parentElement; node; node = node.parentElement) if (node.shadowRoot) return false;
-  const labels = labelNodes.map((l) => l.textContent).join(" ");
-  const linked = linkedNodes.map((node) => node.textContent).join(" ");
+  if (linkedNodes.some((node) => !node) || el.getRootNode() !== document || el.assignedSlot || [...labelNodes, ...linkedNodes].some(opaque)) return true;
+  for (let node = el.parentElement; node; node = node.parentElement) if (node.shadowRoot) return true;
+  return false;
+}
+// A field Hunter may write into: visible, awake, readable and not set aside for robots by its name, its label or the words around it.
+function usable(el) {
+  if (!visible(el) || el.disabled || el.readOnly || el.tabIndex === -1 || unreadable(el)) return false;
+  const labels = [...(el.labels || [])].map((l) => l.textContent).join(" ");
+  const linked = ["aria-labelledby", "aria-describedby"].flatMap((name) => String(el.getAttribute(name) || "").split(/\s+/).filter(Boolean))
+    .map((id) => document.getElementById(id).textContent).join(" ");
   const near = `${labels} ${linked} ${el.getAttribute("aria-label") || ""} ${el.placeholder || ""} ${el.parentElement ? el.parentElement.textContent.slice(0, 200) : ""}`;
   return !TRAP.test(`${el.name} ${el.id} ${el.className}`) && !ROBOTS.test(near);
 }
@@ -139,6 +143,10 @@ function describe() {
   if (captchaShown()) return { tipo: "captcha" };
   const pws = passwords();
   if (codePrompt()) return { tipo: "codigo" };
+  // A sign-in field whose words cannot be verified is not an absent field: the whole sign-in is the person's, whichever other field is readable.
+  const doubt = [...document.querySelectorAll("input")].some((el) => visible(el) && unreadable(el) && (el.type === "password"
+    || (["text", "email", "tel", ""].includes(el.type) && (/username|email/i.test(el.autocomplete) || /user|email|correo|login/i.test(`${el.name} ${el.id}`)))));
+  if (doubt) return { tipo: "ninguno" };
   if (pws.length && errorShown()) return { tipo: "error" };
   // A password field whose form shows no email field is the later step of a sign-in by stages: it is the person's.
   if (pws.length === 1 && pws[0].form && !userField(pws[0].form)) return { tipo: "dos_pasos" };
@@ -193,11 +201,13 @@ const NAMING_WORD = /^(?:confirm\w*|create|choose|enter|repeat|re-?enter|re-?typ
 function unaccountedLine(line, inBlock) {
     const plain = !inBlock && !CUE.test(line);
     if (plain && !/password|contrase[ñn]a/i.test(line)) return false;
+    // A field's name is the whole line: a line that holds a requirement Hunter reads is an instruction, and its words stay its own.
+    const naming = plain && !KNOWN.some((rx) => line.toLowerCase().search(rx) >= 0);
     // A required-field marker on a bare field name is no condition (a line already in a list keeps every sign).
-    let rest = plain && /^[\s*]*[^:*]*[\s:*]*$/.test(line) ? line.toLowerCase().replace(/\*/g, " ") : line.toLowerCase();
+    let rest = naming && /^[\s*]*[^:*]*[\s:*]*$/.test(line) ? line.toLowerCase().replace(/\*/g, " ") : line.toLowerCase();
     for (const known of KNOWN) rest = rest.replace(known, " ");
     // Whatever is left (a word, a figure, a sign) must be filler of the sentence; anything else is a condition Hunter cannot check.
-    return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).some((token) => token && !FILLER.test(token) && !(plain && NAMING_WORD.test(token)));
+    return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).some((token) => token && !FILLER.test(token) && !(naming && NAMING_WORD.test(token)));
 }
 // The text of an element as a person reads it, line by line, without the given elements and what they hold: read from the tree, so
 // the page is never written to (its own and Hunter's change observers see nothing).

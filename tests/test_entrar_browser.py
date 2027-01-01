@@ -957,21 +957,38 @@ def test_a_visible_code_field_whose_label_a_component_shows_is_still_a_challenge
 
 @pytest.mark.parametrize("how", ["slotted", "reference", "host"])
 def test_a_sign_in_field_whose_notice_a_component_may_show_or_a_reference_cannot_resolve_leaves_the_whole_sign_in_manual(chrome, how):
-    page, world = open_page(chrome, "entrar-base.html")
+    page, world = open_page(chrome, "entrar-base.html")  # the form, its fields and its button stay together; only the words of one field cannot be read
     if how == "reference":
         page.eval("document.getElementById('pw').setAttribute('aria-describedby', 'missing')")
     elif how == "slotted":
         page.eval("const h = document.createElement('div'); h.attachShadow({mode: 'open'}).innerHTML = '<slot></slot><p>This field is for robots only</p>'; "
-                  "document.body.append(h); h.append(document.getElementById('pw'))")
+                  "document.getElementById('f').append(h); h.append(document.getElementById('pw'))")
     else:
-        page.eval("const h = document.createElement('div'); h.attachShadow({mode: 'open'}).innerHTML = '<slot></slot>'; document.body.append(h); h.append(document.getElementById('email'))")
+        page.eval("const h = document.createElement('div'); h.attachShadow({mode: 'open'}).innerHTML = '<slot></slot>'; "
+                  "document.getElementById('f').append(h); h.append(document.getElementById('email'))")
     holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] in ("sin_campo", "dos_pasos")
     assert holds
     holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0
     assert holds
 
 
-@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("Confirm password", True), ("New password", True)])
+def test_the_same_sign_in_page_with_every_field_readable_is_typed_and_pressed(chrome):
+    page, world = open_page(chrome, "entrar-base.html")
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "entro" and page.eval("window.pressed") == 1
+    assert holds
+
+
+@pytest.mark.parametrize("attribute", ["disabled", "readonly", "tabindex=-1"])
+def test_a_visible_code_field_is_a_challenge_even_when_it_cannot_be_typed_into(chrome, attribute):
+    page, world = open_page(chrome, "entrar-base.html")
+    page.eval("document.getElementById('f').insertAdjacentHTML('beforeend', '<input name=otp autocomplete=one-time-code aria-label=Code " + attribute + ">')")
+    holds = run(page, world, "leer")["tipo"] == "codigo"
+    assert holds
+    holds = run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "codigo"} and (page.eval("window.pressed") or 0) == 0
+    assert holds
+
+
+@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("Confirm password", True), ("New password", True)])
 def test_a_password_instruction_outside_a_list_is_never_left_unchecked_and_a_plain_field_name_is_no_instruction(chrome, sentence, offered):
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('afterbegin', '<p>{sentence}</p>')")
