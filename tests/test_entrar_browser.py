@@ -12,7 +12,7 @@ import time
 import pytest
 
 from tests.chrome_pipe import EXTENSION, needs_chrome
-from tests.support_entrar import NO_STAR_KEY, SECRET, STAR_KEY, TWO_SYMBOLS, open_page, run, values
+from tests.support_entrar import NO_STAR_KEY, SECRET, STAR_KEY, TWO_SYMBOLS, open_page, run, unanswered, values
 from tests.support_comprobar import panel_texts
 from tests.support_form_scripts import WINDOW_JS
 
@@ -80,6 +80,7 @@ def test_a_page_with_no_form_has_no_sign_in_and_a_page_that_changes_after_typing
 
 def test_the_robot_only_fields_stay_empty_and_the_account_goes_only_into_an_empty_visible_field(entrar_chrome):
     page, world = open_page(entrar_chrome, "entrar-base.html", "?modo=nada")
+    unanswered(page, world)
     holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_respuesta"
     assert holds
     found = values(page)
@@ -99,6 +100,7 @@ def test_a_page_that_already_shows_another_email_is_left_alone(entrar_chrome):
     assert holds
     page, world = open_page(entrar_chrome, "entrar-base.html", "?modo=nada")
     page.eval("document.getElementById('email').value = 'Ana@Example.com'")  # the same account, written differently
+    unanswered(page, world)
     holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "sin_respuesta" and page.eval("window.pressed") == 1
     assert holds
 
