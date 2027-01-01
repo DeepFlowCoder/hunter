@@ -32,6 +32,8 @@
   const whose = (key) => { const s = of(key); return s.by === "person" ? `Lo cambiaste tú: ${s.ruled ? "ya no es tu regla." : "revísala."}` : "La página cambió esta respuesta: revísala tú."; };
   // The CV field the window's prefill filled is the one positive sign of the application's form; "many" is sticky (a later partial fill cannot tell which of two is the vacancy's).
   let application, applicationForm;
+  let lastKeys = new Set();  // the questions of the window's previous describe(), so the next one can tell which are new
+  let freshIds = new Set();  // the ids of this describe()'s questions that the previous one did not have
   let entries = new Map();  // the last describe(): what scopeIds judges only when the form agent asks
   const decided = new Map(); // control -> the value it read right after the fill wrote it (only for the window, `track`)
   // What the fill decided for one control, bound to where it goes: the name it is sent under, the option value it chose and
@@ -245,9 +247,14 @@
       entries.set(entry.id, entry);
     }
     if (!windowOnly) return out;
+    const before = lastKeys;
+    lastKeys = new Set();
+    freshIds = new Set();
     for (const entry of out) {
       const seen = read(controls.get(entry.id));
       readings.set(entry.id, seen);
+      lastKeys.add(seen.key);
+      if (!before.has(seen.key)) freshIds.add(entry.id);
       of(seen.key).last = stateOf(controls.get(entry.id));
       // A named group is offered as the page has it, wherever its members sit: hidden and other-form members count for «exactly one».
       if (Array.isArray(controls.get(entry.id)) && seen.peers.length > 1 && seen.peers[0].name) entry.options = seen.usable;
@@ -288,7 +295,12 @@
   // for avanzar_ventana.js to compare a step's questions between the fill and its press.
   function questionOf(el) {
     if (wd.isDropdown(el)) return wd.label(el);
-    if (el instanceof HTMLInputElement && el.type === "radio") return groupLabel(peersOf(el), true);
+    // A group is its question and the options it offers (another meaning for the same boxes is another question).
+    if (el instanceof HTMLInputElement && (el.type === "radio" || (el.type === "checkbox" && el.name && document.getElementsByName(el.name).length > 1))) {
+      const peers = peersOf(el);
+      return `${groupLabel(peers, true)}\n${peers.map(optionLabel).join("|")}`;
+    }
+    if (el instanceof HTMLSelectElement) return `${labelOf(el, true)}\n${[...el.options].map(optionText).join("|")}`;
     if (el instanceof HTMLButtonElement && el.parentElement && YES_NO.test(clean(el.textContent))) return nearby(el.parentElement, [...el.parentElement.querySelectorAll("button")]);
     return labelOf(el, true);
   }
@@ -647,7 +659,7 @@
   // candidate for the application form (a cover letter never is). vacancy: the application addresses the app knows for the
   // chosen vacancy. page: the address the plan was asked for; navigating while pending ends the reading. onlyEmpty (a
   // step that appeared later): controls already answered are skipped.
-  async function apply(decisions, files, { onlyEmpty = false, track = false, vacancy: given, page = location.href, windowOnly = false, stop = () => false, strict = false, handOff, reading: at } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, reread = false, track = false, vacancy: given, page = location.href, windowOnly = false, stop = () => false, strict = false, handOff, reading: at } = {}) {
     const replaced = () => at !== undefined && at !== reading;  // a plan belongs to the reading that asked for it
     const results = [];
     const [attached, pass] = [new Map(), {}];  // pass.taken: the person took a Workday box over during this pass
@@ -674,7 +686,11 @@
             }
             continue;
           }
-          if (answered(target)) continue;
+          if (answered(target)) {
+            // A question reworded within its step (reread): an answer still in the reused field is the earlier question's unless it is what this one's saved answer says, so it is left to the person.
+            if (reread && freshIds.has(d.id) && !(d.action === "fill" && shownAnswer(target) === d.value)) results.push({ ...d, key, done: false, note: "La pregunta cambió y el campo conserva una respuesta: revísala tú." });
+            continue;
+          }
         }
         if (wd.type(target) !== (["listbox", "prompt"].find((t) => t === (entries.get(d.id) || {}).type) || "")) { results.push({ ...d, key, done: false }); continue; }  // the page reused the control for another kind
         if (wd.isMenu(target) && answered(target)) continue;
@@ -777,8 +793,9 @@
     };
     const observer = new MutationObserver(recheck);
     // A step may be swapped by adding nodes or by showing hidden ones.
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true,
-                                      attributeFilter: ["hidden", "style", "class", "aria-hidden"] });
+    // The window also watches the signals a question is read from: a text node's content and the attributes that name a control.
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: Boolean(questions),
+                                      attributeFilter: ["hidden", "style", "class", "aria-hidden", ...(questions ? ["aria-label", "aria-labelledby", "title", "placeholder"] : [])] });
     if (differs(signature(), last)) recheck();
     return () => observer.disconnect();
   }

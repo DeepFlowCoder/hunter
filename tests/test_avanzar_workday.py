@@ -316,6 +316,7 @@ NATIVE = """globalThis.posted = [];
 globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
   posted.push(m);
   if (m.type === 'fill') {
+    if (globalThis.refuse) return {quiet: true};  // the door turned this fill down
     if (globalThis.slow) await new Promise((r) => setTimeout(r, 1500));
     const answer = await (await fetch('/decide', {method: 'POST', body: JSON.stringify({fields: m.fields, own: location.origin + location.pathname + location.search})})).json();
     return {ok: true, company: 'Example Co', title: 'Synthetic', warnings: [], ...answer, file: globalThis.cv};
@@ -598,6 +599,7 @@ def test_a_request_that_already_shows_review_when_it_opens_is_not_filled(workday
     try:
         settle(page, 3)
         assert page.eval("document.getElementById('first').value") == "" and page.eval("window.clickLog") == []
+        assert page.eval("MiBusquedaForm.panelOpen()", context) is True  # the panel, with its manual check, is drawn though nothing is written
     finally:
         page.close()
 
@@ -634,20 +636,99 @@ def test_a_question_reworded_while_the_step_is_filled_is_read_again_and_pressed_
         page.close()
 
 
-@pytest.mark.parametrize("fixture", ["workday.html", "workday-menus.html"])
-def test_an_application_step_with_forms_of_its_own_is_filled_but_left_to_the_person(workday, fixture):
+def test_a_text_field_the_page_reuses_for_another_question_keeps_the_step_from_being_pressed(workday):
+    reword = """
+{const post = webkit.messageHandlers.hunter.postMessage; let fills = 0;
+ webkit.messageHandlers.hunter.postMessage = async (m) => { const r = await post(m); if (m.type === 'fill' && ++fills === 2) document.querySelector('label[for=linkedin]').textContent = 'Portfolio Site *'; return r; };}"""
+    page, context = journey(workday, answers=[("Are you age 18 or over?", "Yes")], before=reword)
+    try:
+        settle(page, 10)
+        assert [c for c in page.eval("window.clickLog") if c.startswith("Save")] == ["Save and Continue"]  # step 1 only: the reused field's old answer is not the new question's
+        assert page.eval("document.getElementById('linkedin').value") == "https://www.linkedin.com/in/ana-ficticia"  # and it is left as it was
+        assert page.eval("MiBusquedaForm.pending()", context) > 0
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("setup, change", [
+    ("", "document.querySelector('label[for=linkedin]').firstChild.data = 'Portfolio Site *'"),
+    ("document.getElementById('step2').insertAdjacentHTML('beforeend', '<input id=anon aria-label=Nickname>');", "document.getElementById('anon').setAttribute('aria-label', 'Hobby')"),
+])
+def test_a_question_renamed_without_replacing_any_node_is_read_again(workday, setup, change):
+    page, context = journey(workday)  # no saved menu answer: the step stays unpressed and watched
+    try:
+        page.wait("!document.getElementById('step2').hidden", timeout=30)
+        page.wait("posted.filter((m) => m.type === 'fill').length === 2", timeout=20, context=context)
+        page.wait("Boolean(document.getElementById('mi-busqueda-panel'))", timeout=20)
+        if setup:
+            page.eval(setup)
+            page.wait("posted.filter((m) => m.type === 'fill').length === 3", timeout=10, context=context)
+        settle(page, 2)
+        count = page.eval("posted.filter((m) => m.type === 'fill').length", context)
+        page.eval(change)
+        page.wait(f"posted.filter((m) => m.type === 'fill').length === {count + 1}", timeout=10, context=context)
+    finally:
+        page.close()
+
+
+def test_a_fill_the_door_turns_down_takes_back_the_permission_to_read_a_new_title(workday):
+    page, context = journey(workday)
+    try:
+        page.wait("Boolean(document.getElementById('mi-busqueda-panel'))", timeout=20)
+        press_key(page)
+        page.eval("globalThis.refuse = true; document.getElementById('step1').insertAdjacentHTML('beforeend', '<div><label for=extra>Preferred Name</label><input id=extra type=text></div>');", context)
+        page.wait("posted.filter((m) => m.type === 'fill').length === 2", timeout=20, context=context)
+        settle(page, 1)
+        page.eval("document.querySelector('#step1 h2').textContent = 'About you'")  # only the title changes
+        settle(page, 3)
+        assert page.eval("posted.filter((m) => m.type === 'fill').length", context) == 2
+    finally:
+        page.close()
+
+
+def test_a_radio_group_is_the_same_question_only_while_its_options_mean_the_same(workday):
+    page, context = load(workday)
+    try:
+        page.eval("""document.body.insertAdjacentHTML('beforeend', '<fieldset id=g><legend>Work authorization</legend><label><input type=radio name=wa value=1>Yes, I am</label><label><input type=radio name=wa value=2>No</label></fieldset>')""")
+        first = page.eval("MiBusquedaForm.questionOf(document.querySelector('#g input'))", context)
+        page.eval("document.querySelector('#g label').lastChild.textContent = 'Yes, with sponsorship'")
+        assert page.eval("MiBusquedaForm.questionOf(document.querySelector('#g input'))", context) != first
+    finally:
+        page.close()
+
+
+def test_the_advance_is_installed_in_the_main_frame_of_a_workday_page_and_never_in_a_frame_inside_it(workday):
+    page, context = load(workday)
+    try:
+        page.eval("document.body.insertAdjacentHTML('beforeend', '<iframe id=inner src=\"/workday-pasos.html\"></iframe>')")
+        page.wait("document.getElementById('inner').contentDocument && document.getElementById('inner').contentDocument.readyState === 'complete' && document.getElementById('inner').contentDocument.body.children.length > 0")
+        tree = page.chrome.send("Page.getFrameTree", session=page.session)["frameTree"]
+        child = page.chrome.send("Page.createIsolatedWorld", {"frameId": tree["childFrames"][0]["frame"]["id"], "worldName": "mi-busqueda-child"}, page.session)["executionContextId"]
+        page.eval(FORM_JS, child)
+        page.eval(ADVANCE_JS, child)
+        assert page.eval("typeof globalThis.HunterAvanzar", child) == "undefined"  # the same Workday host, one frame down: no press is possible there
+        assert page.eval("typeof globalThis.HunterAvanzar", context) == "object"
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("fixture, answers", [
+    ("workday.html", [("Are you legally authorized to work in Mexico?", "Yes")]),
+    ("workday-menus.html", []),
+])
+def test_an_application_step_with_forms_of_its_own_is_filled_but_left_to_the_person(workday, fixture, answers):
     """The first step of the original replicas keeps its questions in forms no CV certifies: the advance never presses there."""
-    page, context = journey(workday, fixture=fixture,
-                            before="\nglobalThis.clickLog = []; document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) clickLog.push(b.textContent.trim()); }, true);")
+    # No CV field: a CV handed to a form would certify its owner, and this case is about the step whose owner nothing certifies.
+    page, context = journey(workday, fixture=fixture, answers=answers, before="\ndocument.querySelectorAll('input[type=file]').forEach((n) => n.remove());" if answers else "")
     try:
         page.wait("posted.some((m) => m.type === 'fill')", timeout=20, context=context)
-        settle(page, 4)
+        page.wait("Boolean(document.getElementById('mi-busqueda-panel'))", timeout=20)
+        settle(page, 5)  # past the press's own waits: a press that was going to come has come
         assert page.eval("document.querySelector('input[name=firstName], input[id*=first i], input[data-automation-id*=firstName]').value") == "Ana"  # filled: the fictitious data went in
         read = page.eval("MiBusquedaForm.check()", context)
         assert (read["state"], read["reason"]) == ("help", "forms")  # the forms' owner is not identified
-        # With nothing pending the forms' owner alone still holds the press back (the only reason left once the person's own questions are out of the way).
-        pressed = page.eval("HunterAvanzar.step({id: HunterAvanzar.id(), vacancy: {page: location.href}, page: location.href, read: HunterAvanzar.shape(), pending: () => 0})", context, wait=True)
-        assert pressed == "waiting"
+        if not answers[1:] and answers:  # every question of this step has its answer: the panel really lists nothing, and only the forms' owner holds the press back
+            assert page.eval("MiBusquedaForm.pending()", context) == 0
         assert "Save and Continue" not in page.eval("window.clickLog")
     finally:
         page.close()

@@ -313,9 +313,12 @@
     if (!ended && confirmedAt && globalThis.HunterAvanzar && globalThis.HunterAvanzar.reviewed()) ended = true;
     return ended;
   };
+  let lastStep = "";  // the step on screen when the previous fill began
   async function fill(onlyEmpty = false) {
     const page = location.href;
     const stepAt = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.id() : "";  // the step on screen when this fill began
+    const reread = onlyEmpty && Boolean(stepAt) && stepAt === lastStep;  // the same step again: a question of it changed
+    lastStep = stepAt;
     if (stepAt && countedFor === null) countedFor = stepAt;  // a step seen titled owns what follows under a blank title
     epoch += 1;
     step += 1;
@@ -333,11 +336,20 @@
     const readKey = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.questions() : null;
     const at = form.reading();
     const answer = await native.postMessage({ type: "fill", fields: described });
-    if (!answer || answer.quiet) return { ok: false, quiet: true };
+    if (mine !== step) return { ok: false, quiet: true };  // a newer fill began: this answer is stale and touches nothing, not even the shared identity
+    if (!answer || answer.quiet) {
+      if (window === window.top) confirmedAt = "";  // a refusal of the newest fill takes the confirmation back (the ordinary watching of fields stays)
+      return { ok: false, quiet: true };
+    }
     // Only the newest fill updates the permission, and it does so after Review's end is noted: one the door no longer identifies takes the confirmation back (the ordinary watching of fields stays).
     endedAtReview();
     if (window === window.top && mine === step) confirmedAt = answer.ok && answer.vacancy && typeof answer.vacancy.page === "string" ? page : "";
-    if (endedAtReview()) return { ok: false, quiet: true };  // Review came while this answer waited: what follows is the person's
+    if (endedAtReview()) {
+      // Review ended the journey: nothing is written or pressed, and the manual check stays on the panel.
+      if (window === window.top && answer.ok) show({ company: answer.company, title: answer.title, vacancy: answer.vacancy, filled: [], left: [], chosen: [], upload: null, noteUpload: null,
+                                                       warnings: answer.warnings || [], check: form.check, notice: "Estás en Revisión: Hunter ya no escribe ni avanza. Comprueba y envía tú." });
+      return { ok: false, quiet: true };  // what follows is the person's
+    }
     await knownClick();
     if (!answer.ok) {
       // A click on record is what the panel keeps saying: a failed pass (a later step of a stepped form included) never replaces it with its error.
@@ -346,7 +358,7 @@
       return { ok: false };
     }
     const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
-      { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at, stop: endedAtReview });
+      { onlyEmpty, reread, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at, stop: endedAtReview });
     if (step !== mine) return { ok: false, quiet: true };  // another step began meanwhile: this one's summary and turn are over
     // "manual": the person put a file in that field themselves; it is neither Hunter's attachment nor a task left for them.
     const chosen = results.filter((r) => r.action === "file" && r.done === "manual");
