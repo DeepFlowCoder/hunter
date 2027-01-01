@@ -995,3 +995,13 @@ def test_a_password_instruction_outside_a_list_is_never_left_unchecked_and_a_pla
     got = run(page, world, "proponer")
     holds = (got["resultado"] == "propuesta") == offered
     assert holds
+
+
+def test_an_unreadable_password_field_beside_a_readable_one_of_the_same_form_is_never_replaced_by_the_readable_one(chrome):
+    page, world = open_page(chrome, "entrar-base.html")
+    page.eval("const h = document.createElement('div'); h.attachShadow({mode: 'open'}).innerHTML = '<slot></slot>'; "
+              "document.getElementById('f').append(h); h.insertAdjacentHTML('beforeend', '<input id=pw2 type=password name=pw2>')")
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] in ("sin_campo", "dos_pasos")
+    assert holds
+    holds = all(not v for v in values(page).values()) and (page.eval("window.pressed") or 0) == 0 and page.eval("document.getElementById('pw2').value") == ""
+    assert holds
