@@ -61,7 +61,7 @@ def test_a_visible_code_field_is_a_challenge_even_when_it_cannot_be_typed_into(e
     assert holds
 
 
-@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
+@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("Contraseña nueva; escribe *", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
 def test_a_password_instruction_outside_a_list_is_never_left_unchecked_and_a_plain_field_name_is_no_instruction(entrar_chrome, sentence, offered):
     page, world = open_page(entrar_chrome, "entrar-crear.html")
     page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('afterbegin', '<p>{sentence}</p>')")
@@ -109,6 +109,15 @@ def test_a_credentials_rejection_already_shown_stops_the_sign_in_as_an_error_eve
     assert holds
 
 
+@pytest.mark.parametrize("declared", ["off new-password", "new-password section-a", "new-password webauthn section-a"])
+def test_a_declaration_out_of_order_or_mixed_authorizes_no_new_password_pair(entrar_chrome, declared):
+    page, world = open_page(entrar_chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').textContent = 'Continuar'; "
+              f"for (const id of ['pw', 'pw2']) {{ document.getElementById(id).setAttribute('autocomplete', '{declared}'); }}")
+    refused = run(page, world, "proponer") == {"resultado": "no_creada"}
+    assert refused
+
+
 def test_two_fields_that_declare_an_invalid_autocomplete_are_no_new_password_pair_without_a_create_account_button(entrar_chrome):
     page, world = open_page(entrar_chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('go').textContent = 'Continuar'; "
@@ -131,3 +140,20 @@ def test_the_account_is_the_field_whose_purpose_is_the_email_and_never_one_whose
     assert holds
     typed = page.eval("window.seenMail") == [True, True]
     assert typed
+
+
+def test_a_declared_email_wins_over_an_earlier_field_whose_name_only_hints_at_a_user_and_two_hints_are_left_manual(entrar_chrome):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("document.getElementById('email').insertAdjacentHTML('beforebegin', '<input id=nombre name=user_name>'); "
+              "document.getElementById('email').setAttribute('autocomplete', 'email')")
+    page.eval("window.seenMail = []; document.getElementById('f').addEventListener('submit', () => window.seenMail.push("
+              "document.getElementById('email').value === 'ana@example.com', document.getElementById('nombre').value === ''), true)")
+    holds = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] == "entro"
+    assert holds
+    typed = page.eval("window.seenMail") == [True, True]
+    assert typed
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("document.getElementById('email').insertAdjacentHTML('beforebegin', '<input id=nombre name=user_name>'); "
+              "document.getElementById('email').removeAttribute('autocomplete')")
+    manual = run(page, world, "entrar", SECRET, "ana@example.com")["resultado"] != "entro" and (page.eval("window.pressed") or 0) == 0
+    assert manual

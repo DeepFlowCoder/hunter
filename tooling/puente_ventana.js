@@ -414,8 +414,11 @@
   const signals = () => {
     const box = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const fields = [...document.querySelectorAll("input")].filter(box);
-    const purposeOf = (el) => { const terms = String(el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).filter((term) => term && !/^section-/.test(term) && term !== "shipping" && term !== "billing");
-      if (terms.length === 2 && terms[1] === "webauthn") terms.pop(); return terms.length === 1 ? terms[0] : ""; };
+    const purposeOf = (el) => { const terms = String(el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).filter(Boolean);
+      if (/^section-/.test(terms[0] || "")) terms.shift();
+      if (terms[0] === "shipping" || terms[0] === "billing") terms.shift();
+      if (terms.length === 2 && terms[1] === "webauthn") terms.pop();
+      return terms.length === 1 && !/^section-/.test(terms[0]) && !["shipping", "billing", "webauthn"].includes(terms[0]) ? terms[0] : ""; };
     const otp = (el) => String(el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).includes("one-time-code");
     const password = fields.some((el) => el.type === "password" && !otp(el));
     const code = fields.some((el) => otp(el)
@@ -426,7 +429,7 @@
       .some((el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
         return el.isConnected && s.display !== "none" && s.visibility !== "hidden" && !el.closest(".grecaptcha-badge") && r.width >= 100 && r.height >= 50; });
     const staged = !password && fields.some((el) => /^(email|text)$/.test(el.type) && el.form
-      && (purposeOf(el) === "username" || /user|email|correo|login/i.test(`${el.name} ${el.id}`))
+      && (["username", "email"].includes(purposeOf(el)) || (!purposeOf(el) && /user|email|correo|login/i.test(`${el.name} ${el.id}`)))
       && [...el.form.elements].filter((other) => other.tagName === "INPUT" && box(other)).length <= 3
       && /sign[ -]?in|log[ -]?in|iniciar sesi/i.test(around(el.form)));
     return { fields, password, code, captcha, staged, otp };

@@ -66,11 +66,14 @@ function unreadable(el) {
 }
 // The terms an autocomplete attribute holds: enough to stop at a declared code, never to authorize anything.
 function purposes(el) { return String(el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).filter(Boolean); }
-// The one field purpose a valid declaration names (optional section, shipping/billing before it); an invalid or mixed one names none.
+// The one field purpose a valid declaration names, in the order HTML gives it (optional section, optional shipping/billing, the
+// purpose, optional webauthn last); a declaration out of order, repeated or mixed names none.
 function purpose(el) {
-  const terms = purposes(el).filter((term) => !/^section-/.test(term) && term !== "shipping" && term !== "billing");
+  const terms = purposes(el);
+  if (/^section-/.test(terms[0] || "")) terms.shift();
+  if (terms[0] === "shipping" || terms[0] === "billing") terms.shift();
   if (terms.length === 2 && terms[1] === "webauthn") terms.pop();
-  return terms.length === 1 ? terms[0] : "";
+  return terms.length === 1 && !/^section-/.test(terms[0]) && !["shipping", "billing", "webauthn"].includes(terms[0]) ? terms[0] : "";
 }
 // A field Hunter may write into: visible, awake, readable and not set aside for robots by its name, its label or the words around it.
 function usable(el) {
@@ -85,7 +88,12 @@ function passwords() { return [...document.querySelectorAll("input[type='passwor
 // The email field of a form: a field of that form (`form.elements` also holds fields attached from outside the tag through form=, which belong to it).
 function userField(form) {
   const fields = [...form.elements].filter((el) => el.tagName === "INPUT" && el.form === form && ["text", "email", "tel", ""].includes(el.type) && usable(el));
-  return fields.find((el) => ["username", "email"].includes(purpose(el)) || /user|email|correo|login/i.test(`${el.name} ${el.id}`)) || null;
+  // The account is the field that declares it (username or email); only when none declares a purpose does the name hint, and only
+  // from fields that declare none: any other choice is the person's.
+  const declared = fields.filter((el) => ["username", "email"].includes(purpose(el)));
+  if (declared.length) return declared.length === 1 ? declared[0] : null;
+  const hinted = fields.filter((el) => !purpose(el) && /user|email|correo|login/i.test(`${el.name} ${el.id}`));
+  return hinted.length === 1 ? hinted[0] : null;
 }
 function captchaShown() {
   const found = document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], iframe[src*='arkoselabs'], iframe[src*='funcaptcha'], .g-recaptcha, .h-captcha, .cf-turnstile");
@@ -200,7 +208,9 @@ function unaccounted(words, captions = new Map()) {
       else if (block === false && CUE.test(whole) && OPENS.test(whole.trim())) block = "waiting";
     } else if (block === "body") block = "after";
     if (own) return false;
-    return whole.split(/[.;]+/).some((line) => unaccountedLine(line, wasBlock));
+    // A plain line about the password is judged as one unit: a separator inside it never makes its instruction a name.
+    const plainLine = !wasBlock && !CUE.test(whole) && /password|contrase[ñn]a/i.test(whole);
+    return (plainLine ? [whole] : whole.split(/[.;]+/)).some((line) => unaccountedLine(line, wasBlock));
   });
 }
 // A line outside a list that speaks of the password is an instruction about it even without a cue word («New password: add a tilde
