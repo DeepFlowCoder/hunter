@@ -430,7 +430,11 @@
     const captcha = [...document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], iframe[src*='arkoselabs'], iframe[src*='funcaptcha'], .g-recaptcha, .h-captcha, .cf-turnstile")]
       .some((el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
         return el.isConnected && s.display !== "none" && s.visibility !== "hidden" && !el.closest(".grecaptcha-badge") && r.width >= 100 && r.height >= 50; });
-    const staged = !password && fields.some((el) => /^(email|text)$/.test(el.type) && el.form
+    // Cheap gate first: an email-only sign-in step needs sign-in words on a shown control or heading, and a page without them is never
+    // measured further (no form or field value is read for it).
+    const words = [...document.querySelectorAll("input[type=submit], button, h1, h2, h3, h4, h5, h6")]
+      .some((c) => shown(c) && SIGN_IN.test(String(c.tagName === "INPUT" ? c.getAttribute("value") : c.innerText || "").replace(/\s+/g, " ").trim()));
+    const staged = words && !password && fields.some((el) => /^(email|text)$/.test(el.type) && el.form
       && (["username", "email"].includes(purposeOf(el)) || (!purposeOf(el) && /user|email|correo|login/i.test(`${el.name} ${el.id}`))
         || (!purposeOf(el) && el.type === "email"))
       && [...el.form.elements].filter((other) => other.tagName === "INPUT" && box(other)).length <= 3
@@ -475,6 +479,7 @@
     const shape = () => {
       const now = signals();
       const passwords = now.fields.filter((el) => el.type === "password" && !now.otp(el)).length;
+      if (!(passwords || now.code || now.captcha || now.staged)) return "";
       const mail = now.fields.some((el) => /^(email|text)$/.test(el.type) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(el.value.trim()));
       return passwords || now.code || now.captcha || now.staged ? `${passwords}|${now.code}|${now.captcha}|${mail}|${now.staged}` : "";
     };
