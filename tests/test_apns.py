@@ -180,9 +180,10 @@ def test_the_key_goes_to_the_keychain_and_never_to_a_file(running, tmp_path, stu
     assert base64.b64decode(stored) == pem.strip()
     assert not any(stored in " ".join(a) for a in stub_credential_store.argv())
     assert json.loads(open(apns.STATE_PATH).read()) == {"key_id": KEY_ID, "team_id": TEAM_ID, "has_key": True}
-    # No file under the private folders holds the key's bytes.
-    root = os.path.dirname(os.path.dirname(apns.STATE_PATH))
-    for folder, _, names in os.walk(root):
+    # No file under the private folders holds the key's bytes. They all lie in this test's own tmp_path; its parent
+    # is shared with every other test of the same worker, some of which write made-up keys of their own.
+    assert os.path.commonpath([apns.STATE_PATH, tmp_path]) == str(tmp_path)
+    for folder, _, names in os.walk(tmp_path):
         for name in names:
             path = os.path.join(folder, name)
             if os.path.abspath(path) != os.path.abspath(os.environ["STUB_KEYCHAIN"]):
