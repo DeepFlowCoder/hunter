@@ -11,7 +11,7 @@ no folder has moved to fit the groups.
 Each module is `tooling/<name>.py`. The groups are a reading guide, not folders: a
 module belongs to the group that matches what it does.
 
-### Screens and text (63)
+### Screens and text (64)
 
 Views, HTML builders and shared rendering: every screen the person sees, plus the
 labels, CSS, navigation tables and presentation-only wording behind them.
@@ -22,7 +22,7 @@ labels, CSS, navigation tables and presentation-only wording behind them.
 `ensayo_ui`, `envio_ui`, `fill_window`, `fit_review_ui`, `fit_ui`, `flow_html`, `formulario_ui`,
 `gmail_guide_ui`, `hidden_css`, `historial_ui`, `home_ui`, `inicio_ui`,
 `intake_assets`, `intake_ui`, `library_css`, `memoria_css`, `memoria_ui`,
-`oferta_ui`, `panels_html`, `panorama`, `panorama_css`, `panorama_ui`, `perfil_publico_ui`, `phone_guide_ui`, `phone_ui`,
+`oferta_ui`, `panels_html`, `panorama`, `panorama_css`, `panorama_ui`, `perfil_publico_ui`, `phone_guide_ui`, `phone_ui`, `portales_ui`,
 `por_enviar_ui`, `prefill_ui`, `prep_ui`, `proceso_ui`, `profile_summary_ui`,
 `profile_ui`, `recordings_ui`, `referrals_ui`, `respuestas_fijas_ui`, `settings_ui`, `sources_css`,
 `sources_rows_ui`, `sources_ui`, `survey_ui`, `ui_base`, `ui_text`, `vacante_ui`,
@@ -67,7 +67,7 @@ retrospective checks.
 `applications`, `daily_notice`, `daily_schedule`, `funnel_metrics`, `interviews`,
 `negociacion`, `negociacion_ai`, `ofertas`, `outreach`, `referrals`, `report`, `retro_watch`, `scheduled_daily`, `workflow`.
 
-### Documents, CV and preparation (21)
+### Documents, CV and preparation (22)
 
 CV generation and profiles, drafts and claim tracing, printing and `Mis datos`
 markers, the interview bank and preparation, spoken practice, recordings, a role's prepared
@@ -75,7 +75,7 @@ case, and the form-prefill rules.
 
 `bank`, `caso`, `caso_auto`, `claims`, `cv_gen`, `cv_master`, `cv_profile`, `datos`,
 `documents`, `drafting`, `ensayo`, `interview_coach`, `paso_workday`, `prep`, `prep_llm`,
-`prep_sources`, `prefill`, `recordings`, `respuestas_datos`, `respuestas_fijas`, `role_render`.
+`portales`, `prep_sources`, `prefill`, `recordings`, `respuestas_datos`, `respuestas_fijas`, `role_render`.
 
 ### Copilot, memory and profile (15)
 

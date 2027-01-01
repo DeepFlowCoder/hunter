@@ -1,0 +1,17 @@
+<!doctype html><meta charset=utf-8><title>Sign in (synthetic)</title>
+<h1>Sign In</h1>
+<form id=f method=post autocomplete=off>
+  <label for=email>Email Address</label><input id=email name=email type=email autocomplete=username>
+  <label for=pw>Password</label><input id=pw name=password type=password autocomplete=current-password>
+  <button type=submit id=go>Sign In</button>
+  <button type=button id=create>Create Account</button>
+</form>
+<script>
+  // The page keeps its form after the press, and counts what it saw, so a test reads what was typed and pressed.
+  window.pressed = 0; window.created = 0; window.seen = [];
+  document.getElementById('create').addEventListener('click', () => { window.created++; });
+  document.getElementById('f').addEventListener('submit', (e) => {
+    e.preventDefault(); window.pressed++; window.seen.push(document.getElementById('pw').value);
+    setTimeout(() => { document.getElementById('f').style.display = 'none'; }, 300);  // a page that left its form: the script's wait ends
+  });
+</script>

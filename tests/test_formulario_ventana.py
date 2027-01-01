@@ -7,6 +7,7 @@ with a pass, once per page load; Submit and every field prefill leaves stay the 
 Chrome» hands the page on screen to the default browser. The employer's page is a loopback fixture: the harness maps it
 onto the employer address the server knows the role by, and nothing reaches the internet or the person's WebKit store.
 """
+import base64
 import hashlib
 import http.server
 import json
@@ -26,8 +27,9 @@ import pytest
 
 from tests.support_formulario_ui import PDF, credential
 from tests.support_prefill import FIXTURES, FORM_URL
+from tests.support_privacidad import assert_files_clean, assert_no_leak, leaks
 from tests.support_ventana import _remove_harness_plist, run_harness, write_vive
-from tooling import app_core, documents, envio_auto, envio_ui, formulario_ui, prefill, prefill_ui
+from tooling import app_core, documents, envio_auto, envio_ui, formulario_ui, portales, portales_ui, prefill, prefill_ui
 
 pytestmark = pytest.mark.skipif(not (sys.platform == "darwin" and shutil.which("swiftc")), reason="needs macOS and swiftc")
 
@@ -182,7 +184,7 @@ def employer(tmp_path, receiver):
 
 
 def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, page="greenhouse.html", logical=FORM_URL,
-           confirm="si", receiver=None, grant_path=None, rename=False):
+           confirm="si", receiver=None, grant_path=None, rename=False, main_window=False):
     """Run one scenario of the form window; -> (the harness record, the server's fill calls). `confirm` is the person's
     answer when the window asks whether to fill a page off the role's site."""
     calls = []
@@ -222,7 +224,8 @@ def window(harness, running, role, employer, tmp_path, monkeypatch, scenario, pa
     finally:
         subprocess.run(["defaults", "delete", "hunter-harness-" + tmp_path.name], capture_output=True)
         _remove_harness_plist("hunter-harness-" + tmp_path.name)
-    assert got["credencial"] and got["abierta"], got  # the `&v=` of the launcher line reached the window, which opened the form
+    opened = bool(got["credencial"] and (main_window or got["abierta"]))  # the `&v=` of the launcher line reached the window, which opened the form
+    assert opened
     return got, calls
 
 
@@ -608,3 +611,197 @@ def test_a_refused_send_says_why_in_the_window_and_clicks_nothing(harness, runni
     script.write_text("throw new Error('test');")
     monkeypatch.setattr(envio_ui, "ENVIAR_JS", script)
     assert_unknown(panel())
+
+
+# «Mis portales» and the sign-in (docs/prellenado.md): `security` is the suite's stub over a JSON file, never the real Keychain.
+HOST = "acme.wd1.myworkdayjobs.com"
+LOGIN = f"https://{HOST}/en-US/Acme/login"
+SECRET = "Correct Horse 9 Battery!"
+TYPED = 'Correct Horse "9" Battery!'  # what the scenarios type into Mis portales: quotes included
+
+
+def workday_role(monkeypatch, stub, tmp_path, saved=True):
+    """The fixture role applies at a fictional Workday company; the password is in the stub Keychain, as the window's native
+    code keeps it (service of Hunter's own, the base64 of the value), and the host is saved on Hunter's side."""
+    monkeypatch.setattr(prefill, "apply_url", lambda row: LOGIN)
+    monkeypatch.setenv("HUNTER_SEGURIDAD", str(stub.bindir / "security"))
+    if saved:
+        portales.remember(HOST, "ana@example.com")
+        (tmp_path / "stub-keychain.json").write_text(json.dumps({f"hunter.portal.{HOST}|ana@example.com": base64.b64encode(SECRET.encode()).decode()}))
+
+
+def keychain_arguments(stub):
+    """The arguments each `security` process was started with (what `ps` shows), as the stub logged them: the value, whatever its
+    form, must never sit there. Its standard input (`calls()`) and the store are another channel and not observed by this."""
+    return stub.argv()
+
+
+def test_the_window_types_the_saved_password_after_touch_id_and_presses_sign_in_once(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-guardada", "entrar-harness.html", logical=LOGIN)
+    # Every assertion below is over a plain fact: a failing one must not print the page's fields, the bodies or the store.
+    asked = bool(got["touchId"])  # the person was asked once, before the value was read
+    typed = json.loads(got["enviado"]) == [SECRET] and got["contadores"] == "1|0"  # what the page's own submit saw
+    isolated = got["claveEnLaPagina"] == "undefined" and got["claveEnElMundoDelLlenado"] == "undefined"  # no other world sees the script
+    observed = bool(keychain_arguments(stub_credential_store))  # the Keychain tool was started, and its arguments were seen
+    quiet = observed and not leaks(keychain_arguments(stub_credential_store), SECRET)
+    assert asked and typed and isolated and quiet
+    assert portales.load()[HOST]["pausado"] is True  # the host was paused before the press: no second try without Reanudar
+    assert [u["host"] for u in portales.uses()] == [HOST]
+
+
+def test_a_refused_touch_id_and_another_company_type_nothing(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-cancela", "entrar-harness.html", logical=LOGIN)
+    nothing = json.loads(got["campos"])["password"] == "" and got["contadores"] == "0|0"
+    assert nothing
+    assert "pausado" not in portales.load()[HOST]
+    assert not any("find-generic-password" in call and "-w" in call for call in stub_credential_store.argv())  # no read
+    other = tmp_path / "otro"
+    other.mkdir()
+    got, _ = window(harness, running, role, employer, other, monkeypatch, "entrar-otro-host", "entrar-harness.html",
+                    logical="https://other.wd1.myworkdayjobs.com/en-US/Acme/login")
+    nothing = json.loads(got["campos"])["password"] == "" and got["contadores"] == "0|0"  # the page's host is not the role's own
+    assert nothing
+
+
+REPLACED_KEY = f"hunter.portal.{HOST}|ana@example.com"
+NEW_KEY = f"hunter.portal.{HOST}|bob@example.com"
+
+
+def test_replacing_the_email_asks_touch_id_first_and_leaves_one_item_and_one_entry(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path)
+    received = observe_server(monkeypatch)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-reemplaza", main_window=True)
+    assert_no_leak(received, TYPED)  # the replacement's request never carries the password
+    assert got["toques"] == 2 and "Guardada" in got["estado"]  # once before reading the old item, once before the read-back of the new one
+    names = list(stub_credential_store.items())
+    only_new = names == [NEW_KEY]  # the old email's item is gone, verified (names only: the store's values are never compared in an assert)
+    assert only_new
+    assert portales.load()[HOST]["cuenta"] == "bob@example.com"
+    assert_no_leak(keychain_arguments(stub_credential_store), TYPED)
+
+
+def test_replacing_for_the_same_email_is_never_announced_when_the_keychain_kept_the_old_value(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path)
+    monkeypatch.setenv("STUB_KEYCHAIN_KEEP_OLD", "1")  # the write is accepted, the value does not change
+    before = dict(stub_credential_store.items())
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-reemplaza-igual", main_window=True)
+    announced = "Guardada" in got["estado"]
+    refused = "No pude guardarla" in got["estado"] and "sigue como estaba" in got["estado"]  # the save's own refusal, not the waiting line
+    assert not announced and refused
+    # The window did try the update and read the item back to verify it: the line is the outcome of that attempt, not of an earlier refusal.
+    commands = [call[0] for call in stub_credential_store.calls() if call]
+    update = next((i for i, call in enumerate(stub_credential_store.calls()) if call and call[0] == "add-generic-password" and "-U" in call), None)
+    verified = update is not None and any(call and call[0] == "find-generic-password" and "-w" in call for call in stub_credential_store.calls()[update + 1:])
+    assert commands and verified
+    unchanged = stub_credential_store.items() == before  # the previous pair stays (value compared, never printed)
+    assert unchanged and portales.load()[HOST]["cuenta"] == "ana@example.com"
+
+
+def test_a_refused_touch_id_on_a_replacement_reads_and_changes_nothing(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path)
+    before = dict(stub_credential_store.items())
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-niega", main_window=True)
+    assert got["toques"] == 1 and "Cancelaste" in got["estado"]
+    unchanged = stub_credential_store.items() == before
+    assert unchanged and portales.load()[HOST]["cuenta"] == "ana@example.com"
+    assert not any("find-generic-password" in call and "-w" in call for call in stub_credential_store.argv())
+
+
+def test_mis_portales_saves_lists_and_forgets_through_the_window_and_the_password_never_reaches_python(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path, saved=False)
+    received = observe_server(monkeypatch)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-guardar", main_window=True)
+    assert_no_leak(received, TYPED)  # the save's request never carries the password
+    cleared = got["claveTrasGuardar"] == "" and "Guardada" in got["estado"] and HOST in got["lista"]  # the field is empty again, a fact and not its value
+    assert cleared
+    assert HOST not in got["listaTrasOlvidar"]  # Olvidar deleted the Keychain item, then the entry
+    emptied = stub_credential_store.items() == {}
+    assert emptied
+    assert portales.load() == {}
+    assert_no_leak(keychain_arguments(stub_credential_store), TYPED)
+    assert_files_clean([p for p in tmp_path.rglob("*") if p.is_file() and p.name != "stub-keychain.log"], TYPED)
+
+
+def test_a_portal_forgotten_while_touch_id_is_answered_is_never_typed(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-revoca", "entrar-harness.html", logical=LOGIN)
+    nothing = json.loads(got["campos"])["password"] == "" and got["contadores"] == "0|0"  # the reservation was refused: nothing typed or pressed
+    assert nothing
+    assert HOST not in portales.load()
+    assert [u["outcome"] for u in portales.uses()] == ["retirada"]  # the person is told, nothing was typed
+    # The portal then goes on to another page: the line waits there, visible, and no click was made on either page.
+    assert got["segundoDocumento"] == "siguiente", "the second document of the portal never loaded"
+    assert "dejó de estar vigente" in got["avisoSiguiente"] and got["clicsSiguiente"] == "0" and got["contadores"] == "0|0"
+
+
+def saved_before_typed(saved_ns, typed_ms):
+    """The Keychain write landed strictly before the page saw its first character; a missing signal is never a yes."""
+    return bool(saved_ns) and bool(typed_ms) and saved_ns < typed_ms * 1_000_000
+
+
+def observe_server(monkeypatch):
+    """Record, in memory, every body the window sends to the sign-in and portal doors."""
+    received = []
+    for name in ("entrar", "portal"):
+        original = getattr(portales_ui.Views, name)
+        monkeypatch.setattr(portales_ui.Views, name, lambda self, body, original=original: (received.append(json.loads(json.dumps(body))), original(self, body))[1])
+    return received
+
+
+def test_a_sign_up_is_saved_first_and_both_fields_get_the_generated_password(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path, saved=False)
+    received = observe_server(monkeypatch)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-crear", "entrar-crear.html", logical=LOGIN)
+    fields = json.loads(got["campos"])
+    filled = bool(fields["password"]) and fields["password"] == fields["verifyPassword"] and got["contadores"] == "0|0"  # Create Account stays the person's
+    assert filled
+    names = list(stub_credential_store.items())
+    one_item = names == [f"hunter.portal.{HOST}|ana@example.com"] and HOST in portales.load()
+    assert one_item
+    assert_no_leak(keychain_arguments(stub_credential_store), fields["password"])
+    # What the Keychain holds is the very value the fields received (the item stores its base64), and the save was attempted.
+    stored = base64.b64decode(stub_credential_store.items()[f"hunter.portal.{HOST}|ana@example.com"]).decode() == fields["password"]
+    assert stored
+    assert [u["outcome"] for u in portales.uses()] == ["creada"]
+    assert_no_leak(received, fields["password"])  # the server learns hosts and outcome words only
+    # The Keychain write landed before the first character reached the page (timestamps only, no value); a missing signal is no yes.
+    saved = int((tmp_path / "stub-keychain.log.add").read_text().split()[0])
+    typed = float(got["primeraEscritura"])
+    assert saved_before_typed(saved, typed) and not saved_before_typed(0, typed) and not saved_before_typed(saved, 0)
+
+
+def test_a_sign_up_whose_save_fails_types_nothing_and_leaves_no_entry(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path, saved=False)
+    monkeypatch.setenv("STUB_KEYCHAIN_FAIL_ADD", "1")
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-crear", "entrar-crear.html", logical=LOGIN)
+    fields = json.loads(got["campos"])
+    nothing = fields["password"] == "" and fields["verifyPassword"] == "" and stub_credential_store.items() == {} and portales.load() == {}
+    assert nothing
+    # The window tried to save (so an offer was made) and the person's line says the save failed, not that nothing was offered.
+    # The add goes over the tool's standard input (its process starts with `-i` only), so it shows in the commands, never its value.
+    assert any(call[0] == "add-generic-password" for call in stub_credential_store.calls())  # names only, never the value in a message
+    assert [u["outcome"] for u in portales.uses()] == ["no_guardada"]
+
+
+def test_a_sign_up_that_cannot_be_noted_or_cleaned_up_keeps_its_item_and_the_portal_forget_clears_it(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path, saved=False)
+
+    def cannot_note(*args):
+        raise OSError("No space left")
+
+    monkeypatch.setattr(portales, "remember", cannot_note)
+    monkeypatch.setenv("STUB_KEYCHAIN_FAIL_DELETE", "1")
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-crear", "entrar-crear.html", logical=LOGIN)
+    # The write landed, the list could not note it and the Keychain refused the clean-up: the item stays, and the line says to forget the portal.
+    assert [u["outcome"] for u in portales.uses()] == ["no_deshecha"]
+    names = list(stub_credential_store.items())
+    kept = names == [f"hunter.portal.{HOST}|ana@example.com"] and portales.load() == {}  # names only
+    assert kept
+    monkeypatch.delenv("STUB_KEYCHAIN_FAIL_DELETE")
+    other = tmp_path / "olvida"
+    other.mkdir()
+    got, _ = window(harness, running, role, employer, other, monkeypatch, "portales-olvida", main_window=True)
+    cleared = stub_credential_store.items() == {} and "Olvidé ese portal" in got["estado"]  # by the host alone, though the list has no entry
+    assert cleared

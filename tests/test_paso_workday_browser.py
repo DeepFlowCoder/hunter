@@ -52,7 +52,7 @@ def tenant(tmp_path_factory):
     server.shutdown()
 
 
-def open_step(tenant, running, role, saved=None, at_answer="", named=True, main=True):
+def open_step(tenant, running, role, saved=None, at_answer="", named=True, main=True, quiet=False):
     """Saves the rules, opens the step and answers the bridge's fill through the real door, which is asked for the https step.
     The page is served over a local port, so the answer's page becomes the tab's own address once the path is checked to be the
     one the door named; with `named` False it stays the https address, which this tab is not."""
@@ -77,7 +77,8 @@ def open_step(tenant, running, role, saved=None, at_answer="", named=True, main=
             answer["vacancy"]["page"] = page.eval("location.origin + location.pathname")
             assert answer["vacancy"]["page"].endswith(STEP_PATH)
     page.eval(f"{at_answer}; window.asked[0].resolve({json.dumps({'ok': True, **answer})})", context)
-    page.wait("window.panels && window.panels.length", context=context)
+    if not quiet:  # a sign-in signal that shows while the answer is awaited ends the turn with no panel at all
+        page.wait("window.panels && window.panels.length", context=context)
     page.eval("new Promise((done) => setTimeout(done, 1700))", wait=True)  # the fill holds the page 1.5 s, and «Comprobar» waits it out
     return page, context, answer
 
@@ -105,7 +106,6 @@ def test_a_rule_chooses_the_one_workday_option_that_says_the_saved_answer_and_pr
 
 
 @pytest.mark.parametrize("at_answer, named, why", [
-    ("document.getElementById('step').insertAdjacentHTML('beforeend', '<input type=password id=pw>')", True, "a password field"),
     ("", False, "an address the door did not name for this tab"),
     ("const f = document.createElement('form'); const q = document.getElementById('gender').parentElement; q.before(f); f.append(q)", True,
      "a native form around the question"),
@@ -117,6 +117,17 @@ def test_without_every_sign_of_the_step_the_rule_writes_nothing(tenant, running,
         assert shown(page, "gender") == "Select One", why
         assert rows(page, context) == [] and "Gender" in left_rows(page, context), why
         assert "I don't wish to answer" not in clicks(page) and "Save and Continue" not in clicks(page), why
+    finally:
+        page.close()
+
+
+def test_a_password_field_that_shows_while_the_answer_is_awaited_writes_nothing_and_draws_no_panel(tenant, running, role):
+    page, context, _ = open_step(tenant, running, role, quiet=True,
+                                 at_answer="document.getElementById('step').insertAdjacentHTML('beforeend', '<input type=password id=pw>')")
+    try:
+        assert shown(page, "gender") == "Select One"
+        assert page.eval("window.panels.length", context) == 0
+        assert "I don't wish to answer" not in clicks(page) and "Save and Continue" not in clicks(page)
     finally:
         page.close()
 
