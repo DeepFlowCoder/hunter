@@ -84,7 +84,7 @@ function usable(el) {
 function decoy(el) {
   const labels = [...(el.labels || [])].map((l) => l.textContent).join(" ");
   const linked = ["aria-labelledby", "aria-describedby"].flatMap((name) => String(el.getAttribute(name) || "").split(/\s+/).filter(Boolean))
-    .map((id) => document.getElementById(id).textContent).join(" ");
+    .map((id) => { const node = document.getElementById(id); return node ? node.textContent : ""; }).join(" ");
   const near = `${labels} ${linked} ${el.getAttribute("aria-label") || ""} ${el.placeholder || ""} ${el.parentElement ? el.parentElement.textContent.slice(0, 200) : ""}`;
   return TRAP.test(`${el.name} ${el.id} ${el.className}`) || ROBOTS.test(near);
 }
@@ -241,7 +241,12 @@ function unaccountedLine(line, inBlock) {
     if (left.some((token) => !FILLER.test(token))) return true;
     // A sentence that states a condition of which no part is one Hunter checks («Password must be uppercase») is not explained by
     // its filler; only a line that opens a list and says nothing else is.
-    return left.length > 0 && rest === original && !OPENS.test(line.trim()) && !isName(line);
+    // Every clause of it that says something needs a rule Hunter checks of its own: one checked clause never explains another.
+    return !OPENS.test(line.trim()) && !isName(line) && original.split(/\s+(?:and|y)\s+|,/).some((clause) => {
+      let part = clause;
+      for (const known of KNOWN) part = part.replace(known, " ");
+      return part === clause && part.split(/\s+/).some((token) => token && !isName(token) && !/^(?:password|contrase[ñn]a|must|should|debe)$/i.test(token)) && !isName(clause);
+    });
 }
 // The text of an element as a person reads it, line by line, without the given elements and what they hold: read from the tree, so
 // the page is never written to (its own and Hunter's change observers see nothing).

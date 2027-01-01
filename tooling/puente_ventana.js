@@ -429,7 +429,7 @@
       .some((el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
         return el.isConnected && s.display !== "none" && s.visibility !== "hidden" && !el.closest(".grecaptcha-badge") && r.width >= 100 && r.height >= 50; });
     const staged = !password && fields.some((el) => /^(email|text)$/.test(el.type) && el.form
-      && (["username", "email"].includes(purposeOf(el)) || (!purposeOf(el) && /user|email|correo|login/i.test(`${el.name} ${el.id}`)))
+      && (["username", "email"].includes(purposeOf(el)) || (!purposeOf(el) && (el.type === "email" || /user|email|correo|login/i.test(`${el.name} ${el.id}`))))
       && [...el.form.elements].filter((other) => other.tagName === "INPUT" && box(other)).length <= 3
       && /sign[ -]?in|log[ -]?in|iniciar sesi/i.test(around(el.form)));
     return { fields, password, code, captcha, staged, otp };

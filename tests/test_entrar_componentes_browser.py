@@ -61,7 +61,7 @@ def test_a_visible_code_field_is_a_challenge_even_when_it_cannot_be_typed_into(e
     assert holds
 
 
-@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("Contraseña nueva; escribe *", False), ("Password must contain a digit; add a tilde (~)", False), ("Password must contain a digit", True), ("Password must be uppercase", False), ("Contraseña en mayúsculas", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
+@pytest.mark.parametrize("sentence,offered", [("New password: add a tilde (~).", False), ("New password: repeat a digit", False), ("New password: repeat digits", False), ("New password: enter *", False), ("Contraseña nueva, escribe *", False), ("Contraseña nueva; escribe *", False), ("Password must contain a digit; add a tilde (~)", False), ("Password must contain a digit", True), ("Password must be uppercase", False), ("Password must be uppercase and contain a digit", False), ("Password must contain a digit and be uppercase", False), ("Contraseña en mayúsculas", False), ("* Password", True), ("Confirm password: *", True), ("Confirm password", True), ("New password", True)])
 def test_a_password_instruction_outside_a_list_is_never_left_unchecked_and_a_plain_field_name_is_no_instruction(entrar_chrome, sentence, offered):
     page, world = open_page(entrar_chrome, "entrar-crear.html")
     page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('afterbegin', '<p>{sentence}</p>')")
@@ -195,6 +195,9 @@ def test_an_account_that_is_present_but_not_writable_is_no_second_step_and_a_pag
     got = run(page, world, "leer")["tipo"]
     held = got == "cuenta_incierta" and run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "cuenta_incierta"}
     assert held
+    untouched = page.eval("document.getElementById('email').value") == "otra@example.com" and page.eval("document.getElementById('pw').value") == "" \
+        and (page.eval("window.pressed") or 0) == 0
+    assert untouched  # the email that was there stays, nothing is typed and nothing pressed
     page, world = open_page(entrar_chrome, "entrar-base.html")
     page.eval("document.getElementById('email').remove()")
     held = run(page, world, "leer")["tipo"] == "dos_pasos"
@@ -203,3 +206,17 @@ def test_an_account_that_is_present_but_not_writable_is_no_second_step_and_a_pag
     page.eval("const m = document.getElementById('email'); m.readOnly = true; m.value = 'otra@example.com'; document.getElementById('pw').remove()")
     held = run(page, world, "leer")["tipo"] == "dos_pasos"
     assert held
+
+
+def test_a_reference_to_a_missing_label_on_another_field_breaks_nothing_and_on_the_account_keeps_the_doubt(entrar_chrome):
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("document.getElementById('f').insertAdjacentHTML('beforeend', '<input id=notas name=notas aria-labelledby=falta>')")
+    got = run(page, world, "entrar", SECRET, "ana@example.com")
+    holds = got.get("resultado") == "entro" and (page.eval("window.pressed") or 0) == 1
+    assert holds  # a field that is no candidate does not stop the sign-in
+    page, world = open_page(entrar_chrome, "entrar-base.html")
+    page.eval("const m = document.getElementById('email'); m.removeAttribute('autocomplete'); m.id = 'f1'; m.name = 'f1'; m.setAttribute('aria-labelledby', 'falta')")
+    got = run(page, world, "entrar", SECRET, "ana@example.com")
+    held = "resultado" in got and got["resultado"] != "entro" and (page.eval("window.pressed") or 0) == 0
+    assert held  # a candidate account whose words cannot be verified stays the person's
+    assert all(not v for v in values(page).values())

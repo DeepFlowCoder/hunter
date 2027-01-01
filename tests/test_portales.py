@@ -226,3 +226,12 @@ def test_mis_datos_holds_no_portal_data_for_a_browser_or_the_phone_and_has_no_ro
     assert "name=clave" not in page and 'name="clave"' not in page  # the value is never a field Hunter's server receives
     assert "1Password" not in page and "referencia" not in page.lower()
     assert portales_ui.Views.routes(None) == []
+
+
+def test_an_account_that_cannot_be_identified_leaves_its_line_and_never_pauses_the_portal(running, role):
+    portales.remember(HOST, "ana@example.com")
+    open_role(running, role)
+    assert ask(running, role)[1]["estado"] == "disponible"
+    status, answer = ask(running, role, paso="resultado", outcome="cuenta_incierta")
+    assert status == 200 and answer == {"line": portales.OUTCOMES["cuenta_incierta"]}
+    assert "pausado" not in portales.load()[HOST]  # unlike a two-step page, which pauses it
