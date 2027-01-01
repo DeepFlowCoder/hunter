@@ -385,18 +385,31 @@ def test_two_stated_minimums_or_a_bare_sign_give_no_password(chrome):
         assert run(page, world, "proponer") == {"resultado": "no_creada"}, sentence
 
 
-def test_both_fields_moved_together_into_another_form_are_never_certified_as_one_field(chrome):
+def moved_form_page(chrome):
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'")
     key = run(page, world, "proponer")["clave"]
     page.eval("""document.getElementById('pw').addEventListener('input', () => { const g = document.createElement('form'); g.id = 'g'; g.method = 'post';
       document.body.append(g); const m = document.createElement('input'); m.type = 'email'; m.autocomplete = 'username'; m.value = 'ana@example.com';
       const b = document.createElement('button'); b.textContent = 'Create Account'; g.append(m, document.getElementById('pw'), document.getElementById('pw2'), b); }, { once: true });""")
+    # Every press or send from either form is counted; a send is cancelled so a press cannot navigate away from the count.
     page.eval("window.pressedAny = 0; document.addEventListener('click', (e) => { if (e.target.closest('button, input[type=submit]')) window.pressedAny += 1; }, true); "
-              "document.addEventListener('submit', () => { window.pressedAny += 1; }, true);")  # a press or a send from either form
+              "document.addEventListener('submit', (e) => { e.preventDefault(); window.pressedAny += 1; }, true);")
+    return page, world, key
+
+
+def test_both_fields_moved_together_into_another_form_are_never_certified_as_one_field(chrome):
+    page, world, key = moved_form_page(chrome)
     assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}
     # Observed, not inferred from the word: the second field was never written and no control of either form was pressed or sent.
     assert page.eval("document.getElementById('pw2').value") == "" and page.eval("window.created") == 0 and page.eval("window.pressedAny") == 0
+
+
+def test_the_counter_of_the_moved_form_test_sees_a_press_on_the_substitute_form(chrome):
+    page, world, key = moved_form_page(chrome)
+    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}
+    page.eval("document.querySelector('#g button').click()")  # a fictitious press that cannot navigate: the counter must move
+    assert page.eval("window.pressedAny") >= 1 and page.eval("window.created") == 0
 
 
 def test_a_visible_funcaptcha_frame_is_a_challenge_for_the_bridge_and_a_challenge_that_appears_while_the_fill_waits_writes_nothing(chrome):
@@ -440,41 +453,60 @@ def test_a_resume_delivery_already_waiting_is_never_made_by_the_page_itself_once
 
 RESUME_PAGE = ("document.querySelector('h1').remove(); document.getElementById('f').insertAdjacentHTML('afterbegin', "
                "'<label>Full name <input name=full_name type=text></label><label>Resume <input type=file name=resume id=cv></label>')")
-RESUME_NATIVE = """window.types = []; window.tokens = []; window.picked = 0; HTMLInputElement.prototype.showPicker = function () { window.picked += 1; };
-  window.webkit = {messageHandlers: {hunter: {postMessage: (m) => { window.types.push(m.type);
-  if (m.type === 'attach') { window.tokens.push(m.token); return new Promise((done) => setTimeout(() => done({handed: false}), 900)); }
+RESUME_NATIVE = """window.types = []; window.stops = 0; window.tokens = []; window.picked = 0; HTMLInputElement.prototype.showPicker = function () { window.picked += 1; };
+  window.webkit = {messageHandlers: {hunter: {postMessage: (m) => { window.types.push(m.type); if (m.stop) window.stops += 1;
+  if (m.type === 'attach') { window.tokens.push(m.token); return new Promise((done) => setTimeout(() => done({handed: false}), 2500)); }
   if (m.type !== 'fill') return Promise.resolve({ok: false, quiet: true});
   const cv = m.fields.find((d) => d.kind === 'file');
-  return Promise.resolve({ok: true, vacancy: 'v', file: {name: 'cv.pdf', data: btoa('%PDF-1.4')}, fields: [{...cv, action: 'file', which: 'resume'}]}); }}}};"""
+  return Promise.resolve({ok: true, vacancy: 'v', agente: true, file: {name: 'cv.pdf', data: btoa('%PDF-1.4')}, fields: [{...cv, action: 'file', which: 'resume'}]}); }}}};"""
 CHALLENGE = "document.getElementById('f').insertAdjacentHTML('afterbegin', '<div class=g-recaptcha style=\"width:304px;height:78px\">captcha</div>')"
+# The hand-off is really asked for (its token exists) and kept pending, so what follows is judged on that request.
+ASKED = "new Promise((done) => { const t = setInterval(() => { if (window.tokens.length) { clearInterval(t); done(); } }, 20); })"
 
 
-def test_a_challenge_after_the_cv_was_requested_keeps_the_window_from_opening_the_picker(chrome):
+def resume_page(chrome):
     page, _ = open_page(chrome, "entrar-dos-pasos.html")
     page.eval(RESUME_PAGE)
     page.eval(RESUME_NATIVE)
     page.eval(WINDOW_JS)
     page.eval(BRIDGE)
-    page.eval("new Promise((done) => setTimeout(done, 300))", wait=True)
+    page.eval(ASKED, wait=True)
+    assert page.eval("window.tokens.length") == 1
+    return page
+
+
+@pytest.mark.parametrize("challenge", [False, True])
+def test_a_challenge_after_the_cv_was_requested_keeps_the_window_from_opening_the_picker(chrome, challenge):
+    page = resume_page(chrome)
     token = page.eval("window.tokens[0]")
-    page.eval(CHALLENGE)
-    # The window's own call arrives only now, after the challenge showed: it opens nothing, so no copy is ever delivered.
-    assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is False
-    assert page.eval("window.picked") == 0 and page.eval("document.getElementById('cv').files.length") == 0
+    if challenge:
+        page.eval(CHALLENGE)
+    # The window's own call arrives only now: with a challenge on screen it opens nothing, without one it opens the picker.
+    assert page.eval(f"window.HunterEntrega({json.dumps(token)})") is (not challenge)
+    assert page.eval("window.picked") == (0 if challenge else 1)
 
 
-def test_a_challenge_notice_already_on_the_panel_survives_a_fill_that_stops_at_the_challenge(chrome):
-    page, _ = open_page(chrome, "entrar-dos-pasos.html")
-    page.eval(RESUME_PAGE)
-    page.eval(RESUME_NATIVE)
-    page.eval(WINDOW_JS)
-    page.eval(BRIDGE)
-    page.eval("new Promise((done) => setTimeout(done, 300))", wait=True)
+@pytest.mark.parametrize("challenge", [False, True])
+def test_a_challenge_notice_already_on_the_panel_survives_a_fill_that_stops_at_the_challenge(chrome, challenge):
+    page = resume_page(chrome)
     page.eval("HunterPuente.result('Aviso que debe quedarse en el panel.')")
-    page.eval(CHALLENGE)
-    page.eval("new Promise((done) => setTimeout(done, 1600))", wait=True)
-    assert "Aviso que debe quedarse en el panel." in panel_texts(page)
-    assert "agent" not in page.eval("window.types")
+    if challenge:
+        page.eval(CHALLENGE)
+    page.eval("new Promise((done) => setTimeout(done, 3200))", wait=True)
+    asked = "agent" in page.eval("window.types")  # with the agent enabled, an ordinary fill goes on to ask it
+    assert asked is (not challenge)
+    assert ("Aviso que debe quedarse en el panel." in panel_texts(page)) or not challenge
+
+
+def test_a_page_that_adds_a_second_password_field_or_swaps_the_form_after_the_email_is_never_pressed(chrome):
+    for change in ["document.getElementById('email').addEventListener('input', () => document.getElementById('f').insertAdjacentHTML('beforeend', '<input type=password name=extra>'), { once: true })",
+                   "document.getElementById('email').addEventListener('input', () => { const f = document.getElementById('f'); const g = f.cloneNode(true); g.id = 'g'; f.replaceWith(g); }, { once: true })"]:
+        page, world = open_page(chrome, "entrar-base.html", "?modo=nada")
+        page.eval(change)
+        answer = run(page, world, "entrar", SECRET, "ana@example.com")
+        assert answer["resultado"] == "tras_correo", change
+        assert (page.eval("window.pressed") or 0) == 0 and (page.eval("window.created") or 0) == 0
+        assert SECRET not in [v for v in values(page).values()]
 
 
 def test_a_requirements_block_is_read_whole_and_a_zero_maxlength_gives_no_password(chrome):
@@ -488,6 +520,10 @@ def test_a_requirements_block_is_read_whole_and_a_zero_maxlength_gives_no_passwo
     page, world = open_page(chrome, "entrar-crear.html")  # a paragraph break between the heading and its first condition keeps the block open
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', "
               "'<p>Password requirements:</p><p>A tilde (~)</p>')")
+    assert run(page, world, "proponer") == {"resultado": "no_creada"}
+    page, world = open_page(chrome, "entrar-crear.html")  # a second paragraph break inside the list keeps reading it
+    page.eval("document.querySelector('#f p').remove(); document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', "
+              "'<p>Password requirements:</p><p>One uppercase letter</p><p>A tilde (~)</p>')")
     assert run(page, world, "proponer") == {"resultado": "no_creada"}
     page, world = open_page(chrome, "entrar-crear.html")  # a form read only up to the limit is never taken as fully read
     page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', "

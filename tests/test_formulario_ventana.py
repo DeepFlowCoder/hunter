@@ -675,7 +675,9 @@ def test_replacing_the_email_asks_touch_id_first_and_leaves_one_item_and_one_ent
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-reemplaza", main_window=True)
     assert_no_leak(received, TYPED)  # the replacement's request never carries the password
     assert got["toques"] == 2 and "Guardada" in got["estado"]  # once before reading the old item, once before the read-back of the new one
-    assert list(stub_credential_store.items()) == [NEW_KEY]  # the old email's item is gone, verified (names only)
+    names = list(stub_credential_store.items())
+    only_new = names == [NEW_KEY]  # the old email's item is gone, verified (names only: the store's values are never compared in an assert)
+    assert only_new
     assert portales.load()[HOST]["cuenta"] == "bob@example.com"
     assert_no_leak(keychain_arguments(stub_credential_store), TYPED)
 
@@ -755,7 +757,9 @@ def test_a_sign_up_is_saved_first_and_both_fields_get_the_generated_password(har
     fields = json.loads(got["campos"])
     filled = bool(fields["password"]) and fields["password"] == fields["verifyPassword"] and got["contadores"] == "0|0"  # Create Account stays the person's
     assert filled
-    assert list(stub_credential_store.items()) == [f"hunter.portal.{HOST}|ana@example.com"] and HOST in portales.load()
+    names = list(stub_credential_store.items())
+    one_item = names == [f"hunter.portal.{HOST}|ana@example.com"] and HOST in portales.load()
+    assert one_item
     assert_no_leak(keychain_arguments(stub_credential_store), fields["password"])
     # What the Keychain holds is the very value the fields received (the item stores its base64), and the save was attempted.
     stored = base64.b64decode(stub_credential_store.items()[f"hunter.portal.{HOST}|ana@example.com"]).decode() == fields["password"]
@@ -792,7 +796,9 @@ def test_a_sign_up_that_cannot_be_noted_or_cleaned_up_keeps_its_item_and_the_por
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-crear", "entrar-crear.html", logical=LOGIN)
     # The write landed, the list could not note it and the Keychain refused the clean-up: the item stays, and the line says to forget the portal.
     assert [u["outcome"] for u in portales.uses()] == ["no_deshecha"]
-    assert list(stub_credential_store.items()) == [f"hunter.portal.{HOST}|ana@example.com"] and portales.load() == {}  # names only
+    names = list(stub_credential_store.items())
+    kept = names == [f"hunter.portal.{HOST}|ana@example.com"] and portales.load() == {}  # names only
+    assert kept
     monkeypatch.delenv("STUB_KEYCHAIN_FAIL_DELETE")
     other = tmp_path / "olvida"
     other.mkdir()

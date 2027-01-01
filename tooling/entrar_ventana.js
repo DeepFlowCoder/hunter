@@ -150,13 +150,19 @@ const FILLER = /^(?:a|an|or|of|to|in|at|be|is|it|as|by|on|password|passwords|mus
 // A line that only opens a list of requirements («Password requirements:», «Password must contain:») makes every line after it
 // up to the next blank one a requirement too, cue words or not.
 const OPENS = /(?:requirements?|requisitos?)\s*:?\s*$|:\s*$/i;
-function unaccounted(words) {
+function unaccounted(words, labels = new Set()) {
   // "waiting": the opener was read and nothing of its list yet, so a blank line between them (a paragraph break) does not end it.
+  // "after": the list's body ended at a paragraph break; another paragraph break can sit inside a list, so what follows is read as
+  // part of it unless it is the text of one of the form's own controls. Where the list ends is then ambiguous: what is not explained abstains.
   let block = false;
   return words.split("\n").some((whole) => {
     const wasBlock = block !== false;
-    if (whole.trim()) block = block ? "body" : (CUE.test(whole) && OPENS.test(whole.trim()) ? "waiting" : false);
-    else if (block === "body") block = false;
+    const own = labels.has(whole.trim().toLowerCase());
+    if (whole.trim()) {
+      if (block === "waiting") block = "body";
+      else if (block === false && CUE.test(whole) && OPENS.test(whole.trim())) block = "waiting";
+    } else if (block === "body") block = "after";
+    if (own) return false;
     return whole.split(/[.;]+/).some((line) => unaccountedLine(line, wasBlock));
   });
 }
@@ -180,8 +186,11 @@ function rules(pws, root) {
   // rules() reads one minimum, one maximum and one list of symbols: a page that states two of any of them is not fully understood.
   const lower = words.toLowerCase();
   const twice = [0, 1, 2].some((i) => (lower.match(KNOWN[i]) || []).length > 1);
+  // The text of the form's own controls is not part of a list of requirements.
+  const labels = new Set([...root.querySelectorAll("label, button, a, legend, h1, h2, h3, h4, h5, h6, option, input[type=submit], input[type=button]")]
+    .flatMap((el) => String(el.innerText || el.value || "").split("\n")).map((line) => line.trim().toLowerCase()).filter(Boolean));
   const closed = pws.some((pw) => pw.maxLength === 0);  // maxlength="0" admits no password at all
-  return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || unaccounted(words), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
+  return { unchecked: whole.length > 6000 || UNCHECKED.test(words) || twice || closed || unaccounted(words, labels), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
 }
 function random(limit) {
@@ -239,8 +248,12 @@ async function enter(key, account) {
   const mail = userField(pw.form);
   const same = () => !mail || (usable(mail) && mail.form === pw.form && mail.value.trim().toLowerCase() === String(account || "").toLowerCase());
   // The page still offers exactly this: the same one sign-in form, no challenge, a password field that is still one.
-  const still = () => usable(pw) && pw.type === "password" && pw.form === button.form && signInButton(pw) === button && same()
-    && !captchaShown() && !codePrompt() && !errorShown();
+  // The form is the one the look saw and the page's only password field is still this one: a page that swapped the form or added a
+  // second password field after the email was typed is read again as what it is now, and stays the person's.
+  const origin = pw.form;
+  const still = () => { const now = passwords(); return now.length === 1 && now[0] === pw && origin !== null && pw.form === origin && pw.type === "password"
+    && button.form === origin && signInButton(pw) === button && userField(origin) === mail && same() && describe().tipo === "entrar"
+    && !captchaShown() && !codePrompt() && !errorShown(); };
   // A page that already shows another email, or one the person started typing, is theirs: nothing is typed or pressed.
   if (mail && mail.value.trim() && mail.value.trim().toLowerCase() !== String(account || "").toLowerCase()) return { resultado: "otra_cuenta" };
   if (mail && !mail.value.trim() && account) {

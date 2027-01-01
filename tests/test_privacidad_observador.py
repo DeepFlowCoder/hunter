@@ -61,6 +61,13 @@ def test_plain_facts():
     assert cleared
 
 
+def test_outer(tmp_path):
+    from tests.support_privacidad import carries
+    report = "a report holding " + TYPED
+    clean = not carries(report, TYPED)
+    assert clean
+
+
 def test_files(tmp_path):
     (tmp_path / "a.log").write_text("[INFO] x\\n" + '{"p": "Correct Horse \\\\"9\\\\" Battery!"}' + "\\n")
     assert_files_clean([tmp_path / "a.log"], TYPED)
@@ -75,9 +82,12 @@ def test_the_formatted_report_of_a_failing_check_never_carries_the_value(tmp_pat
                           cwd=tmp_path, env={"PATH": "/usr/bin:/bin", "PYTHONPATH": str(root), "PYTHONDONTWRITEBYTECODE": "1"},
                           capture_output=True, text=True, timeout=120)
     report = done.stdout + done.stderr
-    failed_all = all(name in report for name in ("test_naive", "test_bodies", "test_plain_facts", "test_files"))
-    assert failed_all  # every synthetic check failed, so each report was printed
+    failed_all = all(name in report for name in ("test_naive", "test_bodies", "test_plain_facts", "test_outer", "test_files"))
     naive, rest = report.split("test_bodies", 1)
     rest = rest.split("short test summary info")[0]  # the summary line repeats the naive assertion's first words
-    assert carries(naive, TYPED)  # the direct comparison does show its operands: that is what the tests must never do
-    assert not carries(rest, TYPED)
+    naive_shows = carries(naive, TYPED)  # the direct comparison does show its operands: that is what the tests must never do
+    others_quiet = not carries(rest, TYPED)
+    # Facts only, so that this very test's own failure shows `assert False` and never the report it examined.
+    assert failed_all  # every synthetic check failed, so each report was printed
+    assert naive_shows
+    assert others_quiet
