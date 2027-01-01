@@ -229,6 +229,10 @@ Notes on the counts:
   (`tests/ventana_harness/main.swift`), never a missing screen.
 - The repository is public, so GitHub does not bill these runners; the earlier one-job
   rule came from paid minutes.
+- The job limits (`timeout-minutes` in `.github/workflows/pruebas.yml`) are 35 minutes
+  for the Linux job and 80 for `pruebas-mac`. Main's last push runs took 22 min 25 s and
+  58 min 18 s, and each new suite adds to them, so a run must not reach its limit with
+  no failing test.
 
 ## Adding code
 
