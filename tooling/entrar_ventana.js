@@ -192,7 +192,8 @@ function textWithout(root, skip) {
     if (node.tagName === "BR") { out += "\n"; return; }
     const block = !/^(?:inline|inline-block|inline-flex|inline-grid|inline-table|contents)$/.test(style.display);
     // A block with a margin is a paragraph of its own: it leaves the blank line the rules' reader tells paragraphs apart by.
-    // A button is a paragraph of its own whatever its margins: its caption is told apart from a requirement by its own element.
+    // Only the Create Account action button is a paragraph of its own whatever its margins, told apart from a requirement by its own element;
+    // any other button (a help button inside an instruction) stays inside its sentence.
     const apart = node.tagName === "BUTTON" && CREATE.test(String(node.innerText || node.textContent || "").trim());
     if (block || apart) out += apart || parseFloat(style.marginTop) > 0 ? "\n\n" : "\n";
     // An open shadow tree is what the person sees in place of the host's own children (a slot shows the host's); a closed one cannot be read.
