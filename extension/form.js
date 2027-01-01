@@ -185,7 +185,8 @@
   // windowOnly: the form window's reading, which also records what the standing answers are judged on and watches the
   // person's edits; the extension's reading is the one it always was.
   let reading = 0; // which describe() the numbers belong to: each one renumbers the controls
-  function describe({ windowOnly = false } = {}) {
+  // reword: the window's fill of the page the server confirmed as the chosen application's step, the only reading that tells a control the page kept for another question.
+  function describe({ windowOnly = false, reword = false } = {}) {
     reading += 1;
     [controls, labels, readings, appForm] = [new Map(), new Map(), new Map(), null];
     if (windowOnly) { wholeOptions = true; watchEdits(); }
@@ -221,7 +222,7 @@
       entry.options = items.map(optionLabel);
       if (windowOnly && win.ownRequired(items, entry.label)) entry.required = true;
     }
-    for (const { button, ...found } of wd.dropdowns(windowOnly)) {
+    for (const { button, ...found } of wd.dropdowns(windowOnly, windowOnly ? { has: (b) => owed.has(b) || (askedOf.has(b) && askedOf.get(b) !== questionOf(b)) } : null)) {
       const entry = { id: `f${out.length}`, ...found };
       if (windowOnly && win.ownRequired([button], entry.label)) entry.required = true;
       controls.set(entry.id, button); out.push(entry);
@@ -262,8 +263,8 @@
     // checks (salary, demographics), and the door never matches it to a value.
     for (const entry of out) {
       const first = realControls(controls.get(entry.id))[0];
-      if (first && askedOf.has(first) && askedOf.get(first) !== questionOf(first)) reworded.add(first);
-      if (first && reworded.has(first)) entry.reworded = true;
+      if (reword && first && askedOf.has(first) && askedOf.get(first) !== questionOf(first)) reworded.add(first);
+      if (reword && first && reworded.has(first)) entry.reworded = true;
     }
     const held = [...out.flatMap((entry) => realControls(controls.get(entry.id)).map((el) => [el, answered(controls.get(entry.id))])), ...wd.buttons().map((b) => [b, true])];
     for (const [el, has] of held) {
@@ -369,7 +370,7 @@
     if (event.isTrusted) {
       let settled = false;
       for (const el of [...owed.keys()]) if ((el === hit || el.contains(hit)) && (event.type !== "click" || el instanceof HTMLButtonElement)) { groupOf(el).forEach((member) => owed.delete(member)); settled = true; }
-      if (settled && drawn && document.getElementById("mi-busqueda-panel")) panel({ ...drawn, left: drawn.left.filter((item) => !item.owed || owedList().some(({ el }) => el === item.target)) });
+      if (settled && drawn && document.getElementById("mi-busqueda-panel")) panel({ ...drawn, left: drawn.left.filter((item) => !item.owed || owedList().some(({ el }) => groupOf(el).includes(item.target))) });
     }
     for (const [id, target] of controls) {
       for (const el of realControls(target)) {
@@ -406,10 +407,12 @@
     watching = true;
   }
 
-  function notify(el, leaving = true) {
+  // `stale`: asked between the events, because the page's handler of one may change the question the next would announce an answer to.
+  function notify(el, leaving = true, stale = () => false) {
     el.dispatchEvent(new Event("input", { bubbles: true }));
+    if (stale()) return;
     el.dispatchEvent(new Event("change", { bubbles: true }));
-    if (leaving) el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    if (leaving && !stale()) el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   }
 
   // The one place the extension clicks. ctx: {kind: "option" | "open", owner: the question's own element, listbox: its menu
@@ -642,7 +645,7 @@
     input.files = transfer.files;
     written = { file: input.files[0] || null };
     const ok = input.files.length === 1 && input.files[0].name === file.name;
-    notify(input);  // Lever uploads on change; dropzones read the files then
+    notify(input, true, stale);  // Lever uploads on change; dropzones read the files then
     return ok;
   }
 
@@ -724,12 +727,12 @@
             }
             continue;
           }
-          const members = target ? realControls(target) : [];  // any member of a group may be the one the page changed
+          const members = target ? (wd.isDropdown(target) ? [target] : realControls(target)) : [];  // any member of a group may be the one the page changed
           if (answered(target)) {
             // A control the page reused for another question: the answer it holds is the earlier question's unless it is what this one's saved answer says, so it stays with the person, on every later reading too.
             if (members.some((el) => owed.has(el))) {
-              if (d.action === "fill" && shownAnswer(target) === d.value) members.forEach((el) => owed.delete(el));
-              else results.push({ ...d, key, done: false, note: "La pregunta cambió y el campo conserva una respuesta: revísala tú." });
+              if (d.action === "fill" && (wd.isDropdown(target) ? wd.chosen(target, d.choices || d.value) : shownAnswer(target) === d.value)) members.forEach((el) => owed.delete(el));
+              else results.push({ ...d, key, done: false, owed: true, target: members.find((el) => owed.has(el)), note: "La pregunta cambió y el campo conserva una respuesta: revísala tú." });
             }
             continue;
           }
@@ -773,7 +776,9 @@
       }
     } finally {
       setTimeout(() => guard(false), 1500); // first: nothing below may keep the person's send blocked
-      if (attached.size && (!windowOnly || live())) {  // a newer fill's or a finished journey's file identity is never put back
+      // A newer fill's, a finished journey's, or a reworded field's file identity is never put back.
+      const sound = !windowOnly || (live() && !stop() && [...attached.keys()].every((el) => !askedOf.has(el) || questionOf(el) === askedOf.get(el)));
+      if (attached.size && sound) {
         const known = application instanceof WeakRef ? application.deref() : undefined;
         const other = known && known.isConnected && !attached.has(known);
         const [[file, owner]] = [...attached];
@@ -783,7 +788,7 @@
         vacancy = unsure ? undefined : given;
         applicationPage = unsure ? undefined : page;
       }
-      if (track && windowOnly && live()) identify(given, page);  // a newer fill's identity is never put back
+      if (track && windowOnly && live() && !stop()) identify(given, page);  // a newer fill's identity is never put back
     }
     // Only an answer that still shows the rule's option, after every write of this pass, is listed as done and kept as the rule's.
     for (const r of results) {
@@ -914,7 +919,7 @@
     "no-send": "No veo el botón que envía la solicitud: revísala tú." };
 
   // What is left for the person: the listed questions and the owed ones, each counted once (the panel's rows and the click read this same number).
-  const pendingCount = () => (drawn ? drawn.left.filter((item) => !item.owed).length + owedList().length : Infinity);
+  const pendingCount = () => (drawn ? drawn.left.filter((item) => !item.owed).length + owedList().length : Infinity);  // an owed row of apply() is one of owedList(), never counted twice
   function describeReading(r) {
     const list = (items) => items.slice(0, 5).join(", ") + (items.length > 5 ? ` y ${items.length - 5} más` : "");
     if (r.state === "filling") return "Hunter aún está llenando: espera y vuelve a comprobar.";

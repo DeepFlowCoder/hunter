@@ -164,8 +164,9 @@ globalThis.MiBusquedaWorkday = (k) => {
   const left = (n) => Boolean(promptOf(n)) && (promptOf(n).querySelector(SELECTED) !== null || n.value !== "" || isDate(n, labelOf(n, true) || ""));
   const buttons = () => [...document.querySelectorAll("button[aria-haspopup]")].filter((b) => isDropdown(b) && !b.disabled && visible(b) && !b.closest("select"));
   // The entries describe() lists for the buttons: a question is a menu of no options, since its list exists only while it is open.
-  const dropdowns = (strict) => buttons().map((button) => ({ button, kind: "menu", type: "listbox", label: dropdownLabel(button, strict), options: [],
-    name: button.getAttribute("data-automation-id") || button.id || "" })).filter(({ button, label }) => label && !isDate(button, label) && EMPTY_MENU.test(clean(button.textContent)));
+  // `keep`: the menus that hold an answer the page kept for another question are described too, so the saved answer can tell whether that selection is this question's.
+  const dropdowns = (strict, keep = null) => buttons().map((button) => ({ button, kind: "menu", type: "listbox", label: dropdownLabel(button, strict), options: [],
+    name: button.getAttribute("data-automation-id") || button.id || "" })).filter(({ button, label }) => label && !isDate(button, label) && (EMPTY_MENU.test(clean(button.textContent)) || Boolean(keep && keep.has(button))));
   // A menu or prompt the person already answered is theirs: apply() neither writes it nor lists it as left undone. A step's menus are
   // told apart by their question, never by an id the page renumbers.
   const answered = (t) => (isDropdown(t) ? !EMPTY_MENU.test(clean(t.textContent)) : Boolean(promptOf(t).querySelector(SELECTED)) || t.value !== "");

@@ -51,7 +51,11 @@
   // Each question is read as the fill reads it (`MiBusquedaForm.questionOf`): a renamed question with the same control is another one.
   const nameOf = (n) => { const form = globalThis.MiBusquedaForm; return form && typeof form.questionOf === "function" ? words(form.questionOf(n)) : labelOf(n); };
   const shape = () => [...document.querySelectorAll(QUESTIONS)].filter((n) => visible(n) && !n.closest("#mi-busqueda-panel")).map((n) => [n, nameOf(n)]);
-  const questions = () => shape().map(([, label]) => label).join("\n");
+  // Each control also carries a number of its own, so a redrawn control with the same words is another reading for whoever watches the step.
+  const marks = new WeakMap();
+  let made = 0;
+  const numberOf = (n) => { if (!marks.has(n)) marks.set(n, ++made); return marks.get(n); };
+  const questions = () => shape().map(([node, label]) => `${numberOf(node)}:${label}`).join("\n");
   const sameShape = (a, b) => Array.isArray(a) && a.length === b.length && a.every(([node, label], i) => node === b[i][0] && label === b[i][1]);
 
   // Whether the step reads complete: `MiBusquedaForm.check` (the rules of «Comprobar ahora», which identify the step by the address the

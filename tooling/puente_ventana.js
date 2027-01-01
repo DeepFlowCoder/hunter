@@ -333,7 +333,7 @@
     foreign = new Set();
     base = null;
     stopWhy = null;
-    const described = only ? [] : form.describe({ windowOnly: true });
+    const described = only ? [] : form.describe({ windowOnly: true, reword: Boolean(confirmedAt) && confirmedAt === page });
     const read = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.shape() : null;  // the questions this fill reads: a press waits if they change
     const readKey = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.questions() : null;
     const at = form.reading();
@@ -473,6 +473,9 @@
   // A page asking for a password is a sign-in or an account page: the pass waits for the form behind it.
   // A Workday Review that shows only its summary, Edit and Submit has no field: it still gets the manual check.
   const summaryOnly = () => window === window.top && /(^|\.)myworkdayjobs\.com$/.test(location.hostname) && Boolean(globalThis.HunterAvanzar) && globalThis.HunterAvanzar.reviewed();
+  // A Review can keep the inputs of the steps before it in the page, hidden: what it shows is what decides whether it has a field to read.
+  const fieldsShown = () => [...document.querySelectorAll("input:not([type=hidden]), textarea, select, button[aria-haspopup=listbox]")]
+    .some((n) => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden");
   const ready = () => (form.hasForm() || summaryOnly()) && !document.querySelector("input[type=password]");
   let started = false;
   function start() {
@@ -480,7 +483,7 @@
     started = true;
     firstAsk = native.postMessage({ type: "enviar" }).catch(() => null);
     // The state ask never depends on the fill: when the fill is quiet, refused or fails, a click already on record is still answered.
-    fill(false, !form.hasForm()).then((result) => {
+    fill(false, !form.hasForm() || (summaryOnly() && !fieldsShown())).then((result) => {
       if (!result.ok) trySend().catch(() => null);
       if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) {
         // A title or a lone question is a step of its own only on the top frame's confirmed page (the latest fill's), for as long as that page is the one showing.

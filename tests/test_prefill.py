@@ -889,3 +889,5 @@ def test_a_field_the_window_flags_as_reworded_is_matched_by_its_question_and_not
     assert prefill.plan(flagged, {**ANA, "answers": []}, "k", "workday")[0]["action"] == "leave"
     salary = prefill.descriptors([{**plain, "label": "Desired salary", "reworded": True}])
     assert prefill.never(salary[0]) == "sueldo"  # the flag takes nothing from the reserved-question checks
+    named = prefill.descriptors([{**plain, "name": "salary_expectation", "reworded": True}])  # a neutral label on a field whose name is the reserved question's
+    assert prefill.never(named[0]) == "sueldo" and prefill.plan(named, {**ANA, "answers": []}, "k", "workday")[0]["action"] == "leave"

@@ -29,6 +29,7 @@ pytest_plugins = [
     "tests.ci_gate",
     "tests.support_agente_formulario",
     "tests.support_agente_puente",
+    "tests.support_avanzar_workday",
     "tests.support_agente_tarjeta",
     "tests.support_discover",
     "tests.support_gmail_alerts",

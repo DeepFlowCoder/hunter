@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import socket
+import sqlite3
 
 import pytest
 
@@ -365,16 +366,22 @@ def test_workday_steps_refill_only_inside_the_load_that_took_the_pass(running, r
 
 def test_reading_a_workday_summary_without_fields_spends_no_pass_and_leaves_no_receipt(running, role, monkeypatch):
     a, cred = running.app, credential(running)
-    url = "https://example.wd1.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Engineer_JR0001/apply/review"
+    base = "https://example.wd1.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Engineer_JR0001"
+    step, review = base + "/apply/autofillWithResume", base + "/apply/review"
+    sqlite3.connect(running.db).execute("UPDATE opportunities SET url=? WHERE key=?", (base, role)).connection.commit()
     row = app_core.find_row(role, running.targets)
     monkeypatch.setattr(prefill, "match", lambda url, rows, sources: row)
-    read = lambda u=url, load="r-load", main=True: win(a, "/llenar/ventana/llenar", {"key": role, "load": load, "url": u, "main": main, "fields": [], "only": True}, cred=cred)
+    monkeypatch.setattr(prefill, "_official", lambda r: "")
+    monkeypatch.setattr(prefill.a, "official_url", lambda r: "")
+    read = lambda u=review, load="r-load", main=True: win(a, "/llenar/ventana/llenar", {"key": role, "load": load, "url": u, "main": main, "fields": [], "only": True}, cred=cred)
     assert read()[0] == 403  # no pass yet
     win(a, "/llenar/ventana/abrir", {"key": role}, cred=cred)
     assert read(main=False)[0] == 403 and read(FORM_URL)[0] == 403  # a frame, or a page that is no Workday step, is never read this way
-    status, answer = read()
-    assert status == 200 and answer["fields"] == [] and not prefill.receipts(row)
-    assert fill(running, role, load="r-load", url=url)[0] == 200  # the pass is still there for the load's own fill
+    status, answer = read(step)  # an admitted step address is identified as the chosen application's
+    assert status == 200 and answer["fields"] == [] and answer["vacancy"]["page"] == step
+    status, answer = read()  # a summary of an address the door does not admit is read, and identified as nothing
+    assert status == 200 and answer["fields"] == [] and "page" not in answer.get("vacancy", {}) and not prefill.receipts(row)
+    assert fill(running, role, load="another-load", url=step)[0] == 200  # the pass is still there for a different load of the chosen vacancy
     assert len(prefill.receipts(row)) == 1
 
 
