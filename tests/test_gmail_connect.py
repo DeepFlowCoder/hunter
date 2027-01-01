@@ -1,7 +1,8 @@
 """Intent: connecting Gmail ends where the person is, and once Gmail is back nothing still says it is gone.
 
 Google answers «Conectar Gmail» at 127.0.0.1, the Mac Hunter runs on (a Desktop-app credential allows no other
-address), so a phone is never sent to a sign-in that cannot come back to it: it is told to connect from the Mac. On the
+address), so a phone is never sent to a sign-in that cannot come back to it: it is told to connect from the Mac, or how
+to make a Web-application credential whose registered tailnet https address brings Google's answer back through it. On the
 Mac, Hunter's window hands Google's page to the person's browser and keeps its own page; that page learns when Google
 came back (`GET /gmail/estado`) and reloads itself with the result the return left for its session, and the browser's
 page only says it can be closed. A search that asked to reconnect stops asking once Gmail is back, and a new credential
@@ -14,9 +15,9 @@ import urllib.parse
 from tooling import gmail_alerts as gm
 from tests.chrome_pipe import Chrome, needs_chrome
 from tests.support_app import Browser
-from tests.support_gmail_alerts import CLIENT_JSON
+from tests.support_gmail_alerts import CLIENT_JSON, WEB_JSON
 from tests.support_inicio import _search
-from tests.support_phone import HOST, _pair_by_qr
+from tests.support_phone import HOST, Phone, _mac_on, _pair_by_qr
 
 PERSONAL_JSON = json.dumps({"installed": {"client_id": "456-personal.apps.googleusercontent.com",
                                           "client_secret": "GOCSPX-otherfakesecret"}})
@@ -48,7 +49,7 @@ def test_a_phone_is_told_to_connect_from_the_mac_instead_of_being_sent_where_goo
     for path in ("/", "/fuentes?fuente=gmail"):
         page = phone.get(path)[2]
         assert "Reconecta Gmail" in page and "href=/gmail/conectar" not in page
-        assert "desde Hunter en tu Mac" in page
+        assert "desde Hunter en tu Mac" in page and "href=/gmail/guia#telefono" in page
     status, hdrs, _ = phone.get("/gmail/conectar")
     assert status == 303 and hdrs["Location"] == "/fuentes?fuente=gmail" and not running.app.oauth
     assert "Google regresa a tu Mac, no a tu teléfono" in phone.get(hdrs["Location"])[2]
@@ -56,6 +57,31 @@ def test_a_phone_is_told_to_connect_from_the_mac_instead_of_being_sent_where_goo
     status, hdrs, _ = b.get("/gmail/conectar")
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(hdrs["Location"]).query)
     assert status == 303 and query["redirect_uri"] == [f"http://127.0.0.1:{running.app.port}/"]
+
+
+def _query(location):
+    return urllib.parse.parse_qs(urllib.parse.urlsplit(location).query)
+
+
+def test_a_web_application_credential_connects_gmail_from_the_phone_through_the_macs_tailnet_address(running):
+    b, csrf = _mac_on(running)
+    guide = b.get("/gmail/guia")[2]  # the two addresses to register, as this Hunter uses them
+    assert f"<code>http://127.0.0.1:{running.app.port}/</code>" in guide and f"<code>https://{HOST}/</code>" in guide
+    _credential(running, WEB_JSON)
+    phone = _pair_by_qr(running, b, csrf)
+    assert "href=/gmail/conectar>Conectar Gmail" in phone.get("/fuentes?fuente=gmail")[2]
+    status, hdrs, _ = phone.get("/gmail/conectar")
+    query = _query(hdrs["Location"])
+    assert status == 303 and query["redirect_uri"] == [f"https://{HOST}/"]
+    # Google sends the phone's browser to the Mac's tailnet address: a cross-site navigation, so no cookie
+    back = Phone(running.app.port).get(f"/?state={query['state'][0]}&code=4/0Aean-made-up&scope={gm.SCOPE}")[2]
+    assert "Gmail conectado (test.person@example.com)" in back and "la app de Hunter en tu teléfono" in back
+    exchange = [c[3] for c in running.google.calls if c[3].get("grant_type") == "authorization_code"]
+    assert exchange[-1]["redirect_uri"] == f"https://{HOST}/"
+    assert "Gmail conectado (test.person@example.com)" in phone.get("/fuentes?fuente=gmail")[2]
+    # the Mac, with the same credential, still has Google come back to the Mac itself
+    status, hdrs, _ = b.get("/gmail/conectar")
+    assert status == 303 and _query(hdrs["Location"])["redirect_uri"] == [f"http://127.0.0.1:{running.app.port}/"]
 
 
 def test_the_mac_page_that_asked_learns_google_came_back_and_shows_what_google_said(running):

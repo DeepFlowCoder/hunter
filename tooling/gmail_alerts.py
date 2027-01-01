@@ -2,8 +2,11 @@
 """
 gmail_alerts.py — read your LinkedIn job-alert emails from Gmail, read-only.
 
-  - OAuth "installed app" flow (loopback redirect + PKCE), scope
-    gmail.readonly ONLY: the token cannot send, delete, move or label mail.
+  - OAuth code flow with PKCE, scope gmail.readonly ONLY: the token cannot
+    send, delete, move or label mail. A Desktop-app credential comes back to
+    the Mac's loopback address only; a Web-application one ("web") also to the
+    addresses registered with Google, which lets a paired phone connect through
+    the Mac's tailnet https address (docs/gmail.md).
     A grant that comes back with any other scope is refused and not stored.
   - Only alert mail is read in full: each message's From header is checked
     before its body is downloaded. With the replies hook (mail_replies.py,
@@ -23,7 +26,8 @@ gmail_alerts.py — read your LinkedIn job-alert emails from Gmail, read-only.
   - Bodies are parsed in memory by linkedin_alerts and never written to disk.
 
 data/gmail_state.json (gitignored) keeps only non-secret state: connected,
-account address, label, history id, last read and its counts. The app's
+account address, label, history id, last read and its counts, and which kind
+of credential the Keychain keeps (`client_kind`). The app's
 "Fuentes" screen reads that file, never the Keychain.
 
 One-time Google Cloud setup: docs/gmail.md.
@@ -180,27 +184,32 @@ class Http:
 
 
 # ---------- client credentials ----------
+WEB = "web"  # a Web-application credential: Google returns to the exact addresses registered with it
+
+
 def read_client_json(text):
-    """The Desktop-app client file Google lets you download -> (client_id, client_secret)."""
+    """The client file Google lets you download -> (client_id, client_secret, kind).
+
+    `kind` is "installed" (Desktop app) or WEB (Web application)."""
     try:
         data = json.loads(text)
     except ValueError as e:
         raise GmailError("that is not the JSON file Google gave you") from e
-    block = data.get("installed") if isinstance(data, dict) else None
-    if not isinstance(block, dict):
-        if isinstance(data, dict) and "web" in data:
-            raise GmailError('that client is a "Web application"; create a "Desktop app" client')
-        raise GmailError('no "installed" block: download the JSON of a "Desktop app" client')
+    kind = next((k for k in ("installed", WEB) if isinstance(data, dict) and isinstance(data.get(k), dict)), None)
+    if kind is None:
+        raise GmailError('no "installed" or "web" block: download the JSON of a "Desktop app" or "Web application" client')
+    block = data[kind]
     cid, csecret = block.get("client_id") or "", block.get("client_secret") or ""
     if not cid.endswith(".apps.googleusercontent.com") or not csecret:
         raise GmailError("the client JSON has no client_id/client_secret")
-    return cid, csecret
+    return cid, csecret, kind
 
 
 def store_client(keychain, client_json_text, state_path=None):
-    """Keep the Desktop-app credential. Google ties a refresh token to the client that got it, so a different client
-    (a Personal-mode one replacing a project left in Testing) also forgets the old token: Gmail waits to be connected."""
-    cid, csecret = read_client_json(client_json_text)
+    """Keep the credential. Google ties a refresh token to the client that got it, so a different client (a
+    Personal-mode one replacing a project left in Testing, or a Web-application one for the phone) also forgets the old
+    token: Gmail waits to be connected."""
+    cid, csecret, kind = read_client_json(client_json_text)
     other = keychain.get("client_id") not in (None, cid)
     keychain.set("client_id", cid)
     keychain.set("client_secret", csecret)
@@ -208,10 +217,16 @@ def store_client(keychain, client_json_text, state_path=None):
         keychain.delete("refresh_token")
     state = load_state_for_write(state_path)
     state["client_saved"] = True  # lets the app show the next step without reading the Keychain
+    state["client_kind"] = kind  # whether a phone can connect too (is_web), also read without the Keychain
     if other:
         state.update({"connected": False, "needs_reconnect": False, "history_id": "", "error": ""})
     save_state(state, state_path)
     return cid
+
+
+def is_web(state):
+    """Whether the kept credential is a Web-application one, whose sign-in may come back to the phone's address."""
+    return state.get("client_kind") == WEB
 
 
 def _client(keychain):
@@ -221,7 +236,7 @@ def _client(keychain):
     return cid, csecret
 
 
-# ---------- OAuth (installed app, loopback + PKCE) ----------
+# ---------- OAuth (code flow + PKCE) ----------
 def begin_auth(keychain, redirect_uri):
     """-> (auth_url, pending). `pending` stays in memory until the redirect comes back."""
     cid, _ = _client(keychain)
@@ -275,6 +290,10 @@ def connect_cli(keychain, client_json_text=None, *, http=None, open_browser=None
     """CLI flow: a one-shot loopback server on 127.0.0.1 catches Google's redirect."""
     if client_json_text:
         store_client(keychain, client_json_text, state_path)
+    if is_web(shown_state(state_path)):
+        # A Web-application credential accepts only the exact addresses registered with it, and this server's port is
+        # a new one each time.
+        raise GmailError('a "Web application" credential connects from the app: Fuentes -> Gmail -> Conectar Gmail')
     got = {}
     done = threading.Event()
 

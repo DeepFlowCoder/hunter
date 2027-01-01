@@ -18,9 +18,12 @@ SPOOL_CONEXIONES = uploads.MAX_UPLOAD
 SPOOL_BODY = uploads.MAX_BODY
 SPOOL_KEY = apns.MAX_KEY
 
-# Google sends its answer to «Conectar Gmail» to 127.0.0.1 (a Desktop-app credential allows no other address), which on
-# a phone is the phone itself: a phone is told where to connect instead of being sent to a page it cannot reach.
-FROM_THE_MAC = "Gmail se conecta desde Hunter en tu Mac: al terminar, Google regresa a tu Mac, no a tu teléfono."
+# A Desktop-app credential has Google send its answer to «Conectar Gmail» to 127.0.0.1 and nowhere else, which on a
+# phone is the phone itself: a phone is told where to connect instead of being sent to a page it cannot reach. A
+# Web-application credential registered with the Mac's tailnet https address (the guide's «Desde tu teléfono») brings the
+# answer back to the phone, through the Mac.
+FROM_THE_MAC = ("Con tu credencial actual, Gmail se conecta desde Hunter en tu Mac: al terminar, Google regresa a tu "
+                "Mac, no a tu teléfono.")
 
 # Hunter's window hands Google's page to the person's browser and keeps its own page, so after a press on a connect link
 # that page asks every two seconds, and whenever the person comes back to it, whether Google answered
@@ -38,10 +41,19 @@ addEventListener('focus',look);document.addEventListener('visibilitychange',func
 """ % (OAUTH_TTL * 1000)
 
 
-def connect_link(h, label, cls="p"):
-    """The button that starts Google's sign-in, or on a phone the sentence that says where it is done."""
-    if h.sess.get("via") == "phone":
-        return f"<span class=hint>{_e(FROM_THE_MAC)}</span>"
+def redirect_for(h, app):
+    """Where Google returns this sign-in: the Mac's loopback address, or for a phone the Mac's tailnet https address
+    when the credential is a Web-application one registered with it; None when the phone cannot connect."""
+    if h.sess.get("via") != "phone":
+        return app.redirect_uri
+    return phone.address(app.phone_cfg()) if gmail_alerts.is_web(gmail_alerts.shown_state(app.gmail_state)) else None
+
+
+def connect_link(h, app, label, cls="p"):
+    """The button that starts Google's sign-in, or on a phone that cannot the sentence that says where it is done."""
+    if redirect_for(h, app) is None:
+        return (f"<span class=hint>{_e(FROM_THE_MAC)} "
+                f"<a href=/gmail/guia#telefono>Así se conecta desde tu teléfono</a>.</span>")
     return f"<a class=\"btn {cls}\" href=/gmail/conectar>{_e(label)}</a>"
 
 
@@ -207,7 +219,7 @@ class Views:
         else:
             g = ((f"<p class=\"flash err\">{_e(gm['error'])}</p>" if gm.get("error") else "")
                  + "<p>Lee tus alertas de LinkedIn, los mensajes de reclutadores que LinkedIn copia a Gmail y los correos de las empresas de tu embudo, solo lectura; de estos guarda solo el estado, nunca el texto del correo, salvo una oferta que tú decidas guardar: solo con tu sí, cifrada en este Mac.</p>"
-                 + (f"<p>{connect_link(h, 'Conectar Gmail')}</p>" if gm.get("client_saved")
+                 + (f"<p>{connect_link(h, self.app, 'Conectar Gmail')}</p>" if gm.get("client_saved")
                     else "<p><a class=\"btn p\" href=/gmail/guia>Guía paso a paso: crea tu proyecto de Google</a></p>")
                  + (change if gm.get("client_saved") else client_form))
         gmail_state = ("Conectado" if gm.get("connected") else "Por reconectar" if gm.get("needs_reconnect") else "Sin conectar")
@@ -560,11 +572,12 @@ if (bridge && box) {
         uploads.answer(h, work)
 
     def gmail_conectar(self, h):
-        if h.sess.get("via") == "phone":
+        redirect = redirect_for(h, self.app)
+        if redirect is None:
             h._flash("err", FROM_THE_MAC)
             return h._redirect(sources_rows_ui.url("gmail"))
         try:
-            url, pending = gmail_alerts.begin_auth(self.app.keychain, self.app.redirect_uri)
+            url, pending = gmail_alerts.begin_auth(self.app.keychain, redirect)
         except gmail_alerts.GmailError as e:
             h._flash("err", str(e))
             return h._redirect(sources_rows_ui.url("gmail"))
@@ -600,7 +613,8 @@ if (bridge && box) {
         # not sent here even from a signed-in browser; the click on this link is same-site and sends it. Hunter's own
         # window opens Google's page in the person's browser, which has no session: there the window is the way back,
         # and no page can close a browser tab that a script of its own did not open.
-        back = ("<p>Ya puedes cerrar esta pestaña: la ventana de Hunter se actualiza sola y lo muestra.</p>"
+        where = "la app de Hunter en tu teléfono" if started is not None and started.get("via") == "phone" else "la ventana de Hunter"
+        back = (f"<p>Ya puedes cerrar esta pestaña: {where} se actualiza sola y lo muestra.</p>"
                 "<p class=hint>Si usas Hunter en este navegador: "
                 "<a class=\"btn t\" href=/fuentes?fuente=gmail>Volver a la app</a></p>")
         h._send(200, f"<!doctype html><meta charset=utf-8><title>Gmail — Hunter</title><style>{CSS}</style>"

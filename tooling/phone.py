@@ -336,3 +336,9 @@ def allowed_origins(state, port):
 
 def pairing_url(state, token):
     return f"https://{state['host']}/emparejar?t={token}"
+
+
+def address(state):
+    """The Mac's tailnet https address while phone access is on (a Web-application Gmail credential registers it), or
+    None."""
+    return f"https://{state['host']}/" if state.get("enabled") and state.get("host") else None

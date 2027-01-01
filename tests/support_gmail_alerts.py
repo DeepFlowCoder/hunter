@@ -15,6 +15,11 @@ CLIENT_JSON = json.dumps({"installed": {
     "redirect_uris": ["http://localhost"]}})
 
 
+WEB_JSON = json.dumps({"web": {
+    "client_id": "789-web.apps.googleusercontent.com", "client_secret": "GOCSPX-webfakesecret",
+    "redirect_uris": ["http://127.0.0.1:18094/", "https://mac-ejemplo.colas-alfa.ts.net/"]}})
+
+
 def _eml():
     with open(os.path.join(FIXTURES, "linkedin_alert.eml"), "rb") as f:
         return f.read()

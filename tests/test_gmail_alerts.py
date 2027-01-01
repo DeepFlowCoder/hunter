@@ -10,7 +10,7 @@ import pytest
 from tooling import gmail_alerts as gm
 from tooling import discover
 from tests.support_discover import TODAY, fake_client
-from tests.support_gmail_alerts import CLIENT_JSON, FakeGoogle, _connected
+from tests.support_gmail_alerts import CLIENT_JSON, WEB_JSON, FakeGoogle, _connected
 
 SECRETS = ("GOCSPX-fakesecret", "1//fake-refresh", "ya29.fake-access")
 OTHER_SENDER = "From: Someone <friend@example.com>"
@@ -18,13 +18,15 @@ OTHER_SENDER = "From: Someone <friend@example.com>"
 
 # ---- client file ----
 
-def test_reads_the_desktop_client_json():
-    assert gm.read_client_json(CLIENT_JSON) == ("123-fake.apps.googleusercontent.com", "GOCSPX-fakesecret")
+def test_reads_the_desktop_and_the_web_application_client_json():
+    assert gm.read_client_json(CLIENT_JSON) == ("123-fake.apps.googleusercontent.com", "GOCSPX-fakesecret", "installed")
+    assert gm.read_client_json(WEB_JSON) == ("789-web.apps.googleusercontent.com", "GOCSPX-webfakesecret", "web")
 
 
 @pytest.mark.parametrize("text,msg", [
     ("not json", "not the JSON"),
-    (json.dumps({"web": {"client_id": "x"}}), "Desktop app"),
+    (json.dumps({"other": {"client_id": "x"}}), "Web application"),
+    (json.dumps({"web": {"client_id": "x"}}), "no client_id"),
     (json.dumps({"installed": {"client_id": "x", "client_secret": "y"}}), "no client_id"),
 ])
 def test_rejects_other_client_files(text, msg):
@@ -119,6 +121,13 @@ def test_connect_cli_catches_the_loopback_redirect(stub_credential_store, state)
 
     assert address == "test.person@example.com"
     assert stub_credential_store.items()["job-search-as-a-process.gmail|refresh_token"] == "1//fake-refresh"
+
+
+def test_connect_cli_leaves_a_web_application_credential_to_the_app(stub_credential_store, state):
+    # Google accepts only the addresses registered with a Web-application credential; this server's port changes.
+    with pytest.raises(gm.GmailError, match="connects from the app"):
+        gm.connect_cli(gm.Keychain(), WEB_JSON, open_browser=lambda url: pytest.fail("opened Google"), timeout=1,
+                       state_path=state, out=open(os.devnull, "w"))
 
 
 def test_only_google_hosts_are_ever_called():
