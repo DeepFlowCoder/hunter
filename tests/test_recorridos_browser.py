@@ -811,17 +811,39 @@ def test_the_independent_deck_leaves_for_panorama_with_no_receipt_in_the_address
     assert "carril=panorama" in person.where() and "dijo" not in person.where()
 
 
-def test_preparando_ticks_two_rows_reads_the_bar_and_reaches_the_review_with_no_window_buttons_in_chrome(fresh_panorama, person):
-    """Protects: Preparando's list in Panorama is one form. In Chrome (not Hunter's window) two ticked rows move the
-    bar's count, «Llenar en Hunter» and «Abrir y llenar» stay out of sight, a line says forms open in Hunter's window,
-    and «Preparar 2 con Claude» leaves for the review (or, without a master CV, Por enviar) and never sends anything."""
+def test_preparando_groups_tick_two_rows_count_them_and_reach_the_review_with_no_window_buttons_in_chrome(fresh_panorama, person):
+    """Protects: Preparando's list in Panorama is drawn in groups with one control per row. In Chrome (not Hunter's window)
+    a press with nothing ticked says what to tick and focuses the first box, «Elegir todas» ticks the group and the button
+    counts, no window button shows, and «Preparar 2» leaves for the review (or, without a master CV, Por enviar) and never sends."""
     person.go(fresh_panorama, "/?carril=panorama&etapa=1")
-    person.page.wait("document.querySelectorAll('.pn-prep-form input[type=checkbox]').length >= 2")
-    person.page.eval("for (const box of [...document.querySelectorAll('.pn-prep-form input[type=checkbox]')].slice(0, 2)) box.click()")
-    person.page.wait("document.querySelector('.pn-bar [data-n]').textContent === '2'")
+    group = "document.querySelector('.pn-group[data-group=sin_preparar]')"
+    person.page.wait(f"{group} && {group}.querySelectorAll('input[type=checkbox][name]').length >= 2")
     shown = lambda sel: person.page.eval(f"[...document.querySelectorAll('{sel}')].some(e => e.offsetParent !== null)")  # noqa: E731
     assert not shown("[data-llenar-hunter]") and not shown("button[value=abrir]")
-    assert "Los formularios se abren en la ventana de Hunter" in person.page.eval("document.querySelector('.pn-bar').textContent")
-    assert "Elegir las listas" in person.page.eval("document.querySelector('.pn-bar').textContent")
-    person.navigated(lambda: person.page.eval("document.querySelector('.pn-bar button[value=preparar]').click()"))
+    person.page.eval(f"{group}.querySelector('button[value=preparar]').click()")
+    person.page.wait("document.querySelector('[data-say]').textContent.includes('Marca la casilla de las que quieres preparar.')")
+    assert person.page.eval("document.activeElement.type") == "checkbox"
+    person.page.eval(f"{group}.querySelector('[data-all] input').click()")
+    person.page.wait(f"{group}.querySelector('button[value=preparar]').textContent.trim() === 'Preparar ' + {group}.querySelectorAll('input[type=checkbox][name]').length")
+    person.page.eval(f"[...{group}.querySelectorAll('input[type=checkbox][name]')].slice(2).forEach(b => b.click())")
+    person.page.wait(f"{group}.querySelector('button[value=preparar]').textContent.trim() === 'Preparar 2'")
+    person.navigated(lambda: person.page.eval(f"{group}.querySelector('button[value=preparar]').click()"))
     assert "/por-enviar" in person.where()
+
+
+def test_preparando_refreshes_abiertas_on_its_own_keeps_the_ticks_and_says_each_change_once(fresh_panorama, person):
+    """Protects: while Hunter works the page asks for the groups every 3 s and swaps only «Abiertas» (and «Por aprobar»):
+    a box ticked in another group stays ticked, a new group lands in its place and the status line says what changed."""
+    person.go(fresh_panorama, "/?carril=panorama&etapa=1")
+    person.page.wait("!!document.querySelector('.pn-group[data-group=sin_preparar] input[type=checkbox][name]')")
+    person.page.eval("""(() => {
+      const root = document.querySelector('.pn-groups');
+      root.setAttribute('data-live', '');
+      const box = root.querySelector('.pn-group[data-group=sin_preparar] input[type=checkbox][name]'); box.click();
+      const html = '<div class="pn-groups" data-live><p data-say>Hunter terminó de llenar: 1 espera tu Submit.</p>'
+        + '<section class="pn-group" data-group="abiertas"><h3>Abiertas</h3><ul><li data-k="x" data-state="revision">fila</li></ul></section></div>';
+      window.fetch = async () => ({ok: true, text: async () => html});
+    })()""")
+    person.page.wait("!!document.querySelector('.pn-group[data-group=abiertas]')", timeout=8)
+    assert person.page.eval("document.querySelector('.pn-group[data-group=sin_preparar] input[type=checkbox][name]').checked") is True
+    assert person.page.eval("document.querySelector('[data-say]').textContent") == "Hunter terminó de llenar: 1 espera tu Submit."

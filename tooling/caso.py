@@ -153,12 +153,12 @@ def _draft_gate(row, result, step):
 _flight, _flight_lock = set(), threading.Lock()  # (role, step) pairs some run is preparing right now
 
 
-def _claim(row, snapshots):
+def _claim(row, snapshots, redo=()):
     """The planned steps this run may still take: those the role lacks and no other run is preparing. With
     "al postular" on, Postular starts a worker for a role while Por enviar's batch plans the same one; whichever
     claims a step first pays for it once and the other leaves it."""
     with _flight_lock:
-        stale = set(snapshots) - set(needed(row))
+        stale = set(snapshots) - set(needed(row)) - set(redo)
         taken = {step for step in snapshots if (row["key"], step) in _flight}
         mine = [step for step in snapshots if step not in stale and step not in taken]
         _flight.update((row["key"], step) for step in mine)
@@ -227,7 +227,7 @@ def _step(row, result, step, snapshot, today, *, sel, keys, lock, hist, api, bud
     return entry
 
 
-def run(row, result, snapshots, today, *, keys, lock, hist=(), api=None, trigger="por_enviar", allow=None):
+def run(row, result, snapshots, today, *, keys, lock, hist=(), api=None, trigger="por_enviar", allow=None, redo=()):
     """Prepare one role from its reviewed `snapshots` ({step: snapshot}); -> the run's trajectory, also saved.
 
     Each step's provider and model are read once, before the reservation, and that same selection prices the
@@ -243,7 +243,7 @@ def run(row, result, snapshots, today, *, keys, lock, hist=(), api=None, trigger
     trajectory["steps"].append({"step": "variante", "tool": TOOL["variante"], "inputs": {
         "profile": rec.digest(str(result.get("profile") or "")), "lane": rec.digest(str(result.get("lane") or ""))},
         "gate": {"ok": True}, "variant_hash": rec.digest(variant), "base": base, "outcome": "chosen"})
-    mine = _claim(row, snapshots)
+    mine = _claim(row, snapshots, redo)
     try:
         return _run(row, result, trajectory, {step: snapshots[step] for step in STEPS if step in mine}, today,
                     keys=keys, lock=lock, hist=hist, api=api, allow=allow)

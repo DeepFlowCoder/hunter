@@ -425,7 +425,7 @@ at once and leaves sending to the person:
    (`POST /etapa`, to Applied) does, and the next approved role takes its place. **Cerrar la tanda**
    (`/por-enviar/cerrar-tanda`) forgets the grouping; the roles stay in Por enviar.
 
-**Readiness and scope.** `Views.split` is the one reading of a role's readiness (ready with its system, drafts waiting, no official page); the walk and Panorama's Preparando list both call it, and `scope` narrows the walk, the work-ahead press and the review to the roles chosen in Panorama (`elegidas=1`).
+**Readiness.** `Views.split_states` is the one reading of a role's readiness (ready with its system, drafts waiting, no official page); the walk and Panorama's Preparando groups both call it, and `scope` (`preparadas=1`) narrows the review to the roles «Preparar N» took.
 
 **Llenar las que elegí** (`/por-enviar/recorrido`, shown only in Hunter's Mac window; `por_enviar_ui.walk`) walks every
 Por enviar role, in Por enviar's order and whether or not it came in a batch, whose note and changes to the CV are
@@ -779,18 +779,37 @@ and geometry (no HTML, no scoring), `panorama_ui.py` the server-drawn SVG, and `
 points from what the home already has: the deck's roles (`core.queues`) and `proceso_ui.items`, each with the triage
 result `core.score_row` gives it. Panorama adds no scoring of its own and sends nothing or asks no model; the triage result comes from the memoized `core.score_row` (a cold read of a role's description still runs it once); paused roles wait in Por decidir as «En pausa».
 
-- **Preparando chooses and opens** (`panorama_ui._rows`, `por_enviar_ui.Views.panel`): when stage 1 is open its list is one form
-  (`POST /por-enviar/elegidas`, no script needed). Each row has a checkbox (`k0`, `k1`…: the form parser keeps one value per
-  name), its readiness chip from Por enviar's own `split` (the helper the walk shares: «Lista · sistema», «Falta tu nota y tu CV»,
-  «Sin página oficial», plus the work-ahead run's line) and one tinted action: «Llenar en Hunter» (Hunter's window only),
-  «Preparar» (its `/borrador`) or «Abrir la vacante». Under the list: «Abrir y llenar N» (the one filled button, window only;
-  elsewhere one line says the forms open in Hunter's window on the Mac), «Preparar N con Claude» (the same review, exact text,
-  company, cost and per-role gates of `/por-enviar/revisar`, over the chosen roles only) and «Elegir las listas», which ticks
-  every ready row. The choice lives in the session (`elegidas`, only roles still in Preparando, list order) and
-  scopes `walk_split`, the work-ahead press and the review only when the request says `elegidas=1`; Por enviar without it is
-  unchanged. «Abrir y llenar» shows «Llenar las que elegí» over the chosen ready roles in Panorama's side column
-  (`/?carril=panorama&etapa=1&llenar=1`), the way a case is drawn; a chosen role whose window Hunter opened asks «¿La enviaste?»
-  in its row (`/etapa`); there is no bulk mark-sent and a role without approved drafts never opens (it is prepared first).
+- **Preparando in groups** (`preparando_ui.py`, drawn by `panorama_ui._rows`): with stage 1 open its list is up to five groups by the
+  next step, in this order and only those that hold a role: «Abiertas», «Listas para abrir», «Por aprobar», «Sin preparar» and
+  «Sin página oficial» («En marcha» already names a point's state). `Views.panel` reads each role once per page
+  (`por_enviar_ui.split_states`, Por enviar's own readiness) and sets its group; a row keeps the link to its case and has one
+  control more: a checkbox («Listas para abrir», «Sin preparar»), «Revisar», or in «Abiertas» what its window's word says («Ver su
+  ventana», «Abrir y llenar» for a role the run does not take, «¿La enviaste?»). «Listas para abrir» has a select-all and the one
+  filled button «Abrir y llenar N»: `POST /por-enviar/elegidas` with `accion=abrir` (Hunter's window only) appends the ticked roles to
+  the session's `elegidas` and starts `adelanto.start` for those `adelanto.takes` accepts, at most `adelanto.MAX` windows open
+  at once; «Detener la fila» (`accion=detener`) drops the queued ones and leaves open windows alone. «Sin preparar» has «Preparar N»
+  (`accion=preparar`, its keys kept in the session's `preparadas`), which opens the existing review over those roles only.
+  Nothing arrives ticked and no button is disabled: a press with nothing ticked says what to tick. On the phone «Listas para
+  abrir» has no boxes and says its forms open in Hunter's window on the Mac.
+  **Waiting.** While a role is queued or filling, «Abiertas» opens with a run line and a `<progress>` (`Adelanto.summary`: roles
+  done, the one filling, the ones waiting, the median seconds to a fill's first word; never a remaining time), each row adds
+  «lleva N min» or «hace N min», and the page asks `/?carril=panorama&etapa=1&parcial=1` (the same drawing, groups alone) every 3 s
+  only while something is live, paused while hidden, during an undo wait or with a pointer down in the panel, and swaps only
+  «Abiertas» and «Por aprobar» (and «Sin preparar» while this session's batch runs). A `role=status` line says the end of a run once
+  («Hunter terminó de llenar: 4 esperan tu Submit y 1 tiene preguntas para ti.»); without a script the page shows its last load and an
+  «Actualizar» link. «Preparar N» waits the same way from the batch in `h.sess['lote']`.
+  **Asking «¿La enviaste?»** (`pregunta_envio.asks`, the signal the role's own case shares): the person pressed the send button in
+  Hunter's window (`envio_auto.uncertain`, recorded by `envio_ui.medida`) or, for a system Hunter does not measure, opened its form from
+  their own press; opening or closing a window never asks by itself. «Sí, la envié» posts `/etapa` to Applied with an 8 s «Deshacer»;
+  «Todavía no» (`accion=todavia`) returns the role to its group. Closing a form window loads the role's case at `paso=3`: for a
+  chosen role that does not ask, Panorama says so and the role returns to «Listas para abrir» (`Views.closed`).
+  **Which model wrote it** (`modelo_borrador.check`): a role is ready only when its approved CV («CV completo») and note come from the
+  model `second_reader.selection` gives today for each use; a draft of another model, or none saved, adds a line to its row («CV con
+  Haiku 5.5; hoy usas Opus 5.5»). Only the saved model is compared (no price, no `successor`), so today's own choice is never
+  lesser; the person's own PDF is never flagged and a role whose upload would be the variant's PDF reads «Va el CV de tu variante, sin
+  ajustar». With `preparando_ui.MODELO_MENOR = "rehacer"` such a role returns to «Sin preparar» and «Preparar N» redoes only the
+  differing steps (`caso.run(..., redo=)`); the earlier draft and its PDF stay until the new one is approved. With `"avisar"` it
+  stays in «Listas para abrir» with its line.
 - **State** is `proceso_ui.classify`'s group and step, never lateness read alone: a ring for «Te toca» (a late preparation or
   interview stays «Te toca»), hollow only for the step `empujon` («Sin respuesta»), «En marcha» for the rest of the waiting
   roles, «Sin decidir» for the deck, «En pausa» with a pause mark. **Fit** is the triage recommendation as it stands

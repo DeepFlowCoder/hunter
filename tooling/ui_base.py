@@ -664,12 +664,12 @@ if (pdfForm) {
   });
 }
 """
-def fill_here_html(key, nonce, primary=False, compact=False):
+def fill_here_html(key, nonce, primary=False, compact=False, label="Llenar en Hunter"):
     """«Llenar en Hunter»: hidden until Hunter's own window answers (it alone has the `llenar` message handler). The window gets
     the role's key and a one-use token naming this visit (`fill_window.SCRIPT`); the server picks the address. `compact` is the
     button alone, for a list row whose page loads `FILL_SCRIPT` once."""
     if compact:
-        return f'<span data-llenar-hunter hidden><button type=button class="btn t" data-llenar-clave="{_e(key)}">Llenar en Hunter</button></span>'
+        return f'<span data-llenar-hunter hidden><button type=button class="btn t" data-llenar-clave="{_e(key)}">{_e(label)}</button></span>'
     return (f'<div data-llenar-hunter hidden><p><button type=button class="btn t" data-llenar-clave="{_e(key)}"'
             f'{" data-primario" if primary else ""}>Llenar en Hunter</button></p>'
             '<p class=hint>Abre la página de la empresa en una ventana de Hunter y llena tus datos al cargar. '

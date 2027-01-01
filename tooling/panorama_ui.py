@@ -12,9 +12,9 @@ restores the stage, the search and the focused point.
 """
 import urllib.parse
 
-from tooling import panorama, vistas
+from tooling import panorama, preparando_ui, vistas
 from tooling.cards_html import posting_chip
-from tooling.ui_base import _e, _hidden, fill_here_html, segmented_html
+from tooling.ui_base import _e, _hidden, segmented_html
 
 CLASS_OF_STATE = {"marcha": "bar", "toca": "consider", "empujon": "consider", "sin": "muted", "pausa": "muted"}
 CLASS_OF_REC = {"APPLY": "bar", "CONSIDER": "consider", "SKIP": "muted", "SIN": "muted"}
@@ -225,63 +225,31 @@ def _shapes(points, pref, kinds):
     return f'<ul class="pano-legend pano-shapes" aria-label="Qué significa cada forma">{items}</ul>' if items else ""
 
 
-def _rows(points, pref, kinds, q, prep=None, csrf="", every=False):
-    """A stage's list: ten rows and a fold with the rest, each a link to the role's case by key. With `prep`
-    (Preparando's readiness, `por_enviar_ui.Views.panel`) the list is one form: a checkbox, a readiness chip and one
-    action join each row, and the bar under it chooses what to do with the ticked ones."""
-    number = {p["key"]: i for i, p in enumerate(points)}
-    sent_forms = []
-
-    def row(p):
-        sub = " · ".join(x for x in (p["location"], panorama.STATE_WORDS[p["state"]], panorama.REC_WORDS[p["rec"]],
+def _rows(points, pref, kinds, q, prep=None, csrf=""):
+    """A stage's list: ten rows and a fold with the rest, each a link to the role's case by key. With `prep` (Preparando's
+    readiness, `preparando_ui.Views.panel`) the list is drawn in groups by the next step, one control to a row."""
+    def link(p, system="", state=True):
+        sub = " · ".join(x for x in (p["location"], system, panorama.STATE_WORDS[p["state"]] if state else "", panorama.REC_WORDS[p["rec"]],
                                      f'{p["score"]} puntos' if p["score"] is not None else "") if x)
         on = p["key"] == q.get("foco")
-        link = (f'<a class="pn-row{" on" if on else ""}" data-k="{_e(p["key"])}" href="{_e(case_url(p, q))}"'
+        return (f'<a class="pn-row{" on" if on else ""}" data-k="{_e(p["key"])}" href="{_e(case_url(p, q))}"'
                 f'{" aria-current=true" if on else ""}>{_mini(p, pref, kinds)}<span class=pn-row-t><b>{_e(p["company"])}</b> · '
                 f'{_e(p["title"])}<span class=pn-row-s>{_e(sub)}</span></span><span class=chev aria-hidden=true>›</span></a>')
-        got = (prep or {}).get("rows", {}).get(p["key"])
-        if got is None or prep is None:
-            return f'<li>{link}</li>'
-        name = f'{p["company"]} · {p["title"]}'
-        ticked = p["key"] in prep["chosen"] or (every and got["kind"] == "ready")
-        pick = (f'<label class=pn-pick><input type=checkbox name="k{number[p["key"]]}" value="{_e(p["key"])}"{" checked" if ticked else ""}>'
-                f'<span class=pn-pick-t>Elegir {_e(name)}</span></label>')
-        quoted = urllib.parse.quote(p["key"], safe="")
-        if got["kind"] == "ready":
-            act = (fill_here_html(p["key"], "", compact=True) if prep["mac"] else "") + \
-                f'<a class="btn t" data-solo-navegador href="/vacante?k={quoted}">Abrir la vacante</a>'
-        elif got["kind"] == "draft":
-            act = f'<a class="btn t" href="/borrador?k={quoted}">Preparar</a>'
-        else:
-            act = f'<a class="btn t" href="/vacante?k={quoted}">Abrir la vacante</a>'
-        ask = ""
-        if got["sent"]:
-            sent_forms.append(f'<form id="pn-sent-{number[p["key"]]}" method=post action=/etapa>{_hidden(csrf, k=p["key"], etapa="Applied", actual=got["status"], volver=lane_url(q))}</form>')
-            ask = (f' <span class=pn-ask>¿La enviaste? <button class=t form="pn-sent-{number[p["key"]]}">Sí, la envié</button> '
-                   f'<a class="btn t" href="{_e(lane_url(q))}">Todavía no</a></span>')
-        line = f'<span class=pn-line>{_e(got["line"])}</span>' if got["line"] else ""
-        return (f'<li class=pn-prep>{pick}{link}<div class=pn-acts><span class="chip {"is-ok" if got["kind"] == "ready" else "is-warn"}">'
-                f'{_e(got["chip"])}</span>{line}{act}{ask}</div></li>')
+    if prep is not None and any(p["key"] in prep["rows"] for p in points):
+        return preparando_ui.groups_html(points, prep, csrf, lane_url(q), lambda p, system: link(p, system, False))
     shown, rest = points[:panorama.LISTED], points[panorama.LISTED:]
     opened = " open" if any(p["key"] == q.get("foco") for p in rest) else ""
-    more = (f'<li class=fold><details{opened}><summary>Ver {len(rest)} más</summary><ul class=plist>{"".join(row(p) for p in rest)}</ul>'
+    more = (f'<li class=fold><details{opened}><summary>Ver {len(rest)} más</summary><ul class=plist>{"".join(f"<li>{link(p)}</li>" for p in rest)}</ul>'
             '</details></li>') if rest else ""
-    listing = f'<ul class=plist>{"".join(row(p) for p in shown)}{more}</ul>'
-    if prep is None or not any(p["key"] in prep["rows"] for p in points):
-        return listing
-    ready = sum(prep["rows"].get(p["key"], {}).get("kind") == "ready" and (p["key"] in prep["chosen"] or every) for p in points)
-    asked = sum(p["key"] in prep["chosen"] or (every and prep["rows"].get(p["key"], {}).get("kind") == "ready") for p in points if p["key"] in prep["rows"])
-    window = ("" if not prep["mac"] else
-              f'<button class=p name=accion value=abrir data-solo-ventana>Abrir y llenar <span data-n>{ready}</span></button>')
-    browser = '' if not prep["mac"] else '<p class=hint data-solo-navegador>Los formularios se abren en la ventana de Hunter en la Mac.</p>'
-    if not prep["mac"]:
-        browser = '<p class=hint>Los formularios se abren en la ventana de Hunter en la Mac.</p>'
-    bar = (f'<div class=pn-bar><p class=hint>Marca las que quieres mandar. Las listas se abren y se llenan en la ventana de Hunter '
-           f'(Submit es tuyo); a las que les falta nota y CV Hunter las prepara antes con Claude, y tú apruebas cada borrador.</p>'
-           f'<div class=row>{window}<button class=t name=accion value=preparar>Preparar <span data-n>{asked}</span> con Claude</button>'
-           f'<a href="{_e(lane_url(q, todas="1"))}">Elegir las listas</a></div>{browser}</div>')
-    return (f'<form class=pn-prep-form method=post action=/por-enviar/elegidas>{_hidden(csrf, volver=lane_url(q))}{listing}{bar}</form>'
-            + "".join(sent_forms))
+    return f'<ul class=plist>{"".join(f"<li>{link(p)}</li>" for p in shown)}{more}</ul>'
+
+
+def fragment(points, q, csrf, prep):
+    """Preparando's groups alone, for the page's own refresh while Hunter works (`preparando_ui.SCRIPT`): the same drawing as
+    the page, over the same search."""
+    in_stage = sorted((p for p in points if p["stage"] == 1), key=lambda p: (panorama.fold(p["company"]), panorama.fold(p["title"]), p["key"]))
+    found = panorama.search(in_stage, q.get("q", "")) if q.get("q") else in_stage
+    return _rows(found, vistas.panorama_ver(), kinds_of(p["profile"] for p in points), q, prep, csrf)
 
 
 def _side(stage, in_stage, found, pref, kinds, comet, q, state, prep=None, csrf=""):
@@ -293,7 +261,7 @@ def _side(stage, in_stage, found, pref, kinds, comet, q, state, prep=None, csrf=
     elif not found:
         body = f'<p class=hint>Ninguna de las {len(in_stage)} de {_e(name)} coincide con «{_e(query)}».</p>'
     else:
-        body = _rows(found, pref, kinds, q, prep if stage == 1 else None, csrf, q.get("todas") == "1")
+        body = _rows(found, pref, kinds, q, prep if stage == 1 else None, csrf)
     zoom = _disc(in_stage, stage, pref, kinds, comet, state, detail=True) if in_stage else ""
     counted = (f"{len(found)} de {len(in_stage)}" if query else f"{len(in_stage)}")
     return (f'<section class=pano-side id=etapa aria-labelledby=etapa-t><div class=pano-head><h2 id=etapa-t>{_e(name)}</h2>'
@@ -533,14 +501,6 @@ if (vista) {
     if (ev.key === 'Escape' && vista.open) { ev.preventDefault(); vista.open = false; vista.querySelector('summary').focus(); }
   });
   document.addEventListener('click', ev => { if (vista.open && !vista.contains(ev.target)) vista.open = false; });
-}
-const prepForm = root.querySelector('.pn-prep-form');
-if (prepForm) {
-  const count = () => {
-    const n = prepForm.querySelectorAll('input[type=checkbox]:checked').length;
-    for (const o of prepForm.querySelectorAll('[data-n]')) o.textContent = String(n);
-  };
-  prepForm.addEventListener('change', count);
 }
 reduced.addEventListener('change', () => { if (button) button.hidden = reduced.matches; last = 0; wake(); });
 document.addEventListener('visibilitychange', () => { last = 0; wake(); });

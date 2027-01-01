@@ -52,7 +52,7 @@ import urllib.parse
 import http.server
 import http.cookies
 from typing import BinaryIO
-from tooling import adelanto, apns, correo_proceso_ui, claude_code, filevault, discover, expiry, gmail_alerts, mail_llm, linkedin_alerts, pipeline_db, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, portales_ui, envio_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, agente_formulario_ui, respuestas_fijas_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
+from tooling import adelanto, apns, correo_proceso_ui, claude_code, filevault, discover, expiry, gmail_alerts, mail_llm, linkedin_alerts, pipeline_db, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, preparando_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, portales_ui, envio_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, agente_formulario_ui, respuestas_fijas_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
 from tooling.phone_pairing import PairingMixin, tokens_match
 from tooling import app_core as core
 from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
@@ -407,7 +407,10 @@ def make_handler(app):
     agent_views = agente_tarjeta_ui.Views(app)
     form_agent_views = agente_formulario_ui.Views(app)
     home_lanes = inicio_ui.Views(app, copilot_views, vacante_views.move_stage)
-    home_lanes.por_enviar = por_enviar_views
+    preparando_views = preparando_ui.Views(app, por_enviar_views)
+    preparando_views.form = form_window_views
+    home_lanes.preparando = preparando_views
+    vacante_views.preparando = preparando_views
     documents_views = documents_ui.Views(app)
     settings_views = settings_ui.Views(app)
     datos_views = datos_ui.Views(app)
@@ -428,7 +431,7 @@ def make_handler(app):
         ("app", app_routes), ("llm_jobs", jobs.routes()), ("recordings_ui", recording_views.routes()),
         ("bank_ui", bank_views.routes()), ("ensayo_ui", rehearsal_views.routes()), ("prep_ui", prep_views.routes()),
         ("oferta_ui", offer_views.routes()), ("correo_proceso_ui", mail_process_views.routes()), ("drafting_ui", draft_views.routes()), ("cv_ui", cv_views.routes()),
-        ("por_enviar_ui", por_enviar_views.routes()), ("prefill_ui", prefill_views.routes()),
+        ("por_enviar_ui", por_enviar_views.routes()), ("preparando_ui", preparando_views.routes()), ("prefill_ui", prefill_views.routes()),
         ("formulario_ui", form_window_views.routes()), ("portales_ui", portal_views.routes()), ("envio_ui", sending_views.routes()), ("respuestas_fijas_ui", standing_views.routes()), ("caso_ui", caso_views.routes()), ("home_ui", home_views.routes()),
         ("decidir_ui", decidir_views.routes()), ("intake_ui", intake_views.routes()), ("vacante_ui", vacante_views.routes()),
         ("historial_ui", historial_views.routes()), ("agente_tarjeta_ui", agent_views.routes()), ("agente_formulario_ui", form_agent_views.routes()), ("inicio_ui", home_lanes.routes()),
