@@ -3,12 +3,15 @@
 Google answers «Conectar Gmail» at 127.0.0.1, the Mac Hunter runs on (a Desktop-app credential allows no other
 address), so a phone is never sent to a sign-in that cannot come back to it: it is told to connect from the Mac, or how
 to make a Web-application credential whose registered tailnet https address brings Google's answer back through it. On the
-Mac, Hunter's window hands Google's page to the person's browser and keeps its own page; that page learns when Google
-came back (`GET /gmail/estado`) and reloads itself with the result the return left for its session, and the browser's
-page only says it can be closed. A search that asked to reconnect stops asking once Gmail is back, and a new credential
-(Google's Personal mode, whose access does not end every 7 days) takes the place of the old one and of its token.
+Mac, Hunter's window runs Google's page in macOS's own sign-in window, never a browser tab no page could close: the
+server ends a sign-in the window asked for with the address that closes that window. The window's own page stays, learns
+when Google came back (`GET /gmail/estado`) and reloads itself with the result the return left for its session. A search
+that asked to reconnect stops asking once Gmail is back, and a new credential (Google's Personal mode, whose access does
+not end every 7 days) takes the place of the old one and of its token.
 """
 import json
+import pathlib
+import re
 import time
 import urllib.parse
 
@@ -89,10 +92,36 @@ def test_the_mac_page_that_asked_learns_google_came_back_and_shows_what_google_s
     gm.mark_reconnect("Google revoked or expired the access", running.app.gmail_state)
     b = running.browser
     assert json.loads(b.get("/gmail/estado")[2]) == {"connected": False, "waiting": False}
-    assert b.get("/gmail/conectar")[0] == 303  # the window hands Google's page to the browser and keeps its own
+    assert b.get("/gmail/conectar")[0] == 303  # Google's page opens elsewhere and this page stays
     assert json.loads(b.get("/gmail/estado")[2]) == {"connected": False, "waiting": True}
     back = _google_comes_back(running)
     assert "Gmail conectado" in back and "Ya puedes cerrar esta pestaña" in back
+    assert json.loads(b.get("/gmail/estado")[2]) == {"connected": True, "waiting": False}
+    home = b.get("/")[2]
+    assert "Gmail conectado (test.person@example.com)" in home and "Reconecta Gmail" not in home
+
+
+VENTANA = pathlib.Path(__file__).resolve().parent.parent / "tooling" / "ventana"
+
+
+def test_a_sign_in_hunters_window_asked_for_ends_on_the_address_that_closes_its_sign_in_window(running):
+    # What the window's sources say, not this server's constants: the token its requests carry, the one Google page it
+    # runs itself and the scheme that closes macOS's sign-in window.
+    agent = re.search(r'applicationNameForUserAgent = "([^"]+)"', (VENTANA / "Ventana.swift").read_text()).group(1)
+    scheme = re.search(r'static let esquema = "([^"]+)"', (VENTANA / "AccesoDeGoogle.swift").read_text()).group(1)
+    runs = re.search(r'url\.host\?\.lowercased\(\) == "([^"]+)".*?url\.path == "([^"]+)"',
+                     (VENTANA / "Destino.swift").read_text(), re.S).groups()
+    assert "https://%s%s" % runs == gm.AUTH_URL
+    _credential(running)
+    gm.mark_reconnect("Google revoked or expired the access", running.app.gmail_state)
+    b = running.browser
+    window = f"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) {agent}"
+    assert b.get("/gmail/conectar", headers={"User-Agent": window})[0] == 303
+    state = next(reversed(running.app.oauth))
+    status, hdrs, _ = Browser(running.app.port).req("GET", f"/?state={state}&code=4/0Aean-made-up&scope={gm.SCOPE}",
+                                                    cookie=False, headers={"User-Agent": "Mozilla/5.0 (Macintosh) Safari"})
+    assert status == 303 and urllib.parse.urlsplit(hdrs["Location"]).scheme == scheme
+    # the window's page, which stayed, then shows what Google said
     assert json.loads(b.get("/gmail/estado")[2]) == {"connected": True, "waiting": False}
     home = b.get("/")[2]
     assert "Gmail conectado (test.person@example.com)" in home and "Reconecta Gmail" not in home
@@ -107,8 +136,8 @@ def test_hunters_window_reloads_itself_when_google_comes_back(running, tmp_path)
         page = chrome.open("about:blank")
         page.navigate(f"http://127.0.0.1:{running.app.port}/entrar?t={running.app.mint_entry()}")
         page.navigate(f"http://127.0.0.1:{running.app.port}/fuentes?fuente=gmail")
-        # What Hunter's window does with the press: it asks Hunter for the sign-in, opens Google's page in the
-        # person's browser and stays on its own page.
+        # What Hunter's window does with the press: it asks Hunter for the sign-in, runs Google's page in macOS's
+        # sign-in window and stays on its own page.
         link = "document.querySelector('a[href=\"/gmail/conectar\"]')"
         page.eval(f"{link}.addEventListener('click', e => {{ e.preventDefault(); fetch('/gmail/conectar', {{redirect: 'manual'}}); }})")
         page.eval(f"{link}.click()", gesture=True)

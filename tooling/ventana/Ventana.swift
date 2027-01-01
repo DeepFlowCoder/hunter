@@ -92,6 +92,12 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     // What touches the person's Mac outside this window. The app uses the defaults;
     // tests/ventana_harness replaces them to observe the same code without panels or a browser.
     var abrirExterno: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// «Conectar Gmail»: Google's sign-in in macOS's own sign-in window (AccesoDeGoogle.swift), never a browser tab;
+    /// the second argument is told why that window could not open.
+    lazy var iniciarAccesoDeGoogle: (URL, @escaping (String) -> Void) -> Void = { [unowned self] url, fallo in
+        self.accesoDeGoogle.empezar(url, sobre: self.window, fallo: fallo)
+    }
+    let accesoDeGoogle = AccesoDeGoogle()
     /// Hunter in front of the person's other apps: what they type goes to this window from then on.
     var traerAlFrente: () -> Void = { NSApp.activate(ignoringOtherApps: true) }
     /// The chosen file and which file (see `identidad`) was at it when the panel confirmed: replacing
@@ -261,6 +267,9 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         // phone never load this script.
         c.userContentController.addUserScript(WKUserScript(source: "document.documentElement.classList.add('ventana')",
                                                            injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // Hunter's server reads it on «Conectar Gmail» (sources_ui.WINDOW_AGENT): this window runs that sign-in itself.
+        // Only Hunter's pages load here; the form windows keep their own configuration.
+        c.applicationNameForUserAgent = "HunterVentana"
         return c
     }()
 
@@ -666,7 +675,17 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
                 decisionHandler(.cancel); buscar(); return
             }
             decisionHandler(a.shouldPerformDownload ? .download : .allow)
-        case .navegador: abrirExterno(u); decisionHandler(.cancel)
+        case .navegador:
+            // «Conectar Gmail» reaches here as the server's redirect to Google; the page that asked stays on screen.
+            if Destino.esAccesoDeGmail(u, inicio: base) {
+                iniciarAccesoDeGoogle(u) { [weak self] motivo in
+                    self?.avisar("Google no se pudo abrir en esta ventana (\(motivo)). Puedes conectar Gmail desde tu navegador: "
+                                 + "Mandar vacante → Abrir Hunter en mi navegador.")
+                }
+            } else {
+                abrirExterno(u)
+            }
+            decisionHandler(.cancel)
         case .ignorar: decisionHandler(.cancel)
         }
     }

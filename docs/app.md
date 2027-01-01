@@ -708,6 +708,12 @@ queda rastro.
   without it, as the packaging tests do, with no network. The signed per-chip lists are in `docs/compartir.md`.
 - `busqueda --pdf in.html out.pdf` prints without a window: `documents._motor` uses it through `BUSQUEDA_VENTANA` only
   when Chrome is absent.
+- «Conectar Gmail» runs Google's sign-in in macOS's own sign-in window (`ASWebAuthenticationSession`,
+  `tooling/ventana/AccesoDeGoogle.swift`), because no page can close the browser tab a handed-off sign-in leaves open.
+  Only the consent page whose answer comes back to this server qualifies (`Destino.esAccesoDeGmail`); every other
+  Google page goes to the browser. The window's requests carry `HunterVentana` in their User-Agent, so the server ends
+  that sign-in with `hunter-gmail://listo` (`sources_ui.WINDOW_RETURN`), which closes the sign-in window, and the page
+  that asked reloads itself (`docs/gmail.md`).
 - `tooling/ventana/Destino.swift` (the link policy) is pure, so `tests/test_ventana.py` compiles it alone.
   `tests/ventana_harness` runs the real `Ventana` class in a real WKWebView window, placed off every display while a
   scenario runs and under the accessory policy, so it has no Dock icon. It is never activated (`traerAlFrente` is

@@ -16,7 +16,7 @@ import pytest
 
 import tooling.documents as documents
 from tooling.app import PORT
-from tooling import bank, cv_profile, datos_zip, ui_base
+from tooling import bank, cv_profile, datos_zip, sources_ui, ui_base
 from tests.support_ventana import NEEDS_SWIFT, STAYS_ALIVE, USED_SUITES, VENTANA, _palettes, _remove_harness_plist, run_harness, write_vive, stop_vive, vive_held
 
 
@@ -44,6 +44,15 @@ MICROFONO = [  # (scheme, host, port, audio only, expected): Hunter's own origin
     ("https", "127.0.0.1", PORT, True, "false"),
     ("https", "boards.greenhouse.io", 443, True, "false"),
 ]
+# Only the sign-in Hunter's own server began for Gmail runs in macOS's sign-in window; other Google pages go to the browser.
+GOOGLE = "https://accounts.google.com/o/oauth2/v2/auth?client_id=x&state=S&redirect_uri="
+ACCESOS_GMAIL = [  # (address, expected)
+    (GOOGLE + f"http%3A%2F%2F127.0.0.1%3A{PORT}%2F", "true"),
+    (GOOGLE + "http%3A%2F%2F127.0.0.1%3A9999%2F", "false"),  # its answer would go to another program
+    (GOOGLE + "about%3Ablank", "false"),
+    (GOOGLE.replace("accounts.google.com", "accounts.google.com.evil.example") + f"http%3A%2F%2F127.0.0.1%3A{PORT}%2F", "false"),
+    (f"https://accounts.google.com/ServiceLogin?redirect_uri=http%3A%2F%2F127.0.0.1%3A{PORT}%2F", "false"),
+]
 ADJUNTOS = [("attachment; filename=\"CV.pdf\"", "true"), ("Attachment", "true"),
             ("inline; filename*=UTF-8''CV.pdf", "false"), (None, "false")]
 
@@ -56,31 +65,34 @@ def decidir(tmp_path_factory):
                           for c, _ in ADJUNTOS)
     micro = "\n".join(f'print(Destino.permiteMicrofono(esquema: "{e}", host: "{h}", puerto: {p}, soloAudio: {str(a).lower()}, inicio: inicio))'
                       for e, h, p, a, _ in MICROFONO)
+    gmail = "\n".join(f'print(Destino.esAccesoDeGmail(URL(string: "{url}")!, inicio: inicio))' for url, _ in ACCESOS_GMAIL)
     (work / "main.swift").write_text(
-        f'import Foundation\nlet inicio = URL(string: "http://127.0.0.1:{PORT}/entrar?t=x")!\n{cases}\n{cabeceras}\n{micro}\n')
+        f'import Foundation\nlet inicio = URL(string: "http://127.0.0.1:{PORT}/entrar?t=x")!\n{cases}\n{cabeceras}\n{micro}\n{gmail}\n')
     binary = work / "destino"
     built = subprocess.run(["swiftc", "-swift-version", "5", os.path.join(VENTANA, "Destino.swift"),
                             str(work / "main.swift"), "-o", str(binary)], capture_output=True, text=True)
     assert built.returncode == 0, built.stderr
     out = subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout.splitlines()
-    return out[:len(DESTINOS)], out[len(DESTINOS):len(DESTINOS) + len(ADJUNTOS)], out[len(DESTINOS) + len(ADJUNTOS):]
+    ends = [len(DESTINOS), len(DESTINOS) + len(ADJUNTOS), len(DESTINOS) + len(ADJUNTOS) + len(MICROFONO)]
+    return out[:ends[0]], out[ends[0]:ends[1]], out[ends[1]:ends[2]], out[ends[2]:]
 
 
 @NEEDS_SWIFT
 def test_each_link_goes_where_the_person_expects(decidir):
-    got, _, _ = decidir
+    got, _, _, gmail = decidir
     assert [line.rsplit(" ", 1)[1] for line in got] == [expected for _, expected in DESTINOS]
+    assert gmail == [expected for _, expected in ACCESOS_GMAIL]
 
 
 @NEEDS_SWIFT
 def test_content_disposition_classifies_attachments_for_download(decidir):
-    _, got, _ = decidir
+    _, got, _, _ = decidir
     assert got == [expected for _, expected in ADJUNTOS]
 
 
 @NEEDS_SWIFT
 def test_only_hunters_own_origin_gets_the_microphone_and_audio_alone(decidir):
-    _, _, got = decidir
+    _, _, got, _ = decidir
     assert got == [expected for *_, expected in MICROFONO]
 
 
@@ -164,6 +176,10 @@ def test_links_in_the_real_window_go_to_the_browser_or_stay_inside(harness, site
                                f"http://127.0.0.1:{site.port}/entrar?t=otro", "mailto:alguien@example.com"]
     # javascript: ran nowhere, and a target=_blank link to Hunter's own page loads inside the window
     assert got["tituloTrasInterno"] == "Segunda" and got["urlTrasInterno"] == "/segunda"
+    # «Conectar Gmail» opens Google's sign-in in macOS's sign-in window, not a browser tab, and the page that asked stays
+    assert got["accesosDeGoogle"] == [site.google] and got["urlTrasGmail"] == "/segunda"
+    # the window says it is the window, so Hunter's server ends that sign-in with the address that closes it
+    assert [agent.split()[-1] for agent in site.agents] == [sources_ui.WINDOW_AGENT]
 
 
 @NEEDS_SWIFT

@@ -91,13 +91,17 @@ Audience](https://support.google.com/cloud/answer/15549945)).
 ## 3. Connect from the app, on the Mac
 
 1. Open the app → **Fuentes** → *Gmail* → pick the JSON file (or paste its content) → **Guardar credencial**.
-2. **Conectar Gmail** → Google opens in your browser → pick your account.
+2. **Conectar Gmail** → in Hunter's window, Google opens in macOS's own sign-in window (it shares your browser's Google
+   sign-in; if macOS first asks whether Hunter may use google.com to sign in, **Continuar**); with Hunter in a browser,
+   in the same tab → pick your account.
 3. Tick *Ver tus mensajes de correo electrónico y la configuración* (*View your email messages and settings*) →
    **Continuar**.
-4. Google comes back to a Hunter page in the browser that says whether it connected: close that tab. Hunter's window,
-   which handed Google's page to the browser, asks `GET /gmail/estado` after the press and whenever you come back to
-   it, and reloads itself with the result once Google answered; **Fuentes** shows *Conectado*. **Delete the JSON from
-   Downloads**: the app keeps it in the Keychain.
+4. Google comes back to Hunter, which finishes the connection. In the window, the sign-in window then closes by itself:
+   the server answers with a `hunter-gmail:` address, the one that window waits for
+   (`tooling/ventana/AccesoDeGoogle.swift`). Hunter's window, which stayed on its page, asks `GET /gmail/estado` after
+   the press and whenever you come back to it, and reloads itself with the result once Google answered; **Fuentes**
+   shows *Conectado*. In a browser, the page says whether it connected and leads back with «Volver a la app». **Delete
+   the JSON from Downloads**: the app keeps it in the Keychain.
 
 Google sends its answer to `127.0.0.1`, the Mac Hunter runs on: a Desktop-app credential allows no other address. On
 the phone, Hunter says to connect from the Mac instead of starting a sign-in that would end on an address the phone

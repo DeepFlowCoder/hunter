@@ -52,6 +52,7 @@ let v = Ventana(servidor: URL(fileURLWithPath: args[2]), plazoEntrada: args.coun
 // here instead (Delete goes back a page) and change what the scenario sees.
 v.traerAlFrente = {}
 v.abrirExterno = { anotar("externos", $0.absoluteString) }
+v.iniciarAccesoDeGoogle = { url, _ in anotar("accesosDeGoogle", url.absoluteString) }
 v.elegirDestino = { nombre in anotar("pidioGuardar", nombre); let u = carpeta.appendingPathComponent("guardado.pdf"); return (u, Ventana.identidad(u)) }
 v.elegirArchivos = { _ in anotar("pidioArchivo", "si"); return [carpeta.appendingPathComponent("importar.csv")] }
 if escenario.hasPrefix("datos-") {
@@ -260,6 +261,11 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         }
         registro["urlTrasInterno"] = v.web.url?.path ?? ""
         registro["tituloTrasInterno"] = await js("document.title")
+        // «Conectar Gmail», as Fuentes and the reconnect notice draw it: the server answers with Google's sign-in.
+        _ = await js("var a = document.createElement('a'); a.href = '/gmail/conectar'; document.body.appendChild(a); a.click()")
+        _ = await esperar { !((registro["accesosDeGoogle"] as? [String]) ?? []).isEmpty }
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        registro["urlTrasGmail"] = v.web.url?.path ?? ""
         imprimirYSalir()
     case "flechas":
         // The title-bar buttons through the real toolbar: pressed with the item's own action, as a click would.
