@@ -96,12 +96,22 @@ def test_the_door_gives_the_script_only_for_the_opened_roles_own_host_once_per_l
     assert ask(running, role, load="L3", paso="resultado", outcome="entro")[0] == 403  # nothing waits there
 
 
+def test_an_entry_changed_after_the_look_is_a_withdrawal_and_nothing_else_is(running, role):
+    portales.remember(HOST, "ana@example.com")
+    open_role(running, role)
+    assert ask(running, role)[1]["estado"] == "disponible"
+    portales.pause(HOST)  # another window pauses the entry after the look: the authorization itself is gone
+    changed = ask(running, role, paso="reservar", op="entrar", cuenta="ana@example.com")
+    assert changed[0] == 403 and changed[1].get("retirada") is True
+    assert ask(running, role, load="L2", paso="reservar", op="entrar", cuenta="ana@example.com")[1].get("retirada") is not True  # no look of that load
+
+
 def test_a_press_is_reserved_first_and_no_load_window_or_outcome_makes_a_second_try(running, role):
     portales.remember(HOST, "ana@example.com")
     open_role(running, role)
     assert ask(running, role)[1]["estado"] == "disponible"
     refused = ask(running, role, paso="reservar", op="entrar", cuenta="otra@example.com")
-    assert refused[0] == 403 and refused[1].get("retirada") is True  # not the saved account: the door names a withdrawal
+    assert refused[0] == 403 and "retirada" not in refused[1]  # only the account differs and nothing changed: a neutral refusal
     assert "pausado" not in portales.load()[HOST]
     assert ask(running, role, paso="reservar", op="entrar", cuenta="ana@example.com")[0] == 200
     assert portales.load()[HOST]["pausado"] is True  # paused before the press, whatever happens next

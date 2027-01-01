@@ -121,6 +121,13 @@ NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunching
     while Date() < fin { if await cond() { return true }; try? await Task.sleep(nanoseconds: cada) }
     return false
 }
+/// Mis portales' status line once an operation has answered: not empty, not a line still ending in «…», and not the line of the operation before.
+@MainActor func esperarEstadoDefinitivo(antes: String = "") async -> Bool {
+    await esperar(20) {
+        let estado = await js("document.querySelector('[data-portal-estado]').textContent")
+        return !estado.isEmpty && !estado.hasSuffix("…") && estado != antes
+    }
+}
 @MainActor func elementos() -> [NSMenuItem] { NSApp.mainMenu!.items.flatMap { $0.submenu?.items ?? [] } }
 @MainActor func tecla(_ c: String, _ code: UInt16, _ mod: NSEvent.ModifierFlags = .command) -> Bool {
     let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mod, timestamp: 0,
@@ -985,14 +992,17 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
           r.querySelector('[data-portal-clave]').value = 'Correct Horse "9" Battery!';
           r.querySelector('[data-portal-guardar]').click(); })()
         """)
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        _ = await esperarEstadoDefinitivo()
+        if escenario != "portales-niega" { _ = await esperar(20) { await js("document.querySelector('[data-portal-lista]').textContent").contains("acme.wd1.myworkdayjobs.com") } }
         registro["claveTrasGuardar"] = await js("document.querySelector('[data-portal-clave]').value")
         registro["estado"] = await js("document.querySelector('[data-portal-estado]').textContent")
         registro["lista"] = await js("document.querySelector('[data-portal-lista]').textContent")
         if escenario != "portales-guardar" { imprimirYSalir() }
         // Olvidar: the window deletes its Keychain item first, then tells the server.
+        let antesDeOlvidar = await js("document.querySelector('[data-portal-estado]').textContent")
         _ = await js("document.querySelector('[data-portal-lista] button:nth-of-type(2)').click()")
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        _ = await esperarEstadoDefinitivo(antes: antesDeOlvidar)
+        _ = await esperar(20) { !(await js("document.querySelector('[data-portal-lista]').textContent")).contains("acme.wd1.myworkdayjobs.com") }
         registro["listaTrasOlvidar"] = await js("document.querySelector('[data-portal-lista]').textContent")
         imprimirYSalir()
     case "portales-olvida":
@@ -1009,7 +1019,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
           r.querySelector('[data-portal-host]').value = 'acme.wd1.myworkdayjobs.com';
           r.querySelector('[data-portal-olvidar]').click(); })()
         """)
-        _ = await esperar(15) { await js("String(document.querySelector('[data-portal-estado]').textContent.length > 0)") == "true" }
+        _ = await esperarEstadoDefinitivo()
         registro["estado"] = await js("document.querySelector('[data-portal-estado]').textContent")
         imprimirYSalir()
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
@@ -1216,13 +1226,16 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
                 // The portal goes on to another page: the line about the withdrawn password shows there, and nothing is clicked.
                 f.web.load(URLRequest(url: base.appendingPathComponent("siguiente.html")))
                 // The other document of the same fictitious portal: its own marker and its own counter, then the notice it shows.
-                let llego = await esperar(20) { f.web.url?.path == "/siguiente.html" && !f.web.isLoading && await jsF("window.marker") == "siguiente" }
+                let llego = await esperar(20) {
+                    guard f.web.url?.path == "/siguiente.html", !f.web.isLoading else { return false }
+                    return await jsF("window.marker") == "siguiente"
+                }
                 registro["segundoDocumento"] = llego ? "siguiente" : ""
                 func textoVisible() async -> String {
                     guard let datos = try? await f.web.pdf(), let texto = PDFDocument(data: datos)?.string else { return "" }
                     return texto.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
                 }
-                _ = await esperar(40) { await textoVisible().contains("ya no tenía vigente esa contraseña") }
+                _ = await esperar(40) { await textoVisible().contains("dejó de estar vigente") }
                 registro["avisoSiguiente"] = await textoVisible()
                 registro["clicsSiguiente"] = await jsF("String(window.pressed)")
             }

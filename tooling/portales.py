@@ -41,7 +41,7 @@ OUTCOMES = {
     "creada": "Hunter guardó una contraseña nueva en tu Llavero y la escribió en los dos campos. Crear la cuenta, los términos y el correo de verificación son tuyos.",
     "no_deshecha": "No pude confirmar cómo quedó tu Llavero: escribe ese portal en Mis portales y pulsa «Olvidar este portal»; después guárdalo de nuevo si quieres.",
     "alta_incierta": "No supe si Hunter terminó de escribir la contraseña nueva; quedó guardada en tu Llavero (Mis portales). No creé la cuenta: revisa la página y termina tú.",
-    "retirada": "Hunter ya no tenía vigente esa contraseña (la olvidaste o la reemplazaste) mientras esperaba: no escribió nada ni pulsó Sign In. Entra tú.",
+    "retirada": "Mientras esperaba, la autorización de Hunter para ese portal dejó de estar vigente (cambió o se pausó): no escribió nada ni pulsó Sign In. Entra tú.",
     "sin_permiso": "No pude confirmar con Hunter que esa contraseña siguiera vigente: no escribí nada ni pulsé Sign In. Entra tú.",
     "alta_parcial": "Escribí la contraseña nueva en un campo pero no en el otro; quedó guardada en tu Llavero (Mis portales). No creé la cuenta: termina tú.",
     "no_guardada": "No pude guardar la contraseña nueva en tu Llavero, así que no escribí nada. Créala tú.",

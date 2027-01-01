@@ -375,3 +375,40 @@ def test_an_application_form_with_a_postal_code_and_a_far_sign_in_link_is_filled
               "'<label>Full name <input name=full_name type=text></label><div class=g-recaptcha style=\"width:304px;height:78px\">captcha</div>')")
     types = bridge_on(page)
     assert "enviar" not in types and "entrar" in types, types  # a visible challenge: looked at, never filled
+
+
+def test_two_stated_minimums_or_a_bare_sign_give_no_password(chrome):
+    for sentence in ["Password must include ?", "At least 8 characters. At least 12 characters."]:
+        page, world = open_page(chrome, "entrar-crear.html")
+        page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', " + json.dumps(f"<p>{sentence}</p>") + ")")
+        assert run(page, world, "proponer") == {"resultado": "no_creada"}, sentence
+
+
+def test_both_fields_moved_together_into_another_form_are_never_certified_as_one_field(chrome):
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'")
+    key = run(page, world, "proponer")["clave"]
+    page.eval("""document.getElementById('pw').addEventListener('input', () => { const g = document.createElement('form'); g.id = 'g'; g.method = 'post';
+      document.body.append(g); const m = document.createElement('input'); m.type = 'email'; m.autocomplete = 'username'; m.value = 'ana@example.com';
+      const b = document.createElement('button'); b.textContent = 'Create Account'; g.append(m, document.getElementById('pw'), document.getElementById('pw2'), b); }, { once: true });""")
+    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "incierta"}
+
+
+def test_a_visible_funcaptcha_frame_is_a_challenge_for_the_bridge_and_a_challenge_that_appears_while_the_fill_waits_writes_nothing(chrome):
+    page, _ = open_page(chrome, "entrar-dos-pasos.html")
+    page.eval("document.querySelector('h1').remove(); document.getElementById('f').insertAdjacentHTML('afterbegin', "
+              "'<label>Full name <input name=full_name type=text></label><iframe src=\"about:blank#funcaptcha\" style=\"width:304px;height:78px\"></iframe>')")
+    types = bridge_on(page)
+    assert "enviar" not in types and "entrar" in types, types
+    page, _ = open_page(chrome, "entrar-dos-pasos.html")
+    page.eval("document.querySelector('h1').remove(); document.getElementById('f').insertAdjacentHTML('afterbegin', "
+              "'<label>Full name <input name=full_name type=text></label>')")
+    page.eval("""window.types = []; window.webkit = {messageHandlers: {hunter: {postMessage: (m) => { window.types.push(m.type);
+      if (m.type !== 'fill') return Promise.resolve({ok: false, quiet: true});
+      return new Promise((done) => setTimeout(() => done({ok: true, fields: m.fields.map((d) => ({...d, action: 'fill', value: 'ZZZ'})), vacancy: 'v'}), 600)); }}}};""")
+    page.eval(WINDOW_JS)
+    page.eval(BRIDGE)
+    page.eval("new Promise((done) => setTimeout(done, 200))", wait=True)
+    page.eval("document.getElementById('f').insertAdjacentHTML('afterbegin', '<div class=g-recaptcha style=\"width:304px;height:78px\">captcha</div>')")
+    page.eval("new Promise((done) => setTimeout(done, 1500))", wait=True)
+    assert "fill" in page.eval("window.types") and page.eval("document.querySelector('[name=full_name]').value") == ""

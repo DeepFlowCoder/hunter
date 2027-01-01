@@ -158,9 +158,10 @@ class Views:
                 raise PermissionError("Esta página no está esperando un acceso.")
             # The look and the press must be about the very same saved entry: a password forgotten, replaced, paused or
             # added since the look is a different entry, and nothing is typed with it.
-            if portales.version_of(entry) != held["v"] or state != ("disponible" if op == "entrar" else "ausente") \
-                    or (op == "entrar" and entry.get("cuenta") != account):
+            if portales.version_of(entry) != held["v"] or state != ("disponible" if op == "entrar" else "ausente"):
                 raise Withdrawn("Hunter ya no entra a este portal con esa cuenta.")
+            if op == "entrar" and entry.get("cuenta") != account:
+                raise PermissionError("Esa cuenta no es la guardada para este portal.")  # nothing changed: a neutral refusal, no withdrawal
             held["spent"] = True
             if state == "disponible":
                 portales.pause(host)

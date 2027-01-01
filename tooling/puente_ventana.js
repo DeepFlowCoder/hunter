@@ -298,8 +298,10 @@
       else form.panel({ error: answer.error || "Hunter no respondió." });
       return { ok: false };
     }
+    // A challenge or a sign-in step that appeared while the answer was awaited is the person's: not one field is written.
+    if (!ordinary()) return { ok: false, quiet: true };
     const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
-      { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at });
+      { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at, stop: () => !ordinary() });
     if (step !== mine) return { ok: false, quiet: true };  // another step began meanwhile: this one's summary and turn are over
     // "manual": the person put a file in that field themselves; it is neither Hunter's attachment nor a task left for them.
     const chosen = results.filter((r) => r.action === "file" && r.done === "manual");
@@ -374,12 +376,12 @@
     // describe() renumbers the controls: each pending question keeps the control it named, never the number it had.
     for (const item of summary.left) item.target = form.targetOf(item.id);
     form.describe({ windowOnly: true });  // the same reading as the fill's: the snapshot compares what both described
-    const map = stale() ? null : form.rebind(snap, answer.fields.map((d) => d.id));
+    const map = stale() || !ordinary() ? null : form.rebind(snap, answer.fields.map((d) => d.id));
     if (!map) return stopped(changedWords);
     const was = new Map([...map].map(([old, now]) => [now, old]));
     const fields = answer.fields.map((d) => ({ ...d, id: map.get(d.id) }));
     const results = await form.apply(fields, {}, { onlyEmpty: true, track: true, vacancy: summary.vacancy, page, strict: true,
-      stop: (d) => epoch !== asked || stale() });
+      stop: (d) => epoch !== asked || stale() || !ordinary() });
     const done = results.filter((r) => r.done);
     done.forEach((r) => form.mark(r.id, true, undefined, true));
     const ids = new Set(done.map((r) => was.get(r.id)));  // the summary still lists the first description's numbers
@@ -408,8 +410,10 @@
     const code = fields.some((el) => el.type !== "password" && (el.autocomplete === "one-time-code"
       || authCode(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""}`)));
     // A challenge a person can see (an invisible badge is none).
-    const captcha = [...document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], iframe[src*='arkoselabs'], .g-recaptcha, .h-captcha, .cf-turnstile")]
-      .some((el) => { const r = el.getBoundingClientRect(); return !el.closest(".grecaptcha-badge") && r.width >= 100 && r.height >= 50; });
+    // The same kinds and the same test as the sign-in script's (tooling/entrar_ventana.js captchaShown).
+    const captcha = [...document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], iframe[src*='arkoselabs'], iframe[src*='funcaptcha'], .g-recaptcha, .h-captcha, .cf-turnstile")]
+      .some((el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+        return el.isConnected && s.display !== "none" && s.visibility !== "hidden" && !el.closest(".grecaptcha-badge") && r.width >= 100 && r.height >= 50; });
     const staged = !password && fields.some((el) => /^(email|text)$/.test(el.type) && el.form
       && (el.autocomplete === "username" || /user|email|correo|login/i.test(`${el.name} ${el.id}`))
       && [...el.form.elements].filter((other) => other.tagName === "INPUT" && box(other)).length <= 3

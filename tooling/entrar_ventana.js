@@ -153,7 +153,7 @@ function unaccounted(words) {
     let rest = line.toLowerCase();
     for (const known of KNOWN) rest = rest.replace(known, " ");
     // Whatever is left (a word, a figure, a sign) must be filler of the sentence; anything else is a condition Hunter cannot check.
-    return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“¿¡]+|[)."'”:;!?]+$/g, "")).some((token) => token && !FILLER.test(token));
+    return rest.split(/[\s,]+/).map((token) => token.replace(/^[("'“]+|[)."'”:;,]+$/g, "")).some((token) => token && !FILLER.test(token));
   });
 }
 function rules(pws, root) {
@@ -165,7 +165,10 @@ function rules(pws, root) {
   const max = Math.min(...pws.map((pw) => (pw.maxLength > 0 ? pw.maxLength : Infinity)), said || Infinity);
   const allowed = words.match(/(?:allowed|permitid[oa]s?|accepted)[^\n:]{0,40}:\s*(\S+)/i);
   const symbols = allowed ? [...SYMBOLS].filter((c) => allowed[1].includes(c)).join("") : SYMBOLS;
-  return { unchecked: UNCHECKED.test(words) || unaccounted(words), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
+  // rules() reads one minimum, one maximum and one list of symbols: a page that states two of any of them is not fully understood.
+  const lower = words.toLowerCase();
+  const twice = [0, 1, 2].some((i) => (lower.match(KNOWN[i]) || []).length > 1);
+  return { unchecked: UNCHECKED.test(words) || twice || unaccounted(words), min, max: Number.isFinite(max) ? max : 0, symbol: /special|symbol|s[ií]mbolo|especial|punctuation/i.test(words), symbols,
     patterns: pws.map((pw) => pw.pattern).filter(Boolean) };
 }
 function random(limit) {
@@ -256,11 +259,11 @@ if (modo === "proponer") {
 }
 // The create-account page is still the one that was offered: the same single form, for the same email, and the password
 // still meets what the page says now.
-function sameCreation(account, value) {
+function sameCreation(account, value, original) {
   const pws = passwords();
   if (describe().tipo !== "crear" || pws.length !== 2 || typeof account !== "string" || !account) return null;
   const pair = createPair(pws);
-  if (!pair || pair.mail.value.trim().toLowerCase() !== account.toLowerCase() || !meets(value, rules(pws, pair.root))) return null;
+  if (!pair || (original && pair.root !== original) || pair.mail.value.trim().toLowerCase() !== account.toLowerCase() || !meets(value, rules(pws, pair.root))) return null;
   return pws;
 }
 if (modo === "comprobar") return sameCreation(cuenta, clave) ? { resultado: "ok" } : { resultado: "no_creada" };
@@ -268,16 +271,17 @@ if (modo === "poner") {
   const pws = sameCreation(cuenta, clave);
   if (!pws) return { resultado: "no_creada" };
   const [first, second] = pws;
+  const original = first.form;  // the form that was offered: both controls must still belong to it, or nothing more is written
   write(first, clave);
   // The second field is written only while the page still offers this very creation with these very two controls; what the
   // first field kept is said, never hidden.
-  const now = sameCreation(cuenta, clave);
-  // Only a second field that still belongs to the form and is still empty lets the line say that just one field holds the password;
-  // a control that left the page cannot be certified either way.
-  if (!now || now[0] !== first || now[1] !== second) return first.isConnected && first.value === clave && second.isConnected && second.form === first.form && second.value === "" ? { resultado: "parcial" } : { resultado: "incierta" };
+  const now = sameCreation(cuenta, clave, original);
+  // Only a second field that still belongs to the original form and is still empty lets the line say that just one field holds the
+  // password; a control that left that form (or the page) cannot be certified either way.
+  if (!now || now[0] !== first || now[1] !== second) return original && first.isConnected && first.value === clave && first.form === original && second.isConnected && second.form === original && second.value === "" ? { resultado: "parcial" } : { resultado: "incierta" };
   write(second, clave);
   // Success is declared only if, after the second field's own events, the page still offers this creation with these very controls.
-  const end = sameCreation(cuenta, clave);
+  const end = sameCreation(cuenta, clave, original);
   // Both controls were written: a page that changed them since leaves what each holds unknown, never «only one».
   return end && end[0] === first && end[1] === second && first.value === clave && second.value === clave ? { resultado: "creada" } : { resultado: "incierta" };
 }
