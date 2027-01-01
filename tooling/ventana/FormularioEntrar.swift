@@ -120,7 +120,9 @@ extension VentanaFormulario {
                     guard let clave = clave else { self.terminarEntrada("llavero", cargaPedida, responder); return }
                     guard self.vigente(host, cargaPedida, marco) else { self.terminarEntrada("nada", cargaPedida, responder); return }
                     self.reservar(host, cuenta, "entrar", cargaPedida) { permitido in
-                        guard permitido, self.vigente(host, cargaPedida, marco) else { self.terminarEntrada("nada", cargaPedida, responder); return }
+                        // A refusal means the password was forgotten or replaced meanwhile: the person is told, nothing is typed.
+                        guard permitido else { self.terminarEntrada("retirada", cargaPedida, responder); return }
+                        guard self.vigente(host, cargaPedida, marco) else { self.terminarEntrada("nada", cargaPedida, responder); return }
                         self.correrEntrada(guion, marco, ["modo": "entrar", "clave": clave, "cuenta": cuenta]) { respuesta in
                             // A page that left by itself after the press ended the script: that is a page that went on, not a failure.
                             let palabra = (respuesta?["resultado"] as? String) ?? (self.carga != cargaPedida ? "siguio" : "sin_respuesta")
@@ -138,8 +140,6 @@ extension VentanaFormulario {
             terminarEntrada("nada", cargaPedida, responder)  // the email is the person's to type first; nothing is offered without it
             return
         }
-        guard Portales.confirmarCreacion(host) else { terminarEntrada("no_creada", cargaPedida, responder); return }
-        guard vigente(host, cargaPedida, marco) else { terminarEntrada("nada", cargaPedida, responder); return }
         // One change of this portal at a time, shared with Mis portales; held until the Keychain and the list agree.
         guard Portales.ocupar(host) else { terminarEntrada("nada", cargaPedida, responder); return }
         func fin(_ palabra: String) { Portales.soltar(host); terminarEntrada(palabra, cargaPedida, responder) }
@@ -152,6 +152,9 @@ extension VentanaFormulario {
             // The page is still offering this very account with rules the password meets, before it is saved and again before it is typed.
             self.correrEntrada(guion, marco, ["modo": "comprobar", "clave": nueva, "cuenta": cuenta]) { vista in
                 guard vista?["resultado"] as? String == "ok", self.vigente(host, cargaPedida, marco) else { fin("no_creada"); return }
+                // The person is asked only once there is a password the page's rules are known to accept.
+                guard Portales.confirmarCreacion(host) else { fin("no_creada"); return }
+                guard self.vigente(host, cargaPedida, marco) else { fin("nada"); return }
                 // Saved first: if the server no longer says yes, the Keychain refuses, or Hunter cannot note it, nothing is typed.
                 self.reservar(host, cuenta, "crear", cargaPedida) { permitido in
                     guard permitido else { fin("nada"); return }
@@ -182,6 +185,8 @@ extension VentanaFormulario {
                                     case "creada": fin("creada")
                                     // A field already holds the password: the item and the entry stay (the way back), and the line says so.
                                     case "parcial": fin("alta_parcial")
+                                    // A lost answer after writing began proves nothing: both halves stay and the line says it is unknown.
+                                    case nil: fin("alta_incierta")
                                     default: deshacerTodo("no_creada")
                                     }
                                 }

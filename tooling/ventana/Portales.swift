@@ -15,7 +15,7 @@ enum Portales {
     static var seguridad = "/usr/bin/security"
     /// The SHA-256 of tooling/entrar_ventana.js this window runs with a password: the server hands the text out, but only
     /// this exact text is ever given one (tests/test_enviar_estatico.py keeps it equal to the file).
-    static let huellaDelGuion = "69dac4bc6ff47699a47fed27e41004062744693e8dd2b30e859637661d63bd37"
+    static let huellaDelGuion = "dd97a9b5aaa7494c9dae176429f7e943f5215509b02d601795639fd8133e9051"
     static func guionFijo(_ texto: String) -> Bool {
         SHA256.hash(data: Data(texto.utf8)).map { String(format: "%02x", $0) }.joined() == huellaDelGuion
     }
@@ -102,12 +102,22 @@ enum Portales {
         return (h, c)
     }
 
-    /// `verificar` reads the value back (only after Touch ID); without it the tool's yes and the item's presence are what counts.
+    /// Touch ID for one read, asked from the Keychain queue (never the main thread): true only when the person gave it.
+    static func pedirPermiso(_ motivo: String) -> Bool {
+        final class Caja: @unchecked Sendable { var ok = false }
+        let caja = Caja(), espera = DispatchSemaphore(value: 0)
+        DispatchQueue.main.async { autenticar(motivo) { r in caja.ok = r; espera.signal() } }
+        espera.wait()
+        return caja.ok
+    }
+
+    /// `verificar` reads the value back, and each such read asks Touch ID right before it; without it the tool's yes and the
+    /// item's presence are what counts.
     private static func escribir(_ h: String, _ c: String, _ clave: String, verificar: Bool = false) -> Bool {
         let valor = Data(clave.utf8).base64EncodedString()
         let orden = "add-generic-password -U -s \"\(servicio(h))\" -a \"\(c)\" -l \"\(h)\" -j \"Hunter\" -w \"\(valor)\"\n"
         guard orden.utf8.count < 4000, let r = correr(seguridad, ["-i"], entrada: Data(orden.utf8)), r.estado == 0 else { return false }
-        if verificar { return leer(host: h, cuenta: c) == clave }
+        if verificar { return pedirPermiso("Hunter va a comprobar la contraseña guardada de \(h).") && leer(host: h, cuenta: c) == clave }
         return existe(host: h, cuenta: c) == .presente
     }
 
@@ -168,9 +178,10 @@ enum Portales {
     /// belongs to this save alone.
     struct Guardado { let cambio: Cambio?; let incierta: Bool }
 
-    /// Saves and verifies that the item exists; nil (with the old pair kept or restored) when the value was not kept. The one
-    /// read this makes, of an item already there so that it can be restored, happens only when the caller has just asked for
-    /// Touch ID (`autorizado`); an item that cannot be read, or whose presence is uncertain, is never overwritten.
+    /// Saves and verifies the item; `cambio` is nil (with the old pair kept or restored, or `incierta` when that could not be confirmed) when the value was not kept. Its
+    /// first read is of the item already there (to restore it), under the Touch ID the caller just asked for; when `autorizado`,
+    /// the read-back of what was written and of a restoration each ask Touch ID again right before they read. An item that
+    /// cannot be read, or whose presence is uncertain, is never overwritten.
     static func guardar(host: String, cuenta: String, clave: String, anterior: String? = nil, autorizado: Bool = false) -> Guardado {
         guard let (h, c) = clean(host, cuenta), !clave.isEmpty, clave.utf8.count <= 1000, desbloqueado() else { return Guardado(cambio: nil, incierta: false) }
         var antes: String? = nil

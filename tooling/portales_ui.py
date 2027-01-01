@@ -32,6 +32,7 @@ SCRIPT = """
   const form = root.querySelector('[data-portal-alta]');
   const host = root.querySelector('[data-portal-host]'), account = root.querySelector('[data-portal-cuenta]');
   const secret = root.querySelector('[data-portal-clave]');
+  const lister = window.webkit.messageHandlers.portalesLista;
   const DOC = crypto.randomUUID();  // answers of the window carry it back: one of an older document is dropped
   const say = (text) => { state.textContent = String(text).slice(0, 240); };
   const el = (tag, text, attrs) => { const n = document.createElement(tag); if (text) n.textContent = text; Object.assign(n, attrs || {}); return n; };
@@ -52,10 +53,11 @@ SCRIPT = """
     offered.textContent = data.ofrecidos.length ? 'Portales de tus vacantes por enviar sin contraseña guardada: ' + data.ofrecidos.join(', ') + '.' : '';
     uses.replaceChildren(...data.usos.map((u) => el('li', u.host + ' · ' + u.date + ' · ' + u.texto, { className: 'hint' })));
   };
+  // The list is the reply to this document's own request, so a reloaded page never receives what an older one asked for.
+  const refresh = () => lister.postMessage({}).then((json) => { if (typeof json === 'string') draw(JSON.parse(json)); }, () => say('Hunter no pudo leer tu lista de portales.'));
   window.HunterPortales = Object.freeze({
     doc: DOC,
-    lista: (json, doc) => { if (doc === DOC) draw(JSON.parse(json)); },
-    listo: (text, doc) => { if (doc !== DOC) return; say(text); bridge.postMessage({ accion: 'lista', doc: DOC }); },
+    listo: (text, doc) => { if (doc !== DOC) return; say(text); refresh(); },
     dice: (text, doc) => { if (doc === DOC) say(text); },
   });
   root.querySelector('[data-portal-guardar]').addEventListener('click', () => {
@@ -65,7 +67,13 @@ SCRIPT = """
     say('Guardando en tu Llavero…');
     bridge.postMessage({ accion: 'guardar', host: host.value.trim(), cuenta: account.value.trim(), valor: value, doc: DOC });
   });
-  bridge.postMessage({ accion: 'lista', doc: DOC });
+  root.querySelector('[data-portal-olvidar]').addEventListener('click', () => {
+    secret.value = '';
+    if (!host.value.trim()) { say('Escribe el portal que Hunter debe olvidar.'); return; }
+    say('Olvidando…');
+    bridge.postMessage({ accion: 'olvidar', host: host.value.trim(), doc: DOC });
+  });
+  refresh();
 })();
 """
 
@@ -95,7 +103,8 @@ class Views:
             '<label>Portal (su dirección exacta)<input data-portal-host maxlength=253 autocomplete=off></label>'
             '<label>Tu correo en ese portal<input data-portal-cuenta type=email maxlength=200 autocomplete=off></label>'
             '<label>Contraseña<input data-portal-clave type=password maxlength=200 autocomplete=off></label>'
-            '<div class=row><button type=button class="btn t" data-portal-guardar>Guardar en el Llavero</button></div></details>'
+            '<div class=row><button type=button class="btn t" data-portal-guardar>Guardar en el Llavero</button>'
+            '<button type=button class="btn t" data-portal-olvidar>Olvidar este portal</button></div></details>'
             '<p class=hint data-portal-estado role=status></p><ul data-portal-usos></ul>'
             f'<script nonce="{_e(h.nonce)}">{SCRIPT}</script></div>')
 

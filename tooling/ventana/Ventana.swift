@@ -264,6 +264,7 @@ final class Ventana: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         c.userContentController.add(self, name: "hunter")
         c.userContentController.add(self, name: "llenar")
         c.userContentController.add(self, name: "portales")
+        c.userContentController.addScriptMessageHandler(ListaDeMisPortales(self), contentWorld: .page, name: "portalesLista")
         // The page pads its sidebar under the traffic lights (`html.ventana` in ui_base.CSS); the browser and the
         // phone never load this script.
         c.userContentController.addUserScript(WKUserScript(source: "document.documentElement.classList.add('ventana')",

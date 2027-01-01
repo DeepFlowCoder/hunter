@@ -389,7 +389,15 @@
   }
 
   // A page asking for a password is a sign-in or an account page: the pass waits for the form behind it.
-  const ready = () => form.hasForm() && !document.querySelector("input[type=password]");
+  // An email-only first step of a sign-in is recognised before anything is filled: it is the person's, and its next page is too.
+  const emailStep = () => {
+    const box = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    const fields = [...document.querySelectorAll("input")].filter(box);
+    return !document.querySelector("input[type=password]") && fields.length > 0 && fields.length <= 3 && fields.some((el) => /^(email|text)$/.test(el.type)
+      && (el.autocomplete === "username" || /user|email|correo|login/i.test(`${el.name} ${el.id}`)))
+      && /sign[ -]?in|log[ -]?in|iniciar sesi/i.test(String(document.body.innerText || "").slice(0, 3000));
+  };
+  const ready = () => form.hasForm() && !document.querySelector("input[type=password]") && !emailStep();
   let started = false;
   function start() {
     if (started || !ready()) return false;

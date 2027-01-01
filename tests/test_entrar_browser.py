@@ -294,3 +294,32 @@ def test_a_sign_up_form_with_any_control_that_sends_elsewhere_is_left_to_the_per
         page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '{extra}')")
         assert run(page, world, "leer") == {"tipo": "ninguno"}, extra
         assert run(page, world, "proponer") == {"resultado": "no_creada"}
+
+
+def test_an_image_button_that_sends_elsewhere_leaves_the_sign_up_to_the_person(chrome):
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<input type=image src=data: formaction=\"https://evil.example/x\">')")
+    assert run(page, world, "leer") == {"tipo": "ninguno"}
+
+
+def test_a_second_field_that_is_replaced_by_its_own_events_is_not_declared_created(chrome):
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'")
+    key = run(page, world, "proponer")["clave"]
+    page.eval("""document.getElementById('pw2').addEventListener('input', () => { const c = document.getElementById('pw').cloneNode(true);
+      document.getElementById('pw').replaceWith(c); });""")
+    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "parcial"}
+
+
+def test_a_password_only_page_is_the_later_step_of_a_staged_sign_in_and_stays_manual(chrome):
+    page, world = open_page(chrome, "entrar-base.html")
+    page.eval("document.querySelectorAll('input:not([type=password])').forEach((el) => el.remove())")
+    assert run(page, world, "leer") == {"tipo": "dos_pasos"}
+    assert run(page, world, "entrar", SECRET, "ana@example.com") == {"resultado": "dos_pasos"}
+    assert values(page)["pw"] == ""
+
+
+def test_a_count_of_ten_digits_is_a_condition_it_cannot_check(chrome):
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>Use at least 10 digits.</p>')")
+    assert run(page, world, "proponer") == {"resultado": "no_creada"}

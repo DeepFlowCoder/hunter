@@ -664,7 +664,7 @@ NEW_KEY = f"hunter.portal.{HOST}|bob@example.com"
 def test_replacing_the_email_asks_touch_id_first_and_leaves_one_item_and_one_entry(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
     workday_role(monkeypatch, stub_credential_store, tmp_path)
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "portales-reemplaza", main_window=True)
-    assert got["toques"] == 1 and "Guardada" in got["estado"], got
+    assert got["toques"] == 2 and "Guardada" in got["estado"], got  # once before reading the old item, once before the read-back of the new one
     assert list(stub_credential_store.items()) == [NEW_KEY], stub_credential_store.items()  # the old email's item is gone, verified
     assert portales.load()[HOST]["cuenta"] == "bob@example.com"
     traffic = keychain_traffic(stub_credential_store)
@@ -698,6 +698,7 @@ def test_a_portal_forgotten_while_touch_id_is_answered_is_never_typed(harness, r
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-revoca", "entrar-harness.html", logical=LOGIN)
     assert json.loads(got["campos"])["password"] == "" and got["contadores"] == "0|0", got  # the reservation was refused: nothing typed or pressed
     assert HOST not in portales.load()
+    assert [u["outcome"] for u in portales.uses()] == ["retirada"], portales.uses()  # the person is told, nothing was typed
 
 
 def test_a_sign_up_is_saved_first_and_both_fields_get_the_generated_password(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
@@ -707,6 +708,9 @@ def test_a_sign_up_is_saved_first_and_both_fields_get_the_generated_password(har
     assert fields["password"] and fields["password"] == fields["verifyPassword"] and got["contadores"] == "0|0", got  # Create Account stays the person's
     assert list(stub_credential_store.items()) == [f"hunter.portal.{HOST}|ana@example.com"] and HOST in portales.load()
     assert fields["password"] not in keychain_traffic(stub_credential_store)
+    # What the Keychain holds is the very value the fields received (the item stores its base64), and the save was attempted.
+    assert base64.b64decode(stub_credential_store.items()[f"hunter.portal.{HOST}|ana@example.com"]).decode() == fields["password"]
+    assert [u["outcome"] for u in portales.uses()] == ["creada"], portales.uses()
 
 
 def test_a_sign_up_whose_save_fails_types_nothing_and_leaves_no_entry(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
@@ -715,3 +719,6 @@ def test_a_sign_up_whose_save_fails_types_nothing_and_leaves_no_entry(harness, r
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-crear", "entrar-crear.html", logical=LOGIN)
     fields = json.loads(got["campos"])
     assert fields["password"] == "" and fields["verifyPassword"] == "" and stub_credential_store.items() == {} and portales.load() == {}, got
+    # The window tried to save (so an offer was made) and the person's line says the save failed, not that nothing was offered.
+    assert any("add-generic-password" in call for call in stub_credential_store.argv()), stub_credential_store.argv()
+    assert [u["outcome"] for u in portales.uses()] == ["no_guardada"], portales.uses()

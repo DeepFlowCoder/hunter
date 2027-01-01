@@ -443,14 +443,14 @@ companies share (Greenhouse, Lever, Ashby) cannot tell whose account a password 
   argv, a file, a log, a receipt, Tus datos or a model send. The page's field has no `name` and is no part of a POST form: it posts to
   the window's own message handler, which checks it was asked by Mis datos' own origin and path, writes the item, checks it is there (a replacement, after Touch ID, reads the value back), and
   tells Hunter's server only the host, the email and the outcome. A replaced password keeps the old pair until the new one is verified
-  and noted, and is restored if it cannot be; Olvidar deletes every Keychain item of the host first (so none is left without an entry) and keeps the entry unless the Keychain confirmed none is left. A failed save whose previous value cannot be confirmed back says so for that save alone. A locked
+  and noted, and is restored if it cannot be; Olvidar deletes every Keychain item of the host first (so none is left without an entry) and keeps the entry unless the Keychain confirmed none is left; the same «Olvidar este portal» action, by the host alone and reading no value, recovers a Keychain item that never got an entry. A failed save whose previous value cannot be confirmed back says so for that save alone. A locked
   Keychain is never asked to open: Hunter says so and types nothing. The list is read through the window's credentialed door, so the
   page a browser or the phone loads holds no portal, email or use.
 - **Typing it.** Only the window's native code reads it, after the person's Touch ID (`LocalAuthentication`), and passes it as an argument
   of `callAsyncJavaScript` to `tooling/entrar_ventana.js` in a content world of its own (`hunter-entrar`), **top frame** only, whose https
   host equals the saved host exactly and is the host of the role the pass opened. The window runs only the script whose SHA-256 it pins
   (`Portales.huellaDelGuion`, tied to the file by `tests/test_enviar_estatico.py`), so the server cannot choose what receives the value.
-  The script types it into the one usable password field and an empty email field, never a field only robots see (hidden, off-screen,
+  The script types the password into the one usable password field, and only the saved account (never the password) into an empty email field, never a field only robots see (hidden, off-screen,
   transparent or inert ancestors, trap names or labels), and presses the **Sign In of that password's own form**, which sends only to the
   page's own origin. A page that already shows another email is left untouched.
 - **Once.** Before the press the window asks the server to reserve it: the host is paused first, so no reload, other window, lost result or
@@ -462,11 +462,11 @@ companies share (Greenhouse, Lever, Ashby) cannot tell whose account a password 
   email field receives only the saved account; the password goes only into the password field. A first step that only asks for an email ends with the same one line; when the page navigates, the line is shown on the page the window shows then.
 - **Changes to the saved password.** Replacing reads the old item only after Touch ID, takes the previous email from the saved entry (never the page), and says «Guardada» only
   once the old item's removal is verified; Olvidar keeps the entry unless the Keychain confirmed the item is gone. One change per portal runs at a time (a new account included),
-  and the list is sent only once the frame's document proves (by its own token) that it is the page that asked.
+  and the list is the reply to the page's own request (a message handler with a reply), so it can only reach the document that asked.
 - **Create Account.** On one create-account form (two new-password fields of the same POST form, its email, no password change) Hunter offers a
   generated password meeting the limits of both fields, only when every condition the page states is one it checks (a prohibition, a count above one or a word rule leaves it to the
   person), asks first, checks again for the same email and rules before saving and before typing, **saves it to the Llavero first** (nothing is typed if the save or its
-  note fails; if the window closes or the fill fails before any field holds it, the item is removed and checked first and the entry only after that, and when removal cannot be confirmed the line says so; a fill that reached one field only keeps both and says so) and fills both fields, checking again between the two that they are still the same controls; a paused portal is never given a new password. «Create Account», the terms and the email check stay
+  note fails; if the window closes or the fill fails before any field holds it, the item is removed and checked first and the entry only after that, and when removal cannot be confirmed the line says so; a fill that reached one field only, or whose answer was lost after writing began, keeps both and says so) and fills both fields, checking again between the two that they are still the same controls; a paused portal is never given a new password. «Create Account», the terms and the email check stay
   the person's.
 - **What is asked.** The window tells the server the host and an outcome word, never the page's path or query.
 - **What is recorded.** Each use leaves a line (host, date, outcome) in `data/prellenado/portales_uso.jsonl`, never the value; the hosts are in
