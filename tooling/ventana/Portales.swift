@@ -15,7 +15,7 @@ enum Portales {
     static var seguridad = "/usr/bin/security"
     /// The SHA-256 of tooling/entrar_ventana.js this window runs with a password: the server hands the text out, but only
     /// this exact text is ever given one (tests/test_enviar_estatico.py keeps it equal to the file).
-    static let huellaDelGuion = "bfd62e6365e64305a68d08e0cdd948865f30ce5efd4665f4e6e42442278b7cc7"
+    static let huellaDelGuion = "69dac4bc6ff47699a47fed27e41004062744693e8dd2b30e859637661d63bd37"
     static func guionFijo(_ texto: String) -> Bool {
         SHA256.hash(data: Data(texto.utf8)).map { String(format: "%02x", $0) }.joined() == huellaDelGuion
     }
@@ -164,30 +164,30 @@ enum Portales {
         let verificado: Bool        // Touch ID was given, so what is written (and restored) is read back
     }
 
-    /// Set by `guardar` when it failed and could not confirm that the previous value is back. Read on the main thread after the call.
-    static var restauracionIncierta = false
+    /// What one save came to: the change, or nil with whether the previous value could not be confirmed back. The certainty
+    /// belongs to this save alone.
+    struct Guardado { let cambio: Cambio?; let incierta: Bool }
 
     /// Saves and verifies that the item exists; nil (with the old pair kept or restored) when the value was not kept. The one
     /// read this makes, of an item already there so that it can be restored, happens only when the caller has just asked for
     /// Touch ID (`autorizado`); an item that cannot be read, or whose presence is uncertain, is never overwritten.
-    static func guardar(host: String, cuenta: String, clave: String, anterior: String? = nil, autorizado: Bool = false) -> Cambio? {
-        guard let (h, c) = clean(host, cuenta), !clave.isEmpty, clave.utf8.count <= 1000, desbloqueado() else { return nil }
+    static func guardar(host: String, cuenta: String, clave: String, anterior: String? = nil, autorizado: Bool = false) -> Guardado {
+        guard let (h, c) = clean(host, cuenta), !clave.isEmpty, clave.utf8.count <= 1000, desbloqueado() else { return Guardado(cambio: nil, incierta: false) }
         var antes: String? = nil
         switch existe(host: h, cuenta: c) {
         case .ausente: break
-        case .incierta: return nil
+        case .incierta: return Guardado(cambio: nil, incierta: false)
         case .presente:
-            guard autorizado, let previo = leer(host: h, cuenta: c) else { return nil }
+            guard autorizado, let previo = leer(host: h, cuenta: c) else { return Guardado(cambio: nil, incierta: false) }
             antes = previo
         }
         var otra: String? = nil
         if let a = anterior, a != c, let valida = cuentaValida(a), valida == a { otra = a }
-        restauracionIncierta = false
         guard escribir(h, c, clave, verificar: autorizado) else {
-            if let previo = antes { restauracionIncierta = !escribir(h, c, previo, verificar: true) } else { restauracionIncierta = !borrar(host: h, cuenta: c) }
-            return nil
+            let vuelto = antes.map { escribir(h, c, $0, verificar: true) } ?? borrar(host: h, cuenta: c)
+            return Guardado(cambio: nil, incierta: !vuelto)
         }
-        return Cambio(host: h, cuenta: c, antes: antes, otraCuenta: otra, verificado: autorizado)
+        return Guardado(cambio: Cambio(host: h, cuenta: c, antes: antes, otraCuenta: otra, verificado: autorizado), incierta: false)
     }
 
     /// The server noted the save: the item of an email the person replaced goes, and only a verified removal is success.

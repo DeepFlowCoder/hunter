@@ -65,8 +65,8 @@ extension Ventana {
                   !valor.isEmpty else { fin("Revisa el portal, tu correo y la contraseña."); return }
             let guardarYAnotar = { (autorizado: Bool) in
                 Portales.cola.async {
-                    let cambio = Portales.guardar(host: host, cuenta: cuenta, clave: valor, anterior: anterior, autorizado: autorizado)
-                    let incierta = Portales.restauracionIncierta
+                    let guardado = Portales.guardar(host: host, cuenta: cuenta, clave: valor, anterior: anterior, autorizado: autorizado)
+                    let cambio = guardado.cambio, incierta = guardado.incierta
                     DispatchQueue.main.async {
                         guard let cambio = cambio else {
                             fin(incierta ? "No pude guardarla y no pude comprobar la contraseña anterior: pulsa Reemplazar y guárdala otra vez."
@@ -120,8 +120,12 @@ extension Ventana {
     /// window still shows the page it asked from.
     private func decirEnPortales(_ funcion: String, _ texto: String, _ marco: WKFrameInfo, _ origen: URL?, _ documento: String) {
         guard funcion == "listo" || funcion == "lista" || funcion == "dice", web.url == origen, origen != nil, !documento.isEmpty else { return }
-        // The page ignores an answer whose token is not its own, so a reload of the same address never receives one meant for the old document.
-        web.callAsyncJavaScript("if (window.HunterPortales && window.HunterPortales[nombre]) window.HunterPortales[nombre](texto, documento);",
-                                arguments: ["nombre": funcion, "texto": texto, "documento": documento], in: marco, in: .page) { _ in }
+        // The text goes to the page only after the document in the frame says it is the one that asked (its own token): a reload of
+        // the same address, which has another, never receives data meant for the old document.
+        web.callAsyncJavaScript("return window.HunterPortales ? window.HunterPortales.doc : null;", arguments: [:], in: marco, in: .page) { [weak self] r in
+            guard let self = self, case .success(let visto) = r, (visto as? String) == documento, self.web.url == origen else { return }
+            self.web.callAsyncJavaScript("if (window.HunterPortales && window.HunterPortales.doc === documento && window.HunterPortales[nombre]) window.HunterPortales[nombre](texto, documento);",
+                                         arguments: ["nombre": funcion, "texto": texto, "documento": documento], in: marco, in: .page) { _ in }
+        }
     }
 }

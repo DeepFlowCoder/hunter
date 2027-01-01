@@ -443,7 +443,7 @@ companies share (Greenhouse, Lever, Ashby) cannot tell whose account a password 
   argv, a file, a log, a receipt, Tus datos or a model send. The page's field has no `name` and is no part of a POST form: it posts to
   the window's own message handler, which checks it was asked by Mis datos' own origin and path, writes the item, checks it is there (a replacement, after Touch ID, reads the value back), and
   tells Hunter's server only the host, the email and the outcome. A replaced password keeps the old pair until the new one is verified
-  and noted, and is restored if it cannot be; Olvidar deletes every Keychain item of the host first (so none is left without an entry) and keeps the entry unless the Keychain confirmed none is left. A locked
+  and noted, and is restored if it cannot be; Olvidar deletes every Keychain item of the host first (so none is left without an entry) and keeps the entry unless the Keychain confirmed none is left. A failed save whose previous value cannot be confirmed back says so for that save alone. A locked
   Keychain is never asked to open: Hunter says so and types nothing. The list is read through the window's credentialed door, so the
   page a browser or the phone loads holds no portal, email or use.
 - **Typing it.** Only the window's native code reads it, after the person's Touch ID (`LocalAuthentication`), and passes it as an argument
@@ -462,11 +462,11 @@ companies share (Greenhouse, Lever, Ashby) cannot tell whose account a password 
   email field receives only the saved account; the password goes only into the password field. A first step that only asks for an email ends with the same one line; when the page navigates, the line is shown on the page the window shows then.
 - **Changes to the saved password.** Replacing reads the old item only after Touch ID, takes the previous email from the saved entry (never the page), and says «Guardada» only
   once the old item's removal is verified; Olvidar keeps the entry unless the Keychain confirmed the item is gone. One change per portal runs at a time (a new account included),
-  and the list is answered only to the Mis datos page that asked.
+  and the list is sent only once the frame's document proves (by its own token) that it is the page that asked.
 - **Create Account.** On one create-account form (two new-password fields of the same POST form, its email, no password change) Hunter offers a
   generated password meeting the limits of both fields, only when every condition the page states is one it checks (a prohibition, a count above one or a word rule leaves it to the
   person), asks first, checks again for the same email and rules before saving and before typing, **saves it to the Llavero first** (nothing is typed if the save or its
-  note fails; if the window closes or the fill fails, the item and the entry are both removed and checked) and fills both fields; a paused portal is never given a new password. «Create Account», the terms and the email check stay
+  note fails; if the window closes or the fill fails before any field holds it, the item is removed and checked first and the entry only after that, and when removal cannot be confirmed the line says so; a fill that reached one field only keeps both and says so) and fills both fields, checking again between the two that they are still the same controls; a paused portal is never given a new password. «Create Account», the terms and the email check stay
   the person's.
 - **What is asked.** The window tells the server the host and an outcome word, never the page's path or query.
 - **What is recorded.** Each use leaves a line (host, date, outcome) in `data/prellenado/portales_uso.jsonl`, never the value; the hosts are in

@@ -72,13 +72,10 @@ extension VentanaFormulario {
             responder(estado == 200 ? ["ok": true, "line": linea] : ["ok": false, "quiet": true], nil)
             // The line waits for the page the window shows next (every load tries it), whether or not that page has loaded yet.
             guard estado == 200, !linea.isEmpty else { return }
-            if self.carga != cargaPedida { self.avisoPendiente = linea; self.mostrarTrasNavegar(0); return }
-            // The page may go on just after this answer: one that did within moments gets the line too.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-                guard let self = self, self.carga != cargaPedida, self.avisoPendiente == nil else { return }
-                self.avisoPendiente = linea
-                self.mostrarTrasNavegar(0)
-            }
+            // The window keeps the attempt's line from now on, so a page that goes on at any later moment (every finished load
+            // tries it) still shows it once; while the asking page stays, only the page's own answer shows it.
+            self.avisoPendiente = linea
+            if self.carga != cargaPedida { self.mostrarTrasNavegar(0) }
         }
     }
 
@@ -159,7 +156,7 @@ extension VentanaFormulario {
                 self.reservar(host, cuenta, "crear", cargaPedida) { permitido in
                     guard permitido else { fin("nada"); return }
                     Portales.cola.async {
-                        let cambio = Portales.guardar(host: host, cuenta: cuenta, clave: nueva)
+                        let cambio = Portales.guardar(host: host, cuenta: cuenta, clave: nueva).cambio
                         DispatchQueue.main.async {
                             guard let cambio = cambio else { fin("no_guardada"); return }
                             // Both halves of the pair, the Keychain item and the list entry, go together and are checked.
@@ -181,7 +178,12 @@ extension VentanaFormulario {
                                     return
                                 }
                                 self.correrEntrada(guion, marco, ["modo": "poner", "clave": nueva, "cuenta": cuenta]) { puesta in
-                                    if puesta?["resultado"] as? String == "creada" { fin("creada") } else { deshacerTodo("no_creada") }
+                                    switch puesta?["resultado"] as? String {
+                                    case "creada": fin("creada")
+                                    // A field already holds the password: the item and the entry stay (the way back), and the line says so.
+                                    case "parcial": fin("alta_parcial")
+                                    default: deshacerTodo("no_creada")
+                                    }
                                 }
                             }
                         }

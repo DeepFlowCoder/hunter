@@ -39,7 +39,8 @@ OUTCOMES = {
     "cancelado": "Cancelaste el permiso de tu Mac. Hunter no escribió nada: entra tú.",
     "llavero": "No pude leer la contraseña del Llavero (¿está bloqueado?). Hunter no escribió nada: entra tú.",
     "creada": "Hunter guardó una contraseña nueva en tu Llavero y la escribió en los dos campos. Crear la cuenta, los términos y el correo de verificación son tuyos.",
-    "no_deshecha": "No pude dejar tu Llavero y la lista como estaban: abre Mis portales, pulsa Olvidar en ese portal y guárdalo de nuevo.",
+    "no_deshecha": "No pude confirmar cómo quedó tu Llavero: si Mis portales muestra ese portal, pulsa Olvidar y guárdalo de nuevo; si no, busca «hunter.portal» en Acceso a Llaveros.",
+    "alta_parcial": "Escribí la contraseña nueva en un campo pero no en el otro; quedó guardada en tu Llavero (Mis portales). No creé la cuenta: termina tú.",
     "no_guardada": "No pude guardar la contraseña nueva en tu Llavero, así que no escribí nada. Créala tú.",
     "no_creada": "No creé la contraseña: no escribí nada. Créala tú.",
 }

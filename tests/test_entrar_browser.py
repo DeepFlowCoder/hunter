@@ -213,7 +213,7 @@ def test_two_password_fields_are_a_create_account_only_in_one_form_with_an_email
 
 
 def test_a_rule_the_script_cannot_check_is_never_offered_a_password_and_a_page_that_changes_after_the_offer_is_not_written(chrome):
-    for words in ["The password must not contain your email.", "It must be exactly 8 characters.", "Use at least 2 numbers.", "No consecutive repeated characters."]:
+    for words in ["The password must not contain your email.", "It must be exactly 8 characters.", "Password length: 10–12 characters.", "Use at least 2 numbers.", "No consecutive repeated characters."]:
         page, world = open_page(chrome, "entrar-crear.html")
         page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '<p>{words}</p>')")
         assert run(page, world, "proponer") == {"resultado": "no_creada"}, words
@@ -227,8 +227,15 @@ def test_a_rule_the_script_cannot_check_is_never_offered_a_password_and_a_page_t
     page.eval("document.getElementById('email').value = 'ana@example.com'")
     key = run(page, world, "proponer")["clave"]
     page.eval("document.getElementById('pw').addEventListener('input', () => { document.getElementById('pw2').style.display = 'none'; })")
-    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "no_creada"}  # the first field's events hid the second
-    assert values(page)["pw2"] == ""
+    # The first field's events hid the second: the first holds the password, and that is said instead of «nothing written».
+    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "parcial"}
+    assert values(page)["pw"] == key and values(page)["pw2"] == ""
+    page, world = open_page(chrome, "entrar-crear.html")
+    page.eval("document.getElementById('email').value = 'ana@example.com'")
+    key = run(page, world, "proponer")["clave"]
+    page.eval("""document.getElementById('pw').addEventListener('input', () => { const f = document.getElementById('f'), c = document.getElementById('pw2').cloneNode(true);
+      document.getElementById('pw2').replaceWith(c); });""")
+    assert run(page, world, "poner", key, "ana@example.com") == {"resultado": "parcial"}  # another control took the place of the second
     page, world = open_page(chrome, "entrar-crear.html")
     page.eval("document.getElementById('email').value = 'ana@example.com'")
     key = run(page, world, "proponer")["clave"]
@@ -278,3 +285,12 @@ def test_the_window_bridge_asks_for_a_sign_in_a_code_a_captcha_and_a_create_acco
     looks(page)
     page.eval("const e = document.getElementById('email'); e.value = 'ana@example.com'; e.dispatchEvent(new Event('change', {bubbles: true}))")
     page.wait("window.asked.length === 2")  # the typed email is a new shape of the page: the window looks again
+
+
+def test_a_sign_up_form_with_any_control_that_sends_elsewhere_is_left_to_the_person(chrome):
+    for extra in ['<button type=submit formaction="https://evil.example/x">Continuar</button>',
+                  '<button type=submit formmethod=get>Continuar</button>']:
+        page, world = open_page(chrome, "entrar-crear.html")
+        page.eval(f"document.getElementById('email').value = 'ana@example.com'; document.getElementById('f').insertAdjacentHTML('beforeend', '{extra}')")
+        assert run(page, world, "leer") == {"tipo": "ninguno"}, extra
+        assert run(page, world, "proponer") == {"resultado": "no_creada"}

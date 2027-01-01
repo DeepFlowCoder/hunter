@@ -53,6 +53,7 @@ SCRIPT = """
     uses.replaceChildren(...data.usos.map((u) => el('li', u.host + ' · ' + u.date + ' · ' + u.texto, { className: 'hint' })));
   };
   window.HunterPortales = Object.freeze({
+    doc: DOC,
     lista: (json, doc) => { if (doc === DOC) draw(JSON.parse(json)); },
     listo: (text, doc) => { if (doc !== DOC) return; say(text); bridge.postMessage({ accion: 'lista', doc: DOC }); },
     dice: (text, doc) => { if (doc === DOC) say(text); },

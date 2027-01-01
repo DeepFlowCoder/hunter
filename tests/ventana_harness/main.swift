@@ -999,7 +999,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
          "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono",
          "formulario-cv", "formulario-cv-salir", "formulario-cv-ocupado",
          "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo", "envio-manual",
-         "entrar-guardada", "entrar-cancela", "entrar-crear", "entrar-otro-host":
+         "entrar-guardada", "entrar-cancela", "entrar-crear", "entrar-otro-host", "entrar-revoca":
         // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
         // so the window's address rule lets loopback through and reports the employer address the server knows the role by.
         let entorno = ProcessInfo.processInfo.environment
@@ -1011,7 +1011,13 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             // Mis portales: a stand-in for /usr/bin/security (a folder of items), the person's Touch ID and their yes to a generated password.
             Portales.seguridad = entorno["HUNTER_SEGURIDAD"]!
             Portales.desbloqueado = { true }
-            Portales.autenticar = { motivo, fin in anotar("touchId", motivo); fin(escenario != "entrar-cancela") }
+            Portales.autenticar = { motivo, fin in
+                anotar("touchId", motivo)
+                // entrar-revoca: the person presses Olvidar (here, the server's own forget) while Touch ID is being answered.
+                if escenario == "entrar-revoca", let servidor = v.servidorDeFormularios {
+                    servidor.pedir("/llenar/ventana/portal", ["accion": "olvidada", "host": logica.host ?? ""]) { _, _ in fin(true) }
+                } else { fin(escenario != "entrar-cancela") }
+            }
             Portales.confirmarCreacion = { host in anotar("ofrecio", host); return true }
         }
         let confirmationPath = logica.appendingPathComponent("confirmacion").path
@@ -1172,10 +1178,14 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             }
             registro["envioNativo"] = await jsF("typeof HunterEnviar", mundo: VentanaFormulario.mundo)
             registro["envioEnLaPagina"] = await jsF("typeof HunterEnviar")
-        case "entrar-guardada", "entrar-cancela", "entrar-crear", "entrar-otro-host":
+        case "entrar-guardada", "entrar-cancela", "entrar-crear", "entrar-otro-host", "entrar-revoca":
             // The page is a loopback fixture mapped onto the address the test gives; the sign-in script runs in the window's own world.
             // The press is awaited where it shows (the page counts it); the script then ends at once, because the fixture hides its
             // form, and the outcome report follows. The scenarios that press nothing get a fixed time to (wrongly) do it.
+            // The create-account page offers a password once the person has typed their email.
+            if escenario == "entrar-crear" {
+                _ = await jsF("(() => { const e = document.getElementById('email'); e.value = 'ana@example.com'; e.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()")
+            }
             if escenario == "entrar-guardada" { _ = await esperar(40) { await jsF("window.pressed") == "1" } }
             try? await Task.sleep(nanoseconds: escenario == "entrar-guardada" ? 3_000_000_000 : 6_000_000_000)
             registro["enviado"] = await jsF("JSON.stringify(window.seen || [])")

@@ -649,6 +649,7 @@ def test_a_refused_touch_id_and_another_company_type_nothing(harness, running, r
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-cancela", "entrar-harness.html", logical=LOGIN)
     assert json.loads(got["campos"])["password"] == "" and got["contadores"] == "0|0", got
     assert "pausado" not in portales.load()[HOST]
+    assert not any("find-generic-password" in call and "-w" in call for call in stub_credential_store.argv()), stub_credential_store.argv()  # no read
     other = tmp_path / "otro"
     other.mkdir()
     got, _ = window(harness, running, role, employer, other, monkeypatch, "entrar-otro-host", "entrar-harness.html",
@@ -690,3 +691,27 @@ def test_mis_portales_saves_lists_and_forgets_through_the_window_and_the_passwor
     assert "Correct Horse" not in traffic and base64.b64encode('Correct Horse "9" Battery!'.encode()).decode() not in traffic
     every = "".join(p.read_text(errors="ignore") for p in tmp_path.rglob("*") if p.is_file() and p.name != "stub-keychain.log")
     assert "Correct Horse" not in every
+
+
+def test_a_portal_forgotten_while_touch_id_is_answered_is_never_typed(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-revoca", "entrar-harness.html", logical=LOGIN)
+    assert json.loads(got["campos"])["password"] == "" and got["contadores"] == "0|0", got  # the reservation was refused: nothing typed or pressed
+    assert HOST not in portales.load()
+
+
+def test_a_sign_up_is_saved_first_and_both_fields_get_the_generated_password(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path, saved=False)
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-crear", "entrar-crear.html", logical=LOGIN)
+    fields = json.loads(got["campos"])
+    assert fields["password"] and fields["password"] == fields["verifyPassword"] and got["contadores"] == "0|0", got  # Create Account stays the person's
+    assert list(stub_credential_store.items()) == [f"hunter.portal.{HOST}|ana@example.com"] and HOST in portales.load()
+    assert fields["password"] not in keychain_traffic(stub_credential_store)
+
+
+def test_a_sign_up_whose_save_fails_types_nothing_and_leaves_no_entry(harness, running, role, employer, tmp_path, monkeypatch, stub_credential_store):
+    workday_role(monkeypatch, stub_credential_store, tmp_path, saved=False)
+    monkeypatch.setenv("STUB_KEYCHAIN_FAIL_ADD", "1")
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "entrar-crear", "entrar-crear.html", logical=LOGIN)
+    fields = json.loads(got["campos"])
+    assert fields["password"] == "" and fields["verifyPassword"] == "" and stub_credential_store.items() == {} and portales.load() == {}, got

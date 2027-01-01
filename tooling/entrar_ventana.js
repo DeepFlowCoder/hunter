@@ -26,7 +26,7 @@ const CODE_NAME = /otp|one[-_ ]?time|verification|verify[-_ ]?code|c[oó]digo|2f
 const SYMBOLS = "!@#$%^&*-_";
 // Conditions the page announces that Hunter does not check in a candidate: prohibitions, repetitions, things it may not contain
 // and counts above one of a kind. A page that states any of them gets no password from Hunter.
-const UNCHECKED = /exactly|exactamente|between|entre \d|only|solo|solamente|start with|end with|begin|empiez|termin|unique|different|previous|last \d|spaces?|must not|should not|cannot|can't|can not|may not|not (?:contain|include|use|start|end|be the|match)|no (?:more than|two|repeat|consecutive)|consecutive|repeated|repeating|sequen|dictionary|common (?:word|password)|same as|no debe|no puede|(?:at least|minimum(?: of)?|al menos|m[ií]nimo(?: de)?)\s*(?:[2-9]|two|three|four|five|dos|tres|cuatro|cinco)\s*(?:digits?|numbers?|numerals?|upper|lower|letters?|special|symbols?|d[ií]gitos|n[uú]meros|may[uú]sculas?|min[uú]sculas?|s[ií]mbolos?)/i;
+const UNCHECKED = /length[^.\n]{0,30}\d|\d+\s*(?:[-–—]|to|a)\s*\d+\s*(?:characters?|chars?|caracteres)|exactly|exactamente|between|entre \d|only|solo|solamente|start with|end with|begin|empiez|termin|unique|different|previous|last \d|spaces?|must not|should not|cannot|can't|can not|may not|not (?:contain|include|use|start|end|be the|match)|no (?:more than|two|repeat|consecutive)|consecutive|repeated|repeating|sequen|dictionary|common (?:word|password)|same as|no debe|no puede|(?:at least|minimum(?: of)?|al menos|m[ií]nimo(?: de)?)\s*(?:[2-9]|two|three|four|five|dos|tres|cuatro|cinco)\s*(?:digits?|numbers?|numerals?|upper|lower|letters?|special|symbols?|d[ií]gitos|n[uú]meros|may[uú]sculas?|min[uú]sculas?|s[ií]mbolos?)/i;
 
 function shown(el) {
   if (!el || !el.isConnected) return false;
@@ -106,9 +106,11 @@ function createPair(pws) {
   if (!root.contains(pws[1]) || pws.some((pw) => pw.autocomplete === "current-password") || CHANGING.test(String(document.body.innerText || "").slice(0, 6000))) return null;
   const mail = userField(form);
   const marked = pws.every((pw) => pw.autocomplete === "new-password");
-  const creates = [...form.elements].filter((el) => (el.tagName === "BUTTON" || (el.tagName === "INPUT" && el.type === "submit"))
-    && shown(el) && CREATE.test(text(el)));
-  if (creates.some((el) => !sendsHere(el))) return null;
+  // Every control of the form that could send it (whatever it says) must send to this portal, and at least one must exist.
+  const senders = [...form.elements].filter((el) => (el.tagName === "BUTTON" && el.type !== "button" && el.type !== "reset")
+    || (el.tagName === "INPUT" && ["submit", "image"].includes(el.type)));
+  if (!senders.length || senders.some((el) => !sendsHere(el))) return null;
+  const creates = senders.filter((el) => shown(el) && CREATE.test(text(el)));
   return mail && mail.form === form && (marked || creates.length) ? { root, mail } : null;
 }
 function describe() {
@@ -224,7 +226,7 @@ if (modo === "proponer") {
   const page = describe();
   if (page.tipo !== "crear") return { resultado: "no_creada" };
   const value = generate(page.reglas);
-  return value ? { resultado: "propuesta", clave: value, cuenta: page.correo } : { resultado: "no_creada" };
+  return value && meets(value, page.reglas) ? { resultado: "propuesta", clave: value, cuenta: page.correo } : { resultado: "no_creada" };
 }
 // The create-account page is still the one that was offered: the same single form, for the same email, and the password
 // still meets what the page says now.
@@ -239,11 +241,13 @@ if (modo === "comprobar") return sameCreation(cuenta, clave) ? { resultado: "ok"
 if (modo === "poner") {
   const pws = sameCreation(cuenta, clave);
   if (!pws) return { resultado: "no_creada" };
-  for (const pw of pws) {
-    // Each field is written only while the page still offers this very creation, for this email and with these rules.
-    if (!sameCreation(cuenta, clave)) return { resultado: "no_creada" };
-    write(pw, clave);
-  }
-  return { resultado: "creada" };
+  const [first, second] = pws;
+  write(first, clave);
+  // The second field is written only while the page still offers this very creation with these very two controls; what the
+  // first field kept is said, never hidden.
+  const now = sameCreation(cuenta, clave);
+  if (!now || now[0] !== first || now[1] !== second) return { resultado: "parcial" };
+  write(second, clave);
+  return first.value === clave && second.value === clave ? { resultado: "creada" } : { resultado: "parcial" };
 }
 return { resultado: "sin_campo" };

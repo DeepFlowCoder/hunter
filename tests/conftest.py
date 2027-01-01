@@ -125,6 +125,8 @@ def run(args):
         if "-w" in args:
             print(data[key])
     elif cmd == "add-generic-password":
+        if os.environ.get("STUB_KEYCHAIN_FAIL_ADD"):  # a Keychain that refuses to write
+            return 1
         if key in data and "-U" not in args:
             return 45
         data[key] = opt("-w")
