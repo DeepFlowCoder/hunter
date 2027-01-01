@@ -316,8 +316,8 @@ NATIVE = """globalThis.posted = [];
 globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
   posted.push(m);
   if (m.type === 'fill') {
-    if (globalThis.refuse) return {quiet: true};  // the door turned this fill down
     if (globalThis.slow) await new Promise((r) => setTimeout(r, 1500));
+    if (globalThis.refuse) return {quiet: true};  // the door turned this fill down
     const answer = await (await fetch('/decide', {method: 'POST', body: JSON.stringify({fields: m.fields, own: location.origin + location.pathname + location.search})})).json();
     return {ok: true, company: 'Example Co', title: 'Synthetic', warnings: [], ...answer, file: globalThis.cv};
   }
@@ -594,12 +594,77 @@ def test_a_cv_the_window_confirmed_is_not_written_by_the_form_script_when_review
         page.close()
 
 
+def test_a_refusal_that_arrives_after_review_does_not_give_the_step_back_to_the_window(workday):
+    page, context = journey(workday)
+    try:
+        page.wait("Boolean(document.getElementById('mi-busqueda-panel'))", timeout=20)
+        press_key(page)  # the person has this step: nothing is pressed
+        page.eval("""globalThis.slow = true; globalThis.refuse = true;
+          document.getElementById('step1').insertAdjacentHTML('beforeend', '<div><label for=extra>Preferred Name</label><input id=extra type=text></div>');
+          setTimeout(() => { document.getElementById('step1').hidden = true; document.getElementById('step3').hidden = false; }, 1300);
+          setTimeout(() => { document.getElementById('step3').hidden = true; document.getElementById('step1').hidden = false; }, 1500);  // back before the watcher's next look
+          setTimeout(() => { globalThis.slow = false; globalThis.refuse = false; }, 2600);""", context)
+        page.wait("posted.filter((m) => m.type === 'fill').length === 2", timeout=20, context=context)
+        settle(page, 4)  # the refusal came after Review had been on screen; the step is open again
+        page.eval("document.getElementById('step1').insertAdjacentHTML('beforeend', '<div><label for=late>LinkedIn Profile</label><input id=late type=text></div>')")
+        settle(page, 3)
+        assert page.eval("posted.filter((m) => m.type === 'fill').length", context) == 2 and page.eval("document.getElementById('late').value") == ""
+    finally:
+        page.close()
+
+
+def test_a_fill_that_is_no_longer_the_newest_does_not_let_the_advance_press(workday):
+    page, context = load(workday)
+    try:
+        answer = page.eval("""(async () => {
+          const own = location.origin + location.pathname + location.search;
+          await MiBusquedaForm.apply([], {}, {track: true, windowOnly: true, vacancy: {page: own}, page: location.href});
+          return HunterAvanzar.step({id: HunterAvanzar.id(), vacancy: {page: own}, page: location.href, read: HunterAvanzar.shape(), pending: () => 0, live: () => false});
+        })()""", context, wait=True)
+        assert answer == "waiting" and page.eval("window.clickLog") == []
+    finally:
+        page.close()
+
+
+def test_a_page_that_keeps_updating_other_text_does_not_keep_a_reworded_question_from_being_read(workday):
+    page, context = journey(workday)
+    try:
+        page.wait("!document.getElementById('step2').hidden", timeout=30)
+        page.wait("Boolean(document.getElementById('mi-busqueda-panel'))", timeout=20)
+        settle(page, 1)
+        count = page.eval("posted.filter((m) => m.type === 'fill').length", context)
+        page.eval("""document.body.insertAdjacentHTML('beforeend', '<p id=tick></p>');
+          setInterval(() => { document.getElementById('tick').firstChild ? document.getElementById('tick').firstChild.data = String(Date.now()) : document.getElementById('tick').append(String(Date.now())); }, 100);
+          document.querySelector('label[for=linkedin]').firstChild.data = 'Portfolio Site *';""")
+        page.wait(f"posted.filter((m) => m.type === 'fill').length === {count + 1}", timeout=10, context=context)
+    finally:
+        page.close()
+
+
+def test_a_menu_option_renamed_by_its_label_attribute_is_read_again(workday):
+    page, context = journey(workday)
+    try:
+        page.wait("!document.getElementById('step2').hidden", timeout=30)
+        page.wait("posted.filter((m) => m.type === 'fill').length === 2", timeout=20, context=context)
+        settle(page, 2)
+        page.eval("document.getElementById('step2').insertAdjacentHTML('beforeend', '<div><label for=region>Region</label><select id=region><option value=\"\">Select</option><option value=n label=Norte>Norte</option></select></div>')")
+        page.wait("posted.filter((m) => m.type === 'fill').length === 3", timeout=20, context=context)
+        settle(page, 2)
+        count = page.eval("posted.filter((m) => m.type === 'fill').length", context)
+        page.eval("document.querySelector('#region option[value=n]').setAttribute('label', 'Sur')")
+        page.wait(f"posted.filter((m) => m.type === 'fill').length === {count + 1}", timeout=10, context=context)
+    finally:
+        page.close()
+
+
 def test_a_request_that_already_shows_review_when_it_opens_is_not_filled(workday):
     page, context = journey(workday, before="\ndocument.getElementById('step3').hidden = false;")  # Review is on screen beside an editable field
     try:
         settle(page, 3)
         assert page.eval("document.getElementById('first').value") == "" and page.eval("window.clickLog") == []
         assert page.eval("MiBusquedaForm.panelOpen()", context) is True  # the panel, with its manual check, is drawn though nothing is written
+        read = page.eval("MiBusquedaForm.check()", context)  # and the check the button runs knows the confirmed page
+        assert read["reason"] != "forms", read  # the page is identified: the answer is about its Review, not about an unknown form
     finally:
         page.close()
 
@@ -642,10 +707,50 @@ def test_a_text_field_the_page_reuses_for_another_question_keeps_the_step_from_b
  webkit.messageHandlers.hunter.postMessage = async (m) => { const r = await post(m); if (m.type === 'fill' && ++fills === 2) document.querySelector('label[for=linkedin]').textContent = 'Portfolio Site *'; return r; };}"""
     page, context = journey(workday, answers=[("Are you age 18 or over?", "Yes")], before=reword)
     try:
+        page.eval("document.getElementById('linkedin').addEventListener('input', () => { window.wrote = (window.wrote || 0) + 1; })")
         settle(page, 10)
-        assert [c for c in page.eval("window.clickLog") if c.startswith("Save")] == ["Save and Continue"]  # step 1 only: the reused field's old answer is not the new question's
-        assert page.eval("document.getElementById('linkedin').value") == "https://www.linkedin.com/in/ana-ficticia"  # and it is left as it was
+        assert [c for c in page.eval("window.clickLog") if c.startswith("Save")] == ["Save and Continue"]  # step 1 only
+        # The answer the plan gave was for «LinkedIn Profile»: the field now asks something else, so nothing was written or announced to the page.
+        assert page.eval("document.getElementById('linkedin').value") == "" and page.eval("window.wrote | 0") == 0
         assert page.eval("MiBusquedaForm.pending()", context) > 0
+    finally:
+        page.close()
+
+
+def test_an_answer_an_earlier_question_left_in_a_reused_field_stays_pending_through_the_readings_that_follow(workday):
+    page, context = journey(workday)  # no saved menu answer: step 2 stays for the person and keeps being read
+    try:
+        page.wait("!document.getElementById('step2').hidden", timeout=30)
+        page.wait("document.getElementById('linkedin').value !== ''", timeout=20)
+        settle(page, 2)
+        count = page.eval("posted.filter((m) => m.type === 'fill').length", context)
+        page.eval("document.querySelector('label[for=linkedin]').firstChild.data = 'Portfolio Site *'")  # the same node, another question
+        page.wait(f"posted.filter((m) => m.type === 'fill').length === {count + 1}", timeout=10, context=context)
+        settle(page, 1)
+        pending = page.eval("MiBusquedaForm.pending()", context)
+        page.eval("document.getElementById('step2').insertAdjacentHTML('beforeend', '<div><label for=extra>Preferred Name</label><input id=extra type=text></div>')")  # another field makes the next reading
+        page.wait(f"posted.filter((m) => m.type === 'fill').length === {count + 2}", timeout=10, context=context)
+        settle(page, 1)
+        assert page.eval("document.getElementById('linkedin').value") == "https://www.linkedin.com/in/ana-ficticia"  # never overwritten
+        assert page.eval("MiBusquedaForm.owedCount()", context) == 1
+        assert pending >= 2 and page.eval("MiBusquedaForm.pending()", context) == pending and [c for c in page.eval("window.clickLog") if c.startswith("Save")] == ["Save and Continue"]  # the reused field's row outlasts the reading the other field caused
+    finally:
+        page.close()
+
+
+def test_a_workday_menu_that_keeps_its_selection_under_another_question_is_owed_to_the_person(workday):
+    page, context = journey(workday)
+    try:
+        page.wait("!document.getElementById('step2').hidden", timeout=30)
+        page.wait("Boolean(document.getElementById('mi-busqueda-panel'))", timeout=20)
+        page.eval("document.getElementById('age').textContent = 'Yes'")  # the person's own answer to the menu
+        settle(page, 1)
+        assert page.eval("MiBusquedaForm.owedCount()", context) == 0
+        count = page.eval("posted.filter((m) => m.type === 'fill').length", context)
+        page.eval("document.getElementById('age-question').textContent = 'Are you age 21 or over?*'")
+        page.wait(f"posted.filter((m) => m.type === 'fill').length === {count + 1}", timeout=10, context=context)
+        settle(page, 1)
+        assert page.eval("MiBusquedaForm.owedCount()", context) == 1  # not described (it holds an answer), yet the answer is the earlier question's
     finally:
         page.close()
 
@@ -714,12 +819,15 @@ def test_the_advance_is_installed_in_the_main_frame_of_a_workday_page_and_never_
 
 @pytest.mark.parametrize("fixture, answers", [
     ("workday.html", [("Are you legally authorized to work in Mexico?", "Yes")]),
-    ("workday-menus.html", []),
+    ("workday-menus.html", "menus"),
 ])
 def test_an_application_step_with_forms_of_its_own_is_filled_but_left_to_the_person(workday, fixture, answers):
     """The first step of the original replicas keeps its questions in forms no CV certifies: the advance never presses there."""
     # No CV field: a CV handed to a form would certify its owner, and this case is about the step whose owner nothing certifies.
-    page, context = journey(workday, fixture=fixture, answers=answers, before="\ndocument.querySelectorAll('input[type=file]').forEach((n) => n.remove());" if answers else "")
+    # Every menu of the second replica holds a fictitious answer, so only the forms' owner can hold the step back.
+    menus = ("\ndocument.querySelectorAll('button[aria-haspopup=listbox]').forEach((b) => { b.textContent = b.dataset.options.split('|')[0]; });"
+             "\ndocument.querySelectorAll('[data-automation-id=multiSelectContainer]').forEach((n) => n.insertAdjacentHTML('beforeend', '<div data-automation-id=selectedItem>LinkedIn</div>'));")
+    page, context = journey(workday, fixture=fixture, answers=[] if answers == "menus" else answers, before=menus if answers == "menus" else "\ndocument.querySelectorAll('input[type=file]').forEach((n) => n.remove());")
     try:
         page.wait("posted.some((m) => m.type === 'fill')", timeout=20, context=context)
         page.wait("Boolean(document.getElementById('mi-busqueda-panel'))", timeout=20)
@@ -727,8 +835,7 @@ def test_an_application_step_with_forms_of_its_own_is_filled_but_left_to_the_per
         assert page.eval("document.querySelector('input[name=firstName], input[id*=first i], input[data-automation-id*=firstName]').value") == "Ana"  # filled: the fictitious data went in
         read = page.eval("MiBusquedaForm.check()", context)
         assert (read["state"], read["reason"]) == ("help", "forms")  # the forms' owner is not identified
-        if not answers[1:] and answers:  # every question of this step has its answer: the panel really lists nothing, and only the forms' owner holds the press back
-            assert page.eval("MiBusquedaForm.pending()", context) == 0
+        assert page.eval("MiBusquedaForm.pending()", context) == 0  # every question of this step has its answer: the panel really lists nothing, and only the forms' owner holds the press back
         assert "Save and Continue" not in page.eval("window.clickLog")
     finally:
         page.close()

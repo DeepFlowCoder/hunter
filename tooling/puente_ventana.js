@@ -313,12 +313,9 @@
     if (!ended && confirmedAt && globalThis.HunterAvanzar && globalThis.HunterAvanzar.reviewed()) ended = true;
     return ended;
   };
-  let lastStep = "";  // the step on screen when the previous fill began
   async function fill(onlyEmpty = false) {
     const page = location.href;
     const stepAt = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.id() : "";  // the step on screen when this fill began
-    const reread = onlyEmpty && Boolean(stepAt) && stepAt === lastStep;  // the same step again: a question of it changed
-    lastStep = stepAt;
     if (stepAt && countedFor === null) countedFor = stepAt;  // a step seen titled owns what follows under a blank title
     epoch += 1;
     step += 1;
@@ -335,30 +332,39 @@
     const read = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.shape() : null;  // the questions this fill reads: a press waits if they change
     const readKey = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.questions() : null;
     const at = form.reading();
-    const answer = await native.postMessage({ type: "fill", fields: described });
+    const answer = await Promise.resolve(native.postMessage({ type: "fill", fields: described })).catch(() => null);  // a refused or failed ask is a refusal
     if (mine !== step) return { ok: false, quiet: true };  // a newer fill began: this answer is stale and touches nothing, not even the shared identity
+    // Review's end is noted first, so a refusal that follows it never takes that memory away.
+    endedAtReview();
     if (!answer || answer.quiet) {
       if (window === window.top) confirmedAt = "";  // a refusal of the newest fill takes the confirmation back (the ordinary watching of fields stays)
       return { ok: false, quiet: true };
     }
-    // Only the newest fill updates the permission, and it does so after Review's end is noted: one the door no longer identifies takes the confirmation back (the ordinary watching of fields stays).
-    endedAtReview();
+    // Only the newest fill updates the permission: one the door no longer identifies takes the confirmation back (the ordinary watching of fields stays).
     if (window === window.top && mine === step) confirmedAt = answer.ok && answer.vacancy && typeof answer.vacancy.page === "string" ? page : "";
     if (endedAtReview()) {
       // Review ended the journey: nothing is written or pressed, and the manual check stays on the panel.
+      if (window === window.top && answer.ok) form.identify(answer.vacancy, page);  // the manual check reads the confirmed page's identity; nothing is written
       if (window === window.top && answer.ok) show({ company: answer.company, title: answer.title, vacancy: answer.vacancy, filled: [], left: [], chosen: [], upload: null, noteUpload: null,
                                                        warnings: answer.warnings || [], check: form.check, notice: "Estás en Revisión: Hunter ya no escribe ni avanza. Comprueba y envía tú." });
       return { ok: false, quiet: true };  // what follows is the person's
     }
     await knownClick();
+    if (mine !== step) return { ok: false, quiet: true };
     if (!answer.ok) {
       // A click on record is what the panel keeps saying: a failed pass (a later step of a stepped form included) never replaces it with its error.
       if (unknownText) show({});
       else form.panel({ error: answer.error || "Hunter no respondió." });
       return { ok: false };
     }
-    const results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
-      { onlyEmpty, reread, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at, stop: endedAtReview });
+    let results;
+    try {
+      results = await form.apply(answer.fields, { resume: answer.file, note: answer.note_file },
+        { onlyEmpty, track: window === window.top, vacancy: answer.vacancy, page, windowOnly: true, handOff, reading: at, current: () => mine === step, stop: () => endedAtReview() || mine !== step });
+    } catch (error) {
+      if (window === window.top && mine === step) confirmedAt = "";  // a fill that failed gives no permission to read the step again
+      throw error;
+    }
     if (step !== mine) return { ok: false, quiet: true };  // another step began meanwhile: this one's summary and turn are over
     // "manual": the person put a file in that field themselves; it is neither Hunter's attachment nor a task left for them.
     const chosen = results.filter((r) => r.action === "file" && r.done === "manual");
@@ -376,7 +382,8 @@
     show({ ...summary, notice: stopLine && stopLine.id === stepAt ? stopLine.text : undefined, after: undefined, sending: undefined });
     const settled = answer.agente && window === window.top
       ? agent(summary, asked, page, mine).catch(() => { if (step === mine && form.panelOpen()) show(summary); }) : null;
-    return { ok: true, vacancy: answer.vacancy, page, done: settled, id: stepAt, read, readKey, pending: form.pending };
+    // `live`: this fill is still the newest and the request has not reached Review, so what it read still describes the step.
+    return { ok: true, vacancy: answer.vacancy, page, done: settled, id: stepAt, read, readKey, pending: () => form.pending() + form.owedCount(), live: () => step === mine && !endedAtReview() };
   }
 
   // The panel shows the step's last state with the files the person chose in pending fields moved from «Te tocan» to what they chose:
@@ -452,7 +459,7 @@
   // It takes the step address the server confirmed for this page, the questions this fill read and the step's pending questions after the agent's one turn.
   const advance = (result) => {
     if (result && result.ok && window === window.top && globalThis.HunterAvanzar) {
-      Promise.resolve(result.done).then(() => globalThis.HunterAvanzar.step({ vacancy: result.vacancy, page: result.page, id: result.id, read: result.read, pending: result.pending })).catch(() => null);
+      Promise.resolve(result.done).then(() => globalThis.HunterAvanzar.step({ vacancy: result.vacancy, page: result.page, id: result.id, read: result.read, pending: result.pending, live: result.live })).catch(() => null);
     }
     return result;
   };

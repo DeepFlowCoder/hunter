@@ -1196,6 +1196,12 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             if caso == "toca" {
                 // The step appears now and the person's trusted key follows at once, before the window's deferred fill has asked for anything.
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
+                // The window's own world records each fill request with the time it was made and whether it carries the step's First Name, so the
+                // order key → request is observed, not inferred from two intervals.
+                _ = await jsF("""
+                    globalThis.peticiones = []; const nativo = webkit.messageHandlers.hunter; const enviar = nativo.postMessage.bind(nativo);
+                    nativo.postMessage = (m) => { if (m && m.type === 'fill') peticiones.push({t: performance.now(), primero: (m.fields || []).some((c) => /first name/i.test(c.label || ''))}); return enviar(m); };
+                    """, mundo: VentanaFormulario.mundo)
                 _ = await jsF("window.mostrarPaso1()")
                 let tecla = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                              windowNumber: f.window.windowNumber, context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0)!
@@ -1216,6 +1222,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             } else {
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
                 registro["final"] = await estado()
+                if caso == "toca" { registro["peticiones"] = await jsF("JSON.stringify(globalThis.peticiones || null)", mundo: VentanaFormulario.mundo) }
                 if caso == "sin-cambio" {
                     // The picture of the notice beside «Comprobar ahora», kept in the scenario's folder for the visual check after the code review.
                     let ajuste = WKSnapshotConfiguration()

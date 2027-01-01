@@ -133,7 +133,7 @@
   // questions it read (`read`, from `shape()`), and a function giving the step's pending questions now. Returns "pressed", "stopped" or
   // "waiting" (the step is the person's to finish, or the next fill of a changed step decides). A page scrolled out of view is brought into it.
   async function step(call = {}) {
-    const { vacancy, page, id, read, pending } = call;
+    const { vacancy, page, id, read, pending, live } = call;
     if (halted) return "stopped";
     if (isReview()) { halted = true; reviewed = true; return "stopped"; }
     if (leaving && !(await leaving)) return "stopped";
@@ -142,7 +142,7 @@
     if (!id || stepId() !== id || !vacancy || typeof vacancy.page !== "string" || page !== location.href || !sameShape(read, shape())) return "waiting";
     // The bridge counts the person's touches by step, and what happened between two titles goes to the step that opens next: one made before this step's fill, or under a title that was still changing, counts too.
     const untouched = () => Boolean(bridge()) && bridge().touches(id) === 0;
-    const current = () => !halted && !isReview() && stepId() === id && location.href === page && !pressed.has(id) && untouched() && sameShape(read, shape());
+    const current = () => !halted && !isReview() && (typeof live !== "function" || live()) && stepId() === id && location.href === page && !pressed.has(id) && untouched() && sameShape(read, shape());
     const candidate = () => (current() && typeof pending === "function" && pending() === 0 && ready() ? advancing() : null);
     busy = true;
     let held = true;

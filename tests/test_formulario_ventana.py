@@ -670,10 +670,9 @@ def test_on_the_workday_replica_hunter_keeps_its_hands_off_another_vacancy_an_er
     if case == "toca":  # the key reached the page before anything of Hunter's was written in the step
         assert state["tecla"] == {"trusted": True, "primero": ""}, state
         assert state["orden"] == ["tecla", "llena"] and state["primero"] == "Ana", state  # the key first, then the fill's own write
-        # The step was shown just before the key, and the request that carried First Name can only have been made after the step was shown, which the window
-        # waits at least 600 ms for: the write came long after the key, so the key did not follow a request that had already asked.
-        times = state["tiempos"]
-        assert times["tecla"] - times["mostrado"] < 300 and times["llena"] - times["tecla"] > 300, state
+        # Every request the window made that carried the step's First Name was made after the key, observed in the window's own world.
+        asked = [p for p in json.loads(got["peticiones"]) if p["primero"]]
+        assert asked and all(p["t"] > state["tiempos"]["tecla"] for p in asked), got["peticiones"]
     if case == "sin-cambio":
         assert got["avisoImagen"] is True, got  # the picture of the notice was left for the visual check
     if case == "sin-menu":

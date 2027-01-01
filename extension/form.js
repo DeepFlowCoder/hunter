@@ -32,8 +32,8 @@
   const whose = (key) => { const s = of(key); return s.by === "person" ? `Lo cambiaste tú: ${s.ruled ? "ya no es tu regla." : "revísala."}` : "La página cambió esta respuesta: revísala tú."; };
   // The CV field the window's prefill filled is the one positive sign of the application's form; "many" is sticky (a later partial fill cannot tell which of two is the vacancy's).
   let application, applicationForm;
-  let lastKeys = new Set();  // the questions of the window's previous describe(), so the next one can tell which are new
-  let freshIds = new Set();  // the ids of this describe()'s questions that the previous one did not have
+  const askedOf = new WeakMap();  // a control -> the question it answered at the window's last describe() (`questionOf`)
+  const owed = new Map();  // a control the page reused for another question while it held an answer -> that question: the answer is the earlier one's and stays the person's to settle
   let entries = new Map();  // the last describe(): what scopeIds judges only when the form agent asks
   const decided = new Map(); // control -> the value it read right after the fill wrote it (only for the window, `track`)
   // What the fill decided for one control, bound to where it goes: the name it is sent under, the option value it chose and
@@ -247,20 +247,23 @@
       entries.set(entry.id, entry);
     }
     if (!windowOnly) return out;
-    const before = lastKeys;
-    lastKeys = new Set();
-    freshIds = new Set();
     for (const entry of out) {
       const seen = read(controls.get(entry.id));
       readings.set(entry.id, seen);
-      lastKeys.add(seen.key);
-      if (!before.has(seen.key)) freshIds.add(entry.id);
       of(seen.key).last = stateOf(controls.get(entry.id));
       // A named group is offered as the page has it, wherever its members sit: hidden and other-form members count for «exactly one».
       if (Array.isArray(controls.get(entry.id)) && seen.peers.length > 1 && seen.peers[0].name) entry.options = seen.usable;
     }
     // A rule needs the page's application form to be certain: every described control sits in one and the same form, so the
     // address the door checked is that form's. Two forms (an alerts form beside it) or controls in none: nothing is written.
+    // Menus that keep their selection are not described, but a reworded one still holds the earlier question's answer.
+    const held = [...out.map((entry) => [realControls(controls.get(entry.id))[0], answered(controls.get(entry.id))]), ...wd.buttons().map((b) => [b, true])];
+    for (const [el, has] of held) {
+      if (!el) continue;
+      const [now, was] = [questionOf(el), askedOf.get(el)];
+      askedOf.set(el, now);
+      if (was !== undefined && was !== now && has) owed.set(el, now);
+    }
     const forms = new Set(out.flatMap((entry) => realControls(controls.get(entry.id)).map((el) => el.form)));
     [appForm, appPage] = [forms.size === 1 && !forms.has(null) ? [...forms][0] : null, forms.size === 1 && forms.has(null)];
     appAction = appForm && appForm.getAttribute("action");
@@ -335,6 +338,8 @@
   function edited(event) {
     const hit = event.target;
     if (!(hit instanceof Element) || writingNow.some((el) => el === hit || el.contains(hit))) return;
+    // The person's own input on a control that holds an earlier question's answer settles it (a click only on a button, which sends no input).
+    if (event.isTrusted) for (const el of owed.keys()) if ((el === hit || el.contains(hit)) && (event.type !== "click" || el instanceof HTMLButtonElement)) owed.delete(el);
     for (const [id, target] of controls) {
       for (const el of realControls(target)) {
         if (el === hit || el.contains(hit)) {
@@ -659,7 +664,7 @@
   // candidate for the application form (a cover letter never is). vacancy: the application addresses the app knows for the
   // chosen vacancy. page: the address the plan was asked for; navigating while pending ends the reading. onlyEmpty (a
   // step that appeared later): controls already answered are skipped.
-  async function apply(decisions, files, { onlyEmpty = false, reread = false, track = false, vacancy: given, page = location.href, windowOnly = false, stop = () => false, strict = false, handOff, reading: at } = {}) {
+  async function apply(decisions, files, { onlyEmpty = false, track = false, current: live = () => true, vacancy: given, page = location.href, windowOnly = false, stop = () => false, strict = false, handOff, reading: at } = {}) {
     const replaced = () => at !== undefined && at !== reading;  // a plan belongs to the reading that asked for it
     const results = [];
     const [attached, pass] = [new Map(), {}];  // pass.taken: the person took a Workday box over during this pass
@@ -686,11 +691,22 @@
             }
             continue;
           }
+          const anchor = target ? realControls(target)[0] : null;
           if (answered(target)) {
-            // A question reworded within its step (reread): an answer still in the reused field is the earlier question's unless it is what this one's saved answer says, so it is left to the person.
-            if (reread && freshIds.has(d.id) && !(d.action === "fill" && shownAnswer(target) === d.value)) results.push({ ...d, key, done: false, note: "La pregunta cambió y el campo conserva una respuesta: revísala tú." });
+            // A control the page reused for another question: the answer it holds is the earlier question's unless it is what this one's saved answer says, so it stays with the person, on every later reading too.
+            if (owed.has(anchor)) {
+              if (d.action === "fill" && shownAnswer(target) === d.value) owed.delete(anchor);
+              else results.push({ ...d, key, done: false, note: "La pregunta cambió y el campo conserva una respuesta: revísala tú." });
+            }
             continue;
           }
+          owed.delete(anchor);
+        }
+        // The question is the one described: a control the page changed to another while Hunter waited is never written.
+        const asked = windowOnly && d.action !== "leave" && target ? realControls(target)[0] : null;
+        if (asked && askedOf.has(asked) && questionOf(asked) !== askedOf.get(asked)) {
+          results.push({ ...d, key, done: false, note: "La pregunta cambió mientras Hunter trabajaba: revísala tú." });
+          continue;
         }
         if (wd.type(target) !== (["listbox", "prompt"].find((t) => t === (entries.get(d.id) || {}).type) || "")) { results.push({ ...d, key, done: false }); continue; }  // the page reused the control for another kind
         if (wd.isMenu(target) && answered(target)) continue;
@@ -729,7 +745,7 @@
         vacancy = unsure ? undefined : given;
         applicationPage = unsure ? undefined : page;
       }
-      if (track && windowOnly) [pageVacancy, pagePage] = win.onPage([], given, page) ? [given, page] : [undefined, undefined];
+      if (track && windowOnly && live()) identify(given, page);  // a newer fill's identity is never put back
     }
     // Only an answer that still shows the rule's option, after every write of this pass, is listed as done and kept as the rule's.
     for (const r of results) {
@@ -741,6 +757,11 @@
       else { r.done = false; unmark(target); }
     }
     return results;
+  }
+
+  // The step's page and vacancy the manual check reads: nothing is written or counted by this.
+  function identify(given, page) {
+    [pageVacancy, pagePage] = win.onPage([], given, page) ? [given, page] : [undefined, undefined];
   }
 
   // A button pair's selection changed by the page itself after Hunter's write (the person's own press reaches edited first), or a Workday list's answer changed from its list (drawn outside the button, so edited() never sees it: the person's when they opened the list themself), leaves the rule's mark and row; this only reads the selection and never answers again.
@@ -774,8 +795,11 @@
     let timer = 0;
     let runs = 0;
     const recheck = () => {
+      // The window's reading is scheduled, not debounced: a page that keeps changing some other text still gets its questions read.
+      if (questions && timer) return;
       clearTimeout(timer);
       timer = setTimeout(async () => {
+        timer = 0;
         const now = signature();
         if (!differs(now, last) || !present() || runs >= 20) return;
         runs += 1;
@@ -795,7 +819,7 @@
     // A step may be swapped by adding nodes or by showing hidden ones.
     // The window also watches the signals a question is read from: a text node's content and the attributes that name a control.
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: Boolean(questions),
-                                      attributeFilter: ["hidden", "style", "class", "aria-hidden", ...(questions ? ["aria-label", "aria-labelledby", "title", "placeholder"] : [])] });
+                                      attributeFilter: ["hidden", "style", "class", "aria-hidden", ...(questions ? ["aria-label", "aria-labelledby", "title", "placeholder", "label"] : [])] });
     if (differs(signature(), last)) recheck();
     return () => observer.disconnect();
   }
@@ -1045,5 +1069,5 @@
     get applicationForm() { return applicationForm; }, get applicationPage() { return applicationPage; }, get vacancy() { return vacancy; }, get pageVacancy() { return pageVacancy; }, get pagePage() { return pagePage; }, wd,
     get decided() { return decided; }, typedIn, digests, labelOf, EDITABLE, IGNORE, PAGE_ERRORS, SKIP, YES_NO, agentSafe, alone, answered, clean, common, nearby, norm, optionLabel, ownLabelText, quietText, seen, usable, visible }) : { expose: {} };
 
-  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, pending: pendingCount, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, questionOf, update, targetOf: (id) => controls.get(id) });
+  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, pending: pendingCount, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, questionOf, identify, owedCount: () => [...owed.keys()].filter((el) => el.isConnected && visible(el)).length, update, targetOf: (id) => controls.get(id) });
 })();
