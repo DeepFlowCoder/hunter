@@ -669,6 +669,7 @@ def test_on_the_workday_replica_hunter_keeps_its_hands_off_another_vacancy_an_er
     assert got["lleno"], got  # the fill ran and the abstention was observed, not merely no click
     if case == "toca":  # the key reached the page before anything of Hunter's was written in the step
         assert state["tecla"] == {"trusted": True, "primero": ""}, state
+        assert state["orden"] == ["tecla", "llena"] and state["primero"] == "Ana", state  # the key first, then the fill's own write: a request made after it
     if case == "sin-cambio":
         assert got["avisoImagen"] is True, got  # the picture of the notice was left for the visual check
     if case == "sin-menu":

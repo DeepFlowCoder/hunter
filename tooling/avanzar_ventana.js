@@ -48,19 +48,10 @@
 
   // The questions of the step on screen: the fill reads them, and a press is made only while they are the same.
   const QUESTIONS = "input:not([type=hidden]), select, textarea, button, [role=radio], [role=checkbox], [role=combobox]";
-  // A field's label is part of the question (a renamed question with the same input is another one); a button's name carries its answer, so only the node counts.
-  // The question a button answers (a Yes/No pair's): its group's name, else the text beside it in the nearest ancestor that has any besides buttons.
-  // When it changes, the question is another one; the fill reads the same text (`nearby` in form.js).
-  const groupOf = (n) => {
-    const g = n.closest("fieldset, [role=group], [role=radiogroup]");
-    if (g && (labelOf(g) || (g.querySelector("legend") || {}).textContent)) return labelOf(g) || words(g.querySelector("legend").textContent);
-    for (let up = n.parentElement; up && up !== document.body; up = up.parentElement) {
-      const text = words([...up.childNodes].filter((c) => !(c instanceof Element && (c.tagName === "BUTTON" || c.querySelector("button")))).map((c) => c.textContent).join(" "));
-      if (text) return text;
-    }
-    return "";
-  };
-  const shape = () => [...document.querySelectorAll(QUESTIONS)].filter(visible).map((n) => [n, n instanceof HTMLButtonElement ? groupOf(n) : labelOf(n)]);
+  // Each question is read as the fill reads it (`MiBusquedaForm.questionOf`): a renamed question with the same control is another one.
+  const nameOf = (n) => { const form = globalThis.MiBusquedaForm; return form && typeof form.questionOf === "function" ? words(form.questionOf(n)) : labelOf(n); };
+  const shape = () => [...document.querySelectorAll(QUESTIONS)].filter((n) => visible(n) && !n.closest("#mi-busqueda-panel")).map((n) => [n, nameOf(n)]);
+  const questions = () => shape().map(([, label]) => label).join("\n");
   const sameShape = (a, b) => Array.isArray(a) && a.length === b.length && a.every(([node, label], i) => node === b[i][0] && label === b[i][1]);
 
   // Whether the step reads complete: `MiBusquedaForm.check` (the rules of «Comprobar ahora», which identify the step by the address the
@@ -134,6 +125,7 @@
   const pressed = new Set();
   const stop = (line) => { halted = true; if (bridge() && line) bridge().note(line); };
   // The journey ends the moment Review is seen, even if an editable step opens again after it: sending and editing from there are the person's.
+  if (isReview()) { halted = true; reviewed = true; }  // a request that already shows Review when it opens
   new MutationObserver(() => { if (isReview()) { halted = true; reviewed = true; } })
     .observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "style", "class", "aria-hidden"] });
 
@@ -187,5 +179,5 @@
     }
   }
 
-  globalThis.HunterAvanzar = Object.freeze({ step, id: stepId, has: (id) => Boolean(id) && allTitles().includes(id), shape, reviewed: () => reviewed });
+  globalThis.HunterAvanzar = Object.freeze({ step, id: stepId, questions, has: (id) => Boolean(id) && allTitles().includes(id), shape, reviewed: () => reviewed });
 })();

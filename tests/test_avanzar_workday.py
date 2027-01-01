@@ -320,7 +320,7 @@ globalThis.webkit = {messageHandlers: {hunter: {postMessage: async (m) => {
     const answer = await (await fetch('/decide', {method: 'POST', body: JSON.stringify({fields: m.fields, own: location.origin + location.pathname + location.search})})).json();
     return {ok: true, company: 'Example Co', title: 'Synthetic', warnings: [], ...answer, file: globalThis.cv};
   }
-  if (m.type === 'attach') { await new Promise((r) => setTimeout(r, 1500)); return {handed: false}; }  // the window's own picker is not there: form.js would make the file itself
+  if (m.type === 'attach') { await new Promise((r) => setTimeout(r, 1500)); return globalThis.attachAnswer || {handed: false}; }  // the window's own picker is not there: form.js would make the file itself
   return {quiet: true};
 }}}};"""
 
@@ -580,6 +580,60 @@ def test_a_cv_being_handed_over_when_review_appears_is_not_written_into_the_fiel
         page.close()
 
 
+def test_a_cv_the_window_confirmed_is_not_written_by_the_form_script_when_review_appears_while_it_waits_for_the_file_event(workday):
+    cv = "globalThis.cv = {name: 'CV_Ana.pdf', data: btoa('%PDF-1.4 x')}; globalThis.attachAnswer = {handed: true}; document.getElementById('step1').insertAdjacentHTML('beforeend', '<div><label for=cvfile>Resume/CV</label><input id=cvfile type=file data-automation-id=file-upload-input-ref></div>');"
+    page, context = journey(workday, before="\n" + cv)
+    try:
+        page.wait("posted.some((m) => m.type === 'attach')", timeout=30, context=context)
+        settle(page, 1.8)  # the window answered (no file event follows) and the bridge waits for it
+        page.eval("document.getElementById('step3').hidden = false; document.getElementById('step1').hidden = true")
+        settle(page, 3)
+        assert page.eval("document.getElementById('cvfile').files.length") == 0
+    finally:
+        page.close()
+
+
+def test_a_request_that_already_shows_review_when_it_opens_is_not_filled(workday):
+    page, context = journey(workday, before="\ndocument.getElementById('step3').hidden = false;")  # Review is on screen beside an editable field
+    try:
+        settle(page, 3)
+        assert page.eval("document.getElementById('first').value") == "" and page.eval("window.clickLog") == []
+    finally:
+        page.close()
+
+
+def test_a_late_answer_the_door_no_longer_identifies_does_not_write_into_a_step_reopened_from_review(workday):
+    page, context = journey(workday, answers=[("Are you age 18 or over?", "Yes")])
+    try:
+        page.wait("Boolean(document.getElementById('mi-busqueda-panel'))", timeout=20)
+        press_key(page)  # the person has this step: nothing is pressed
+        ASKED["logical"] = OTHER + "/apply/autofillWithResume"  # the door will not identify the next answer
+        page.eval("""globalThis.slow = true; document.getElementById('first').value = '';
+          document.getElementById('step1').insertAdjacentHTML('beforeend', '<div><label for=extra>Preferred Name</label><input id=extra type=text></div>');
+          setTimeout(() => { document.getElementById('step1').hidden = true; document.getElementById('step3').hidden = false; }, 900);
+          setTimeout(() => { document.getElementById('step3').hidden = true; document.getElementById('step1').hidden = false; }, 1300);""", context)
+        page.wait("posted.filter((m) => m.type === 'fill').length === 2", timeout=20, context=context)
+        settle(page, 4)
+        assert page.eval("document.getElementById('first').value") == ""
+    finally:
+        ASKED["logical"] = POSTING + "/apply/autofillWithResume"
+        page.close()
+
+
+@pytest.mark.parametrize("answers, presses", [([("Are you age 18 or over?", "Yes"), ("Are you age 21 or over?", "Yes")], 2), ([("Are you age 18 or over?", "Yes")], 1)])
+def test_a_question_reworded_while_the_step_is_filled_is_read_again_and_pressed_only_with_its_own_answer(workday, answers, presses):
+    reword = """
+{const post = webkit.messageHandlers.hunter.postMessage; let fills = 0;
+ webkit.messageHandlers.hunter.postMessage = async (m) => { const r = await post(m); if (m.type === 'fill' && ++fills === 2) document.getElementById('age-question').textContent = 'Are you age 21 or over?*'; return r; };}"""
+    page, context = journey(workday, answers=answers, before=reword)
+    try:
+        settle(page, 12)
+        assert len([c for c in page.eval("window.clickLog") if c.startswith("Save")]) == presses
+        assert page.eval("age.textContent") == ("Yes" if presses == 2 else "Select One")
+    finally:
+        page.close()
+
+
 @pytest.mark.parametrize("fixture", ["workday.html", "workday-menus.html"])
 def test_an_application_step_with_forms_of_its_own_is_filled_but_left_to_the_person(workday, fixture):
     """The first step of the original replicas keeps its questions in forms no CV certifies: the advance never presses there."""
@@ -589,14 +643,18 @@ def test_an_application_step_with_forms_of_its_own_is_filled_but_left_to_the_per
         page.wait("posted.some((m) => m.type === 'fill')", timeout=20, context=context)
         settle(page, 4)
         assert page.eval("document.querySelector('input[name=firstName], input[id*=first i], input[data-automation-id*=firstName]').value") == "Ana"  # filled: the fictitious data went in
-        assert page.eval("MiBusquedaForm.check().state", context) == "help"  # what holds the press back is the forms' unidentified owner
+        read = page.eval("MiBusquedaForm.check()", context)
+        assert (read["state"], read["reason"]) == ("help", "forms")  # the forms' owner is not identified
+        # With nothing pending the forms' owner alone still holds the press back (the only reason left once the person's own questions are out of the way).
+        pressed = page.eval("HunterAvanzar.step({id: HunterAvanzar.id(), vacancy: {page: location.href}, page: location.href, read: HunterAvanzar.shape(), pending: () => 0})", context, wait=True)
+        assert pressed == "waiting"
         assert "Save and Continue" not in page.eval("window.clickLog")
     finally:
         page.close()
 
 
 def test_a_yes_no_question_reworded_while_the_press_waits_is_not_pressed(workday):
-    page, context = load(workday, before="document.getElementById('input-5').insertAdjacentHTML('afterend', '<div id=q><span>Any gaps in work?</span><button type=button>Yes</button><button type=button>No</button></div>')")
+    page, context = load(workday, before="document.getElementById('input-5').insertAdjacentHTML('afterend', '<div id=q><span class=question>Any gaps in work?</span><button type=button>Yes</button><button type=button>No</button></div>')")
     try:
         page.eval("setTimeout(() => { document.querySelector('#q span').textContent = 'Any relatives here?'; }, 200)")
         assert step(page, context) == "waiting" and page.eval("window.clickLog") == []

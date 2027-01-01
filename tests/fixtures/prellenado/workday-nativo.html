@@ -45,7 +45,9 @@ window.volverAEditar = () => show(2);
 if (window.CASO === "toca") {
   document.getElementById("step1").hidden = true;
   window.mostrarPaso1 = () => show(1);
-  document.addEventListener("keydown", (e) => { window.tecla = { trusted: e.isTrusted, primero: document.getElementById("first").value }; }, true);
+  window.orden = [];  // what reached the page, in order: the person's key, then Hunter's write of the step's first field
+  document.addEventListener("keydown", (e) => { window.tecla = { trusted: e.isTrusted, primero: document.getElementById("first").value }; window.orden.push("tecla"); }, true);
+  document.getElementById("first").addEventListener("input", (e) => { if (!e.isTrusted && window.orden[window.orden.length - 1] !== "llena") window.orden.push("llena"); });
 }
 document.getElementById("submit").addEventListener("click", () => { window.submitted += 1; });
 if (window.CASO === "error") document.getElementById("step1").insertAdjacentHTML("beforeend", '<div data-automation-id="errorMessage">The field First Name is required</div>');

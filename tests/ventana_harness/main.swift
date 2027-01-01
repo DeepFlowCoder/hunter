@@ -1191,7 +1191,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             // received, the clicks that reached it, how far it got and what was sent. The abstention cases change the page or the person.
             let caso = entorno["HUNTER_AVANZA_CASO"] ?? "dos-avances"
             func estado() async -> String {
-                await jsF("JSON.stringify({paso: window.paso, tecla: window.tecla || null, clicks: window.clickLog, enviado: window.submitted, subidas: window.uploads, primero: document.getElementById('first').value, genero: document.getElementById('gender').textContent})")
+                await jsF("JSON.stringify({paso: window.paso, tecla: window.tecla || null, orden: window.orden || null, clicks: window.clickLog, enviado: window.submitted, subidas: window.uploads, primero: document.getElementById('first').value, genero: document.getElementById('gender').textContent})")
             }
             if caso == "toca" {
                 // The step appears now and the person's trusted key follows at once, before the window's deferred fill has asked for anything.

@@ -284,6 +284,15 @@
       sends: given ? Boolean(form) && !win.buttonsOf(form, given).some((b) => b.elsewhere) : null };
   }
 
+  // The question a visible control answers, read as describe() reads it (a menu, a radio group, a Yes/No pair of buttons or a field),
+  // for avanzar_ventana.js to compare a step's questions between the fill and its press.
+  function questionOf(el) {
+    if (wd.isDropdown(el)) return wd.label(el);
+    if (el instanceof HTMLInputElement && el.type === "radio") return groupLabel(peersOf(el), true);
+    if (el instanceof HTMLButtonElement && el.parentElement && YES_NO.test(clean(el.textContent))) return nearby(el.parentElement, [...el.parentElement.querySelectorAll("button")]);
+    return labelOf(el, true);
+  }
+
   const sameList = (a, b) => a.length === b.length && a.every((el, i) => el === b[i]);
 
   // Every radio or checkbox the page has under the group's name and type, in any form: the group as the browser sees it.
@@ -731,36 +740,46 @@
 
   // Multi-step forms (Workday): when the page swaps in another step, call back
   // so it fills too. Watching never presses: in the form window only avanzar_ventana.js presses a Workday step; the extension leaves it to the person.
-  function watchSteps(callback, { titled = () => false } = {}) {
+  function watchSteps(callback, { titled = () => false, questions = null, baseline = null } = {}) {
     const fields = () => [...document.querySelectorAll("input, select, textarea, button[aria-haspopup=listbox]")]
       .filter((el) => el.type !== "hidden" && visible(el) && (!(el instanceof HTMLButtonElement) || wd.isDropdown(el)))
       .map((el) => wd.signature(el) ?? (el.getAttribute("data-automation-id") || el.name || el.id)).join("|");
     // The window only: a step that reuses the same controls has its own title, compared between two readings made while the confirmed page lasts.
     const titles = () => (titled() ? [...document.querySelectorAll("h1, h2")].filter(visible).map((n) => n.textContent.trim()).join("/") : null);
-    const signature = () => ({ fields: fields(), titles: titles() });
-    const differs = (a, b) => a.fields !== b.fields || (a.titles !== null && b.titles !== null && a.titles !== b.titles);
+    // The window only: the questions' own text as the fill reads it (`questions`), so a reworded question in the same step is read again.
+    const signature = () => ({ fields: fields(), titles: titles(), questions: questions ? questions() : null });
+    const differs = (a, b) => a.fields !== b.fields || (a.titles !== null && b.titles !== null && a.titles !== b.titles)
+      || (a.questions !== null && b.questions !== null && a.questions !== b.questions);
     // The window has already confirmed the role's own Workday page, so a step with a single question is a form too.
     const present = () => hasForm() || (titled() && [...document.querySelectorAll("input:not([type=hidden]), textarea, select")].some(visible));
     let last = signature();
+    // What the first fill read is the baseline: a question that changed while that fill ran is read again.
+    if (baseline !== null && questions) last.questions = baseline;
     let timer = 0;
     let runs = 0;
-    const observer = new MutationObserver(() => {
+    const recheck = () => {
       clearTimeout(timer);
       timer = setTimeout(async () => {
         const now = signature();
         if (!differs(now, last) || !present() || runs >= 20) return;
         runs += 1;
         last = now;
+        let done = null;
         try {
-          await callback();
+          done = await callback();
         } finally {
           last = signature();
+          // The window's fill says which questions it read: one reworded while it ran is read again.
+          if (done && questions && typeof done.readKey === "string") last.questions = done.readKey;
+          if (differs(signature(), last)) recheck();
         }
       }, 600);
-    });
+    };
+    const observer = new MutationObserver(recheck);
     // A step may be swapped by adding nodes or by showing hidden ones.
     observer.observe(document.body, { childList: true, subtree: true, attributes: true,
                                       attributeFilter: ["hidden", "style", "class", "aria-hidden"] });
+    if (differs(signature(), last)) recheck();
     return () => observer.disconnect();
   }
 
@@ -1009,5 +1028,5 @@
     get applicationForm() { return applicationForm; }, get applicationPage() { return applicationPage; }, get vacancy() { return vacancy; }, get pageVacancy() { return pageVacancy; }, get pagePage() { return pagePage; }, wd,
     get decided() { return decided; }, typedIn, digests, labelOf, EDITABLE, IGNORE, PAGE_ERRORS, SKIP, YES_NO, agentSafe, alone, answered, clean, common, nearby, norm, optionLabel, ownLabelText, quietText, seen, usable, visible }) : { expose: {} };
 
-  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, pending: pendingCount, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, update, targetOf: (id) => controls.get(id) });
+  globalThis.MiBusquedaForm = Object.freeze({ ...win.expose, pending: pendingCount, describe, reading: () => reading, apply, mark, panel, panelOpen, hasForm, press, watchSteps, questionOf, update, targetOf: (id) => controls.get(id) });
 })();

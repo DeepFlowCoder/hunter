@@ -228,7 +228,9 @@
     // A file the page announced itself is attributed to nobody: it stays, and stays pending.
     const outcome = () => {
       if (state.occupied) unsure = true;
-      const result = state.manual ? "manual" : state.cancelled ? "held" : took ? (confirmed ? true : "manual") : choosing || unsure ? "held" : false;
+      if (!took && input.files.length > 0) unsure = true;  // a file is in the field that nothing here put there
+      let result = state.manual ? "manual" : state.cancelled ? "held" : took ? (confirmed ? true : "manual") : choosing || unsure ? "held" : false;
+      if (result === false && endedAtReview()) result = "held";  // Review ended the journey: form.js never writes its own copy
       // Anything but Hunter's own delivery or a plain failure means the person (or the page) is at the field: the turn of the step that
       // asked ends there, never that of a later step this slow answer outlived.
       if (result !== true && result !== false && step === at) {
@@ -305,7 +307,12 @@
   }
 
   let confirmedAt = "";  // the address of the last fill the server confirmed as the chosen application's step
-  const endedAtReview = () => Boolean(confirmedAt) && Boolean(globalThis.HunterAvanzar) && globalThis.HunterAvanzar.reviewed();
+  // Review ends the confirmed request's journey for good: a later answer, or a later fill that the door no longer identifies, never reopens it.
+  let ended = false;
+  const endedAtReview = () => {
+    if (!ended && confirmedAt && globalThis.HunterAvanzar && globalThis.HunterAvanzar.reviewed()) ended = true;
+    return ended;
+  };
   async function fill(onlyEmpty = false) {
     const page = location.href;
     const stepAt = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.id() : "";  // the step on screen when this fill began
@@ -323,11 +330,13 @@
     stopWhy = null;
     const described = form.describe({ windowOnly: true });
     const read = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.shape() : null;  // the questions this fill reads: a press waits if they change
+    const readKey = globalThis.HunterAvanzar ? globalThis.HunterAvanzar.questions() : null;
     const at = form.reading();
     const answer = await native.postMessage({ type: "fill", fields: described });
     if (!answer || answer.quiet) return { ok: false, quiet: true };
-    // The latest fill decides: one the door no longer identifies takes the confirmation back (the ordinary watching of fields stays).
-    if (window === window.top) confirmedAt = answer.ok && answer.vacancy && typeof answer.vacancy.page === "string" ? page : "";
+    // Only the newest fill updates the permission, and it does so after Review's end is noted: one the door no longer identifies takes the confirmation back (the ordinary watching of fields stays).
+    endedAtReview();
+    if (window === window.top && mine === step) confirmedAt = answer.ok && answer.vacancy && typeof answer.vacancy.page === "string" ? page : "";
     if (endedAtReview()) return { ok: false, quiet: true };  // Review came while this answer waited: what follows is the person's
     await knownClick();
     if (!answer.ok) {
@@ -355,7 +364,7 @@
     show({ ...summary, notice: stopLine && stopLine.id === stepAt ? stopLine.text : undefined, after: undefined, sending: undefined });
     const settled = answer.agente && window === window.top
       ? agent(summary, asked, page, mine).catch(() => { if (step === mine && form.panelOpen()) show(summary); }) : null;
-    return { ok: true, vacancy: answer.vacancy, page, done: settled, id: stepAt, read, pending: form.pending };
+    return { ok: true, vacancy: answer.vacancy, page, done: settled, id: stepAt, read, readKey, pending: form.pending };
   }
 
   // The panel shows the step's last state with the files the person chose in pending fields moved from «Te tocan» to what they chose:
@@ -448,7 +457,8 @@
       if (!result.ok) trySend().catch(() => null);
       if (result.ok && /(^|\.)myworkdayjobs\.com$/.test(location.hostname)) {
         // A title or a lone question is a step of its own only on the top frame's confirmed page (the latest fill's), for as long as that page is the one showing.
-        form.watchSteps(() => (endedAtReview() ? null : fill(true).then(advance, () => null)), { titled: () => Boolean(confirmedAt) && location.href === confirmedAt });
+        form.watchSteps(() => (endedAtReview() ? null : fill(true).then(advance, () => null)), { titled: () => Boolean(confirmedAt) && location.href === confirmedAt,
+          questions: () => (globalThis.HunterAvanzar && confirmedAt && location.href === confirmedAt ? globalThis.HunterAvanzar.questions() : null), baseline: result.readKey });
       }
       if (result.ok) { wasFilled = true; advance(result); trySend().catch(() => null); }
     }, () => { trySend().catch(() => null); });
