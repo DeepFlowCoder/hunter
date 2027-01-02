@@ -30,20 +30,29 @@ final class ShareViewController: UIViewController {
 final class ShareModel {
     enum State: Equatable {
         case sending
+        case asking(RoleAsk)
         case done(ShareOutcome)
     }
 
     var state = State.sending
+    private var item = SharedItem(url: nil, text: nil)
 
     func send(providers: [NSItemProvider]) async {
-        state = .done(await outcome(providers))
+        item = await Self.read(providers)
+        await deliver(role: nil)
     }
 
-    private func outcome(_ providers: [NSItemProvider]) async -> ShareOutcome {
-        let item = await Self.read(providers)
-        guard !item.isEmpty else { return .nothingToSend }
-        guard let paired = PairedMac.paired() else { return .notPaired }
-        return await ShareRequest.send(item, endpoint: paired.endpoint, key: paired.key)
+    /// «Guardar» on the two fields: the same share again, now with the Puesto and Empresa the person confirmed.
+    func confirm(_ role: RoleAsk) async {
+        state = .sending
+        await deliver(role: role)
+    }
+
+    private func deliver(role: RoleAsk?) async {
+        guard !item.isEmpty else { return state = .done(.nothingToSend) }
+        guard let paired = PairedMac.paired() else { return state = .done(.notPaired) }
+        let outcome = await ShareRequest.send(item, role: role, endpoint: paired.endpoint, key: paired.key)
+        if let ask = outcome.ask { state = .asking(ask) } else { state = .done(outcome) }
     }
 
     private static func read(_ providers: [NSItemProvider]) async -> SharedItem {
@@ -66,6 +75,7 @@ final class ShareModel {
 struct ShareView: View {
     let model: ShareModel
     let finish: () -> Void
+    @State private var role = RoleAsk(puesto: "", empresa: "")
 
     var body: some View {
         VStack(spacing: 16) {
@@ -74,6 +84,23 @@ struct ShareView: View {
             case .sending:
                 ProgressView()
                 Text("Mandando a Hunter…").accessibilityIdentifier("share-sending")
+            case .asking(let ask):
+                Text("Confirma el puesto y la empresa para guardarla.")
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("share-ask")
+                TextField("Puesto", text: $role.puesto)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("share-puesto")
+                TextField("Empresa", text: $role.empresa)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("share-empresa")
+                Button("Guardar") { Task { await model.confirm(role) } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!role.isComplete)
+                    .accessibilityIdentifier("share-save")
+                Button("Cancelar", action: finish)
+                    .accessibilityIdentifier("share-cancel")
+                    .onAppear { role = ask }
             case .done(let outcome):
                 Image(systemName: outcome.saved ? "checkmark.circle.fill" : "exclamationmark.circle")
                     .font(.largeTitle)

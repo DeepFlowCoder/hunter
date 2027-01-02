@@ -99,24 +99,55 @@ def test_a_linkedin_job_is_saved_with_its_text_and_linkedin_is_never_requested(r
     assert LONG_TEXT in open(row["jd_path"], encoding="utf-8").read()
 
 
-@pytest.mark.parametrize("text", ["Backend Engineer en Nuevo Co", "Mira esta vacante en LinkedIn",
-                                  "Check out this job at Nuevo Co: Backend Engineer"])
-def test_a_short_linkedin_share_never_names_a_role_from_its_sentence_and_saves_nothing(running, text):
+SHORT = [("Backend Engineer en Nuevo Co", ("Backend Engineer", "Nuevo Co")),
+         ("Mira esta vacante en LinkedIn", ("Mira esta vacante", "LinkedIn")),
+         ("Check out this job at Nuevo Co: Backend Engineer", ("Check out this job", "Nuevo Co: Backend Engineer")),
+         ("Mira esta vacante", ("", "")), ("", ("", ""))]
+ASK = "Confirma el puesto y la empresa para guardarla."
+SAVED_BARE = "Guardada. Nuevo Co usa su propia página: compártela desde «Solicitar»."
+JOB = "https://www.linkedin.com/jobs/view/7700000001/"
+
+
+@pytest.mark.parametrize("text,guess", SHORT)
+def test_a_short_linkedin_share_asks_for_puesto_and_empresa_and_saves_nothing_until_confirmed(running, text, guess):
     _, _, got = pair(running)
     calls = serve(running, {})
     before = roles(running)
     status, answer = share(running, got, {"url": LINKEDIN, "text": text})
-    assert (status, answer) == (422, {"ok": False, "mensaje": "Faltan datos de la vacante: abre Hunter y pega su descripción."})
+    assert (status, answer) == (422, {"ok": False, "mensaje": ASK, "pide": {"puesto": guess[0], "empresa": guess[1]}})
     assert not asked_linkedin(calls) and roles(running) == before
 
 
-def test_a_linkedin_address_that_names_no_role_asks_for_the_data_and_saves_nothing(running):
+@pytest.mark.parametrize("text,guess", SHORT)
+def test_every_short_linkedin_share_ends_with_exactly_one_saved_role_even_when_sent_again(running, text, guess):
     _, _, got = pair(running)
     calls = serve(running, {})
     before = roles(running)
-    status, answer = share(running, got, {"url": LINKEDIN, "text": "Mira esta vacante"})
-    assert (status, answer) == (422, {"ok": False, "mensaje": "Faltan datos de la vacante: abre Hunter y pega su descripción."})
-    assert not asked_linkedin(calls) and roles(running) == before
+    body = {"url": LINKEDIN, "text": text, "puesto": "Backend Engineer", "empresa": "Nuevo Co"}
+    assert share(running, got, body) == (200, {"ok": True, "mensaje": SAVED_BARE})
+    assert share(running, got, body) == (200, {"ok": True, "mensaje": SAVED_BARE})
+    assert not asked_linkedin(calls) and [k for (k,) in roles(running) if (k,) not in before] == [JOB]
+    row = app_core.find_row(JOB, running.targets)
+    assert (row["title"], row["company"], row["jd_path"] or "") == ("Backend Engineer", "Nuevo Co", "")
+
+
+def test_the_official_page_shared_later_joins_the_role_a_short_linkedin_share_saved(running):
+    _, _, got = pair(running)
+    serve(running, {PAGE: posting()})
+    before = roles(running)
+    body = {"url": LINKEDIN, "text": "Mira esta vacante", "puesto": "Program Lead", "empresa": "Fictional Co"}
+    assert share(running, got, body)[1]["mensaje"].startswith("Guardada. Fictional Co usa su propia página")
+    assert share(running, got, {"url": PAGE}) == (200, {"ok": True, "mensaje": "Lista en Decidir."})
+    key, = [k for (k,) in roles(running) if (k,) not in before]
+    assert DESCRIPTION in open(app_core.find_row(key, running.targets)["jd_path"], encoding="utf-8").read()
+
+
+def test_a_long_linkedin_share_that_names_no_role_asks_for_the_fields_and_keeps_its_text(running):
+    _, _, got = pair(running)
+    serve(running, {})
+    assert share(running, got, {"url": LINKEDIN, "text": LONG_TEXT + " " + LONG_TEXT})[1]["pide"] == {"puesto": "", "empresa": ""}
+    body = {"url": LINKEDIN, "text": LONG_TEXT + " " + LONG_TEXT, "puesto": "Backend Engineer", "empresa": "Nuevo Co"}
+    assert share(running, got, body) == (200, {"ok": True, "mensaje": "Lista en Decidir."})
 
 
 @pytest.mark.parametrize("url", ["https://lnkd.in/dAbCd12", "https://www.linkedin.com/in/someone/",

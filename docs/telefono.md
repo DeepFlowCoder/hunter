@@ -239,12 +239,18 @@ not in front, and the iOS share sheet for files. Text on screen is Spanish.
   https page, «Tu Mac no contesta»). The route (`phone_ui.Views.share`, tailnet Host only) hands the
   address to `prefill_ui.Views.share`, which calls `app_core.capture_one` as the Chrome extension's
   popup does, outside the app lock. A **linkedin.com address is never requested**
-  (`discover.is_never_fetch`): only the address and the shared text are used, and a LinkedIn job that lacks its
-  title, company or description answers «Faltan datos…», which asks the person to open Hunter and paste the
-  description (a `lnkd.in` short link is refused with the same rule). Other public https pages are read like ＋.
+  (`discover.is_never_fetch`): only the address and the shared text are used (a `lnkd.in` short link is refused
+  with «Abre la vacante y comparte su dirección completa»). Other public https pages are read like ＋.
   Shared text counts as the description only from 200 characters, and only then may its first line name the role
-  («Puesto en Empresa»); a shorter share names nothing, so a LinkedIn job shared with a short sentence saves nothing and asks
-  the person to paste it in Hunter. When the app sends only text, the first web address in it is used. The
+  («Puesto en Empresa»). A LinkedIn job whose share names no role (a short sentence such as «Mira esta vacante en
+  LinkedIn») saves nothing yet: the Mac answers 422 with `pide: {puesto, empresa}`, `capture.fields`' guess from the
+  sentence, and the sheet shows those two fields, Puesto and Empresa, to correct and confirm with «Guardar» (which
+  sends the same share again with `puesto` and `empresa`). Nothing goes to a model from the sheet. The role is saved
+  through `app_core.capture_one` with those words and the LinkedIn link as a reference only, and the LinkedIn
+  `resolve_pending` step runs: if the company's Greenhouse, Lever or Ashby board has the posting, the sheet says
+  «Lista en Decidir.»; if not the role stays «Sin descripción» and the sheet says «Guardada. <Empresa> usa su propia
+  página: compártela desde «Solicitar».». Sharing that official page later, with the same company and title, adds its
+  description to the same role instead of creating a second one (`tests/test_phone_share.py`). When the app sends only text, the first web address in it is used. The
   extension is a separate process and reads only the Mac's host (App Group defaults) and the extensions
   key (App Group Keychain group); the app key, behind Face ID in the app's own Keychain item, is never
   readable from it, and a request signed with it for the share route is refused. A revoked, expired or

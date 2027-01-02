@@ -122,7 +122,7 @@ class Views:
 
     def __init__(self, app, share):
         self.app = app
-        self.share_role = share  # (url, text) -> (saved, sentence); prefill_ui.Views.share
+        self.share_role = share  # (url, text, title, company) -> (saved, sentence, ask); prefill_ui.Views.share
 
     def on_tailnet(self, h):
         """The paired tailnet Host, never loopback: device cookies and pairing codes open nothing on the Mac's own."""
@@ -323,8 +323,8 @@ class Views:
         self._json(h, 200, **found)
 
     def share(self, h, device):
-        """POST /api/extensiones/compartir {url, text}: the share sheet's «Mandar a Hunter». Answers
-        {ok, mensaje} (the sentence the sheet shows), 200 when the role is held and 422 when it could not be.
+        """POST /api/extensiones/compartir {url, text, puesto?, empresa?}: the share sheet's «Mandar a Hunter». Answers
+        {ok, mensaje, pide?} (the sentence the sheet shows), 200 when the role is held and 422 when it could not be.
         The route takes no app lock: the capture path locks only to read and write."""
         try:
             size = uploads.read_length(h, MAX_SHARE, name="Lo compartido", allow_empty=False)
@@ -335,11 +335,12 @@ class Views:
             return self._json(h, 413, ok=False, mensaje="Lo compartido es demasiado grande.")
         except ValueError:
             return self._json(h, 400, ok=False, mensaje="Petición no válida.")
-        url, text = body.get("url"), body.get("text")
-        if not all(isinstance(x, (str, type(None))) for x in (url, text)):
+        url, text, title, company = (body.get(k) for k in ("url", "text", "puesto", "empresa"))
+        if not all(isinstance(x, (str, type(None))) for x in (url, text, title, company)):
             return self._json(h, 400, ok=False, mensaje="Petición no válida.")
-        saved, sentence = self.share_role(url, text)
-        self._json(h, 200 if saved else 422, ok=saved, mensaje=sentence)
+        saved, sentence, ask = self.share_role(url, text, title, company)
+        extra = {"pide": ask} if ask else {}
+        self._json(h, 200 if saved else 422, ok=saved, mensaje=sentence, **extra)
 
     def api(self, h, method, path):
         """/api/*: the app has no browser session. Pairing redeems the QR token or the typed code for the device's

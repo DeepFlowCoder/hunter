@@ -52,4 +52,23 @@ final class ShareTests: XCTestCase {
     func testASavedAnswerOnAnErrorStatusIsNotSaved() {
         XCTAssertFalse(ShareOutcome.interpret(status: 422, data: Data(#"{"ok":true,"mensaje":"x"}"#.utf8)).saved)
     }
+
+    func testALinkedInJobThatNamesNoRoleComesBackWithTheTwoFieldsToConfirm() throws {
+        let asked = Data(#"{"ok":false,"mensaje":"Confirma el puesto y la empresa para guardarla.","pide":{"puesto":"Backend Engineer","empresa":"Nuevo Co"}}"#.utf8)
+        let outcome = ShareOutcome.interpret(status: 422, data: asked)
+        XCTAssertFalse(outcome.saved)
+        XCTAssertEqual(outcome.ask, RoleAsk(puesto: "Backend Engineer", empresa: "Nuevo Co"))
+        XCTAssertNil(ShareOutcome.interpret(status: 200, data: Data(#"{"ok":true,"mensaje":"x","pide":{"puesto":"a","empresa":"b"}}"#.utf8)).ask)
+        XCTAssertFalse(RoleAsk(puesto: "  ", empresa: "Nuevo Co").isComplete)
+        XCTAssertTrue(RoleAsk(puesto: "A", empresa: "B").isComplete)
+    }
+
+    func testTheConfirmedFieldsTravelWithTheSameShare() throws {
+        let item = SharedItem(url: "https://www.linkedin.com/jobs/view/1/", text: "Mira esta vacante")
+        let request = try ShareRequest.make(endpoint: endpoint, item: item, role: RoleAsk(puesto: "Backend Engineer", empresa: "Nuevo Co"))
+        let sent = try JSONDecoder().decode([String: String].self, from: try XCTUnwrap(request.httpBody))
+        XCTAssertEqual(sent["puesto"], "Backend Engineer")
+        XCTAssertEqual(sent["empresa"], "Nuevo Co")
+        XCTAssertEqual(sent["text"], "Mira esta vacante")
+    }
 }
