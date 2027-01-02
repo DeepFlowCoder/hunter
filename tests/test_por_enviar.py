@@ -415,7 +415,7 @@ def test_closing_the_window_of_a_chosen_role_returns_it_to_listas_para_abrir(ahe
     assert "pn-g-abiertas" not in page and "Listas para abrir" in page
 
 
-def test_a_role_on_a_phone_has_no_checkboxes_and_is_told_where_forms_open(ahead):
+def test_a_role_on_a_phone_prepares_like_the_mac_but_forms_still_open_only_on_the_mac(ahead):
     env, keys, left = ahead
     for session in env.app.sessions.values():
         session["via"] = "phone"
@@ -424,10 +424,10 @@ def test_a_role_on_a_phone_has_no_checkboxes_and_is_told_where_forms_open(ahead)
     assert "type=checkbox name=" not in _group(page, "lista") and 'class="btn p"' not in page
     assert env.browser.post("/por-enviar/elegidas", dict(csrf=env.browser.csrf(), accion="abrir", k0=keys[0], volver=PANORAMA))[0] == 303
     assert env.app.adelanto.state(keys[0]) is None
-    assert "type=checkbox name=" not in _group(page, "sin_preparar") and "value=preparar" not in page
-    assert "Para elegir cuáles preparar, abre Hunter en tu Mac." in _group(page, "sin_preparar")
-    assert env.browser.post("/por-enviar/elegidas", dict(csrf=env.browser.csrf(), accion="preparar", k0=left[0], volver=PANORAMA))[0] == 303
-    assert not any(session.get("preparadas") for session in env.app.sessions.values())
+    assert "type=checkbox name=" in _group(page, "sin_preparar") and "value=preparar" in page
+    assert "abre Hunter en tu Mac" not in page
+    assert env.browser.post("/por-enviar/elegidas", dict(csrf=env.browser.csrf(), accion="preparar", k0=left, volver=PANORAMA))[0] in (200, 303)
+    assert any(session.get("preparadas") for session in env.app.sessions.values())
 
 
 # ---------- which model wrote it ----------

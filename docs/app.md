@@ -801,7 +801,7 @@ result `core.score_row` gives it. Panorama adds no scoring of its own and sends 
   the session's `elegidas` and starts `adelanto.start` for those `adelanto.takes` accepts (a Workday role, or a role whose verified page is a Greenhouse form: `adelanto.SINGLE_PAGE`), at most `adelanto.MAX` windows open
   at once; «Detener la fila» (`accion=detener`) drops the queued ones and leaves open windows alone. «Sin preparar» has «Preparar N»
   (`accion=preparar`, its keys kept in the session's `preparadas`), which opens the existing review over those roles only.
-  Nothing arrives ticked and no button is disabled: a press with nothing ticked says what to tick. On the phone «Listas para
+  Nothing arrives ticked and no button is disabled: a press with nothing ticked says what to tick. On the phone «Sin preparar» works as on the Mac (boxes, the same review, the same case harness; the key is still read on the Mac in the worker, and while the Keychain waits on its dialog, `caso.Keys.reading`, the writing row says so); «Listas para
   abrir» has no boxes and says its forms open in Hunter's window on the Mac.
   **Waiting.** While a role is queued or filling, «Abiertas» opens with a run line and a `<progress>` (`Adelanto.summary`: roles
   done, the one filling, the ones waiting, the median seconds to a fill's first word; never a remaining time), each row adds

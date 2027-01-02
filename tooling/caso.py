@@ -105,15 +105,18 @@ class Keys:
     transport refuses it for any other."""
 
     def __init__(self, keychain=None):
-        self.keychain, self.reads, self._read = keychain, 0, {}
+        self.keychain, self.reads, self._read, self.reading = keychain, 0, {}, False
 
     def get(self, provider):
         if provider not in self._read:
             self.reads += 1
+            self.reading = True  # the Keychain may be waiting on a dialog on the Mac: a phone page says so
             try:
                 self._read[provider] = (providers.api_key(provider, self.keychain), None)
             except (ValueError, OSError) as exc:
                 self._read[provider] = (None, exc)
+            finally:
+                self.reading = False
         key, failure = self._read[provider]
         if failure is not None:
             raise failure
