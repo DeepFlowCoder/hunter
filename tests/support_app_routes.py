@@ -51,6 +51,8 @@ GET_EXPECTED = {
     '/claude?k': (303, '/'),
     '/comparar': (303, '/ajustes'),
     '/comparar?k': (303, '/ajustes'),
+    '/comparar/modelos': (303, '/ajustes'),
+    '/comparar/modelos?k': (303, '/ajustes'),
     '/contactos': (200, 'Contactos'),
     '/contactos?k': (200, 'Contactos'),
     '/cv': (200, 'CV completo'),

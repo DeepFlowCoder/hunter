@@ -160,7 +160,9 @@ def selection(use, state=None):
     fallback = {"provider": "anthropic", "model": default_model(use)}
     saved = ((_shown_state() if state is None else state).get("modelos") or {}).get(use) or {}
     if providers.known(saved.get("provider"), saved.get("model")) and providers.offers(saved["provider"], saved["model"], use):
-        return {"provider": saved["provider"], "model": saved["model"]}
+        # The effort a measured choice was saved with travels in the selection, so the draft's call sends it.
+        return {"provider": saved["provider"], "model": saved["model"],
+                **({"effort": saved["effort"]} if saved.get("effort") in providers.EFFORT_CHOICES else {})}
     return fallback
 
 
@@ -200,7 +202,9 @@ def recipient(use):
     return providers.PROVIDERS[selection(use)["provider"]]["short"]
 
 
-def set_selection(use, provider, model):
+def set_selection(use, provider, model, effort=None):
+    """Save the model chosen for `use`; `effort` (one of providers.EFFORT_CHOICES) is kept only by a choice the
+    model comparison measured with it. Any other save, the picker's included, clears it."""
     if use not in providers.USES:
         raise ValueError("Ese uso no tiene selector de modelo.")
     if not providers.known(provider, model):
@@ -209,7 +213,9 @@ def set_selection(use, provider, model):
         raise ValueError("Esa opción todavía no sirve para este uso; elige otra.")
     state = _state_for_write()
     modelos = dict(state.get("modelos") or {})
-    modelos[use] = {"provider": provider, "model": model}
+    if effort is not None and effort not in providers.EFFORT_CHOICES:
+        raise ValueError("Ese esfuerzo no está disponible.")
+    modelos[use] = {"provider": provider, "model": model, **({"effort": effort} if effort else {})}
     _save_state(modelos=modelos)
 
 

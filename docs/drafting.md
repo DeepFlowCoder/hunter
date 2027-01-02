@@ -266,3 +266,26 @@ the note and the answers, each marked by the gate that checks them on that view,
 link to its reviewed screen, the receipts, and «Aplicar» (Postular for an undecided role; «Llenar en Hunter» for a
 role being prepared, where the person presses Enviar). The trigger rules are tested in `tests/test_caso_auto.py`
 on the recorded replies of `tests/fixtures/caso/`.
+
+## Measuring which model writes the CV and note (`cv_compare.py`, `cv_compare_ui.py`)
+
+Three configurations, for the two uses that write a package (`cv`, `borradores`): **base** (the person's choice today),
+**A** (`providers.successor` of each choice, effort high) and **B** (`claude-fable-5-2`, effort high). A saved choice
+carries its effort (`second_reader.set_selection(..., effort)`); the picker saves none.
+
+- Step 1, for whoever builds a change to this: `python3 -m tests.eval_caso --live --compare` writes the invented
+  search's roles once per configuration (cap US$5, key from `ANTHROPIC_API_KEY`) and prints, per configuration, safety-rule
+  violations, CVs saved, flagged lines, cut answers, the output ceiling needed and US$. A challenger that breaks a rule
+  or is worse on a column is out.
+- Step 2, the person's, in Hunter: «Comparar modelos» (`/comparar/modelos`, under `second_reader.laboratory`, beside
+  `/comparar`). It proposes the nine best-scored roles not yet applied to that have a posting (three per profile at most).
+  The confirmation names the company, the models, what is read and the maximum spend, which is the run's whole worst case
+  (`caso.bound` per call, plus the judge), held in the run's private file (`second_reader.DIR/comparar/`) before the key
+  is read and outside the daily budget (`comparar_*` vias are not in `BUDGET_VIAS`). Each role gets three packages through
+  the production path (`cv_gen.draft`, `drafting.draft`: `datos.scrub`, the claims gates), kept privately and shown
+  unnamed in random order. The judge is the person (one package per role or «sin diferencia») or, if they chose it,
+  `claude-opus-5-6` reading each trio twice with the order changed (a role counts only when both agree). The chosen
+  package becomes that role's draft with its normal review.
+- The rule: B with 6 of 9 or more; else A with 6 of 9 or more, or with the base at 1 or fewer; else nothing changes. A
+  button saves it; a model the catalog does not offer for the use is refused with a sentence. `python3 -m tooling.cv_compare`
+  only prints the saved count. No text of the run leaves the Mac except to the named company.

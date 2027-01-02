@@ -235,6 +235,8 @@ def offers(provider, model, use):
 RETENTION_30_DAYS = ("claude-opus-5-6", "claude-fable-5-2")
 # The effort each use fixes, by use: absent means the request sends none and the model's own default applies.
 EFFORT = {}
+# The efforts a saved choice may carry (second_reader.set_selection): only the one "Comparar modelos" measures.
+EFFORT_CHOICES = ("high",)
 # Response ceiling in tokens by (use, model); absent means `DEFAULT_OUTPUT`, the 8,000 of every use today. Raise a
 # value only from what "Medir la redacción" measures; tooling/caso.py's worst case keeps its own constants.
 DEFAULT_OUTPUT = 8000

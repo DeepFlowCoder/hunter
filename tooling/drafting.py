@@ -327,7 +327,7 @@ def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=N
     key = key or coach.providers.api_key(sel["provider"], keychain)
     passages, allowed, jd_names = _tracer(row, m["master"], m["stories"], m["jd"])
     courteous = lambda text: not any(c["status"] == "flag" for c in claims.check(text, passages, allowed, jd_names))
-    effort = coach.providers.effort("borradores")
+    effort = sel.get("effort") or coach.providers.effort("borradores")
     output = coach.logged_call(text, key, via=via, lock=lock, api=api, system=SYSTEM,
                                max_tokens=coach.providers.output_ceiling("borradores", sel["model"]),
                                schema=schema(kind), timeout=240, cache=m["cache"], budget_day=budget_day,

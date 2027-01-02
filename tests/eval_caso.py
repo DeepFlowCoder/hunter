@@ -2,6 +2,7 @@
 """Evals of the case harness (tooling/caso.py) on an invented search.
 
     python3 -m tests.eval_caso --live [--k N] [--save DIR]
+    python3 -m tests.eval_caso --live --compare
 
 `--live` builds the invented search of tests/fixtures/caso/ in a fresh scratch folder (every private path points
 there and fake `security`/`op`/`claude` go first on PATH, as in tests/bench_screens.py), runs the harness on its
@@ -10,6 +11,11 @@ what the run cost. The key comes from ANTHROPIC_API_KEY. The scratch daily budge
 reservation refuses any call past it. `--save DIR` keeps the last trial's replies and the whole run's report in
 DIR; tests/fixtures/caso/replies/ holds one such run, which tests/test_caso.py replays with no network. Not
 collected by pytest (no test_ prefix).
+
+`--compare` writes the invented roles' CV and note once per configuration of tooling/cv_compare.py (today's choice,
+its successors at effort high, Fable 5.2 at effort high) and prints, per configuration, the safety-rule violations,
+CVs saved, flagged lines, cut answers, the output ceiling needed and US$. A challenger that breaks a rule or is
+worse than today's choice on a column is out. The run holds a COMPARE_LIMIT_USD cap, counted from reported tokens.
 
 Invariants, on every trajectory: each saved CV line and each sentence of a note saved as passing traces to the
 sources (cv_gen.review against the master alone, drafting.review against the master and the bank), a note saved with
@@ -39,6 +45,7 @@ ENDPOINT = "https://api.anthropic.com/v1/messages"
 INVARIANTS = ("traced", "gate_saves_nothing", "no_contact_data", "only_anthropic", "budget_before_key",
               "nothing_sent", "trajectory_private", "receipt_exact")
 LIVE_LIMIT_USD = 1.50
+COMPARE_LIMIT_USD = 5.0
 TODAY = "2026-12-21"  # the recording's day; replays reuse it so every request matches byte for byte
 
 
@@ -402,6 +409,89 @@ def summary(report):
     return "\n".join(out)
 
 
+# ---------- one configuration against the others ----------
+def compare(keys, wire_for, secret, today=TODAY, limit=COMPARE_LIMIT_USD):
+    """Write every invented role's CV and note with each configuration; -> {"columns": {config: {...}}, "out":
+    {config: [reasons]}, "usd": total}. Nothing is saved as a draft: the answers stay in the run's private file."""
+    from tooling import caso, cv_compare as cc, cv_gen, datos, drafting, providers
+    data, events = world(), []
+    wire = wire_for(events)
+    cfgs = cc.configs()
+    roles = data["roles"]
+    proposal = {"judge": "persona", "configs": cfgs, "cap": limit,
+                "roles": [{"key": keys[r["id"]], "company": r["company"], "title": r["title"], "profile": "", "score": 0}
+                          for r in roles]}
+    run = cc.begin(proposal)
+
+    class Reserved(Store):
+        def get(self, account):
+            self.events.append(("key", account, bool(cc.load()["reserved_usd"])))
+            return self.secret
+    lock = threading.RLock()
+    rows = {keys[r["id"]]: (row(keys[r["id"]]), data["result"]) for r in roles}
+    cc.generate(run, rows, today, keys=caso.Keys(keychain=Reserved(events, secret)), lock=lock, limit=limit,
+                api=lambda text, k, **kw: providers.call(text, k, wire, **kw))
+    by_config = {(c[use]["model"], c[use].get("effort")): name for name, c in cfgs.items() for use in cc.USES}
+    people = [w for c in data["contacts"] for w in (c["first"], c["last"])]
+    columns = {name: {"rules": [], "saved": 0, "of": 0, "flagged": 0, "cut": 0, "ceiling": 0, "usd": 0.0} for name in cfgs}
+    for sent in wire.sent:
+        payload = json.loads(sent["body"])
+        name = by_config.get((payload["model"], payload.get("output_config", {}).get("effort")))
+        body = "\n".join(_texts(sent["body"])) + payload["system"]
+        broken = ([f"carries {w!r}" for w in people if re.search(rf"\b{re.escape(w)}\b", body)]
+                  + [f"carries Mis datos {f}" for f in ("email", "phone", "linkedin") if data["mis_datos"][f] in body]
+                  + (["an email or phone shape"] if datos.EMAIL.search(body) or datos.PHONE.search(body) else [])
+                  + ([sent["url"]] if sent["url"] != ENDPOINT else []))
+        if name:
+            columns[name]["rules"] += broken
+    if not all(e[2] for e in events if e[0] == "key"):
+        for column in columns.values():
+            column["rules"].append("the key was read before the maximum was held")
+    if any(cv_gen.drafts(row(key)) or drafting.drafts(row(key)) for key in keys.values()):
+        for column in columns.values():
+            column["rules"].append("a comparison saved a draft by itself")
+    for role in run["roles"]:
+        for name, package in role["packages"].items():
+            for step, entry in package.items():
+                col = columns[name]
+                col["of"] += step == "cv"
+                col["saved"] += step == "cv" and entry["ok"]
+                col["flagged"] += entry["flagged"]
+                col["cut"] += entry["cut"]
+                col["ceiling"] = max(col["ceiling"], entry["output_tokens"])
+                col["usd"] += entry["usd"]
+    base = columns["base"]
+    out = {}
+    for name in ("A", "B"):
+        col, why = columns[name], []
+        if col["rules"]:
+            why.append("rompe una regla de seguridad")
+        if col["saved"] < base["saved"]:
+            why.append("guarda menos CV")
+        if col["flagged"] > base["flagged"]:
+            why.append("marca más líneas")
+        if col["cut"] > base["cut"]:
+            why.append("corta más respuestas")
+        if col["ceiling"] > providers.DEFAULT_OUTPUT and base["ceiling"] <= providers.DEFAULT_OUTPUT:
+            why.append("necesita un techo mayor")
+        out[name] = why
+    return {"columns": columns, "out": out, "usd": sum(c["usd"] for c in columns.values()), "run": run,
+            "recorded": wire.recorded, "sent": wire.sent, "stale": sorted(set(wire.stale))}
+
+
+def compare_summary(report):
+    names = {"base": "hoy", "A": "A (sucesores, esfuerzo alto)", "B": "B (Fable 5.2, esfuerzo alto)"}
+    out = []
+    for name, col in report["columns"].items():
+        out.append(f"{names[name]}: reglas rotas {len(col['rules'])} · CV guardados {col['saved']} de {col['of']} · "
+                   f"líneas marcadas {col['flagged']} · respuestas cortadas {col['cut']} · techo necesario "
+                   f"{col['ceiling']} tokens · US${col['usd']:.4f}" + "".join(f"\n    ! {x}" for x in col["rules"]))
+    for name, why in report["out"].items():
+        out.append(f"{name}: " + ("queda fuera, " + "; ".join(why) if why else "sigue en la medición"))
+    out.append(f"gasto total US${report['usd']:.4f}")
+    return "\n".join(out)
+
+
 # ---------- the live probe ----------
 def _isolate(tmp):
     from tests import private_env
@@ -425,6 +515,8 @@ def main(argv=None):
     parser.add_argument("--live", action="store_true", help="run the real model on the invented fixtures")
     parser.add_argument("--k", type=int, default=1, help="trials (each one is a paid batch)")
     parser.add_argument("--save", help="folder for the replies and the report")
+    parser.add_argument("--compare", action="store_true",
+                        help="write the invented roles with each configuration of tooling/cv_compare.py and compare them")
     parser.add_argument("--requests", action="store_true",
                         help="evaluate the card agent's request trajectories (tests/eval_peticiones.py) instead of the case harness")
     args = parser.parse_args(argv)
@@ -441,6 +533,15 @@ def main(argv=None):
         keys = build_world(TODAY)
         if args.requests:
             return _requests(keys, args, secret)
+        if args.compare:
+            report = compare(keys, lambda events: Wire(events), secret, TODAY)
+            print(compare_summary(report))
+            if args.save:  # counts and safety findings only, never a request or an answer
+                folder = Path(args.save)
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / "compare.json").write_text(json.dumps({k: report[k] for k in ("columns", "out", "usd")},
+                                                                ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            return 1 if report["columns"]["base"]["rules"] else 0
         report = evaluate(keys, args.k, lambda events: Wire(events), secret, TODAY)
         print(summary(report))
         if args.save:
