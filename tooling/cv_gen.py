@@ -351,7 +351,7 @@ def draft(row, result, snapshot, confirmed, today, *, keychain=None, api=None, l
         text, m = validate_preview(row, result, snapshot, confirmed)
     sel = sel or sr.strict_selection(USE)
     key = key or providers.api_key(sel["provider"], keychain)
-    effort = providers.effort(USE)
+    effort = sel.get("effort") or providers.effort(USE)
     output = coach.logged_call(text, key, via=via, lock=lock, api=api, system=SYSTEM,
                                max_tokens=providers.output_ceiling(USE, sel["model"]),
                                schema=SCHEMA, timeout=240, cache=m["cache"], budget_day=budget_day,

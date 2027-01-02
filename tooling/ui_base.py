@@ -751,7 +751,7 @@ SECTION = {**{to: "/" for to, _ in LANES}, "/en-curso": "/", "/proceso": "/", "/
            "/por-enviar/conocidos": "/", "/banco": "/biblioteca", "/documentos": "/biblioteca", "/contactos": "/biblioteca", "/perfil/publico": "/biblioteca",
            "/perfil": "/ajustes", "/fuentes": "/ajustes", "/fuentes/nueva": "/ajustes",
            "/fuentes/empresa": "/ajustes", "/prellenado": "/ajustes", "/prellenado/respuestas": "/ajustes",
-           "/comparar": "/ajustes", "/ajustes/claude": "/ajustes", "/ajustes/caso-listo": "/ajustes",
+           "/comparar": "/ajustes", "/comparar/modelos": "/ajustes", "/ajustes/claude": "/ajustes", "/ajustes/caso-listo": "/ajustes",
            "/ajustes/laboratorio": "/ajustes", "/ajustes/telefono": "/ajustes"}
 GUARD_SCRIPT = """
 (() => {

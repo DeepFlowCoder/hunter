@@ -52,7 +52,7 @@ import urllib.parse
 import http.server
 import http.cookies
 from typing import BinaryIO
-from tooling import adelanto, aviso_fila, apns, correo_proceso_ui, claude_code, filevault, discover, expiry, gmail_alerts, mail_llm, linkedin_alerts, pipeline_db, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, preparando_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, portales_ui, envio_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, agente_formulario_ui, respuestas_fijas_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
+from tooling import adelanto, aviso_fila, apns, correo_proceso_ui, claude_code, filevault, discover, expiry, gmail_alerts, mail_llm, linkedin_alerts, pipeline_db, phone, second_reader, failures, triage, workflow, referrals_ui, fit_ui, cv_compare_ui, fit_review_ui, capture, capture_mail, bank_ui, recordings_ui, prep_ui, ensayo_ui, oferta_ui, drafting, drafting_ui, cv_ui, por_enviar_ui, preparando_ui, caso_auto, caso_ui, llm_jobs, loopback, prefill, prefill_ui, formulario_ui, portales_ui, envio_ui, paquete, ui_text, icono, uploads, rutas, home_ui, inicio_ui, copiloto_ui, agente_tarjeta_ui, agente_formulario_ui, respuestas_fijas_ui, decidir_ui, intake_ui, vacante_ui, historial_ui, documents_ui, settings_ui, datos_ui, datos_zip, sources, sources_ui, gmail_guide_ui, phone_guide_ui, profile_ui, survey_ui, memoria_ui, perfil_publico_ui, phone_ui
 from tooling.phone_pairing import PairingMixin, tokens_match
 from tooling import app_core as core
 from tooling.app_core import ENTRY_TTL, _sources, capture_one, db_rows
@@ -366,6 +366,7 @@ def make_handler(app):
         lambda: db_rows("SELECT key, company, title, status, score, rec FROM opportunities"),
         lambda: app.targets_path, core._today)
     fit_views = fit_ui.Views(app.lock, _hidden, app.fit_run)
+    compare_views = cv_compare_ui.Views(app)
     def result(row):
         if not row.get("jd_path"):
             raise ValueError("Falta la descripción de la vacante; pégala antes de continuar.")
@@ -441,7 +442,7 @@ def make_handler(app):
         ("phone_guide_ui", phone_guide_views.routes()), ("fit_review_ui", fit_review_views.routes()),
         ("profile_ui", profile_views.routes()), ("survey_ui", survey_views.routes()), ("memoria_ui", memoria_views.routes()),
         ("perfil_publico_ui", publico_views.routes()), ("phone_ui", phone_views.routes()),
-        ("referrals_ui", referral_views.routes()), ("fit_ui", fit_views.routes()),
+        ("referrals_ui", referral_views.routes()), ("fit_ui", fit_views.routes()), ("cv_compare_ui", compare_views.routes()),
     ])
 
     class Handler(http.server.BaseHTTPRequestHandler):
