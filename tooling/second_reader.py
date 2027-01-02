@@ -164,6 +164,22 @@ def selection(use, state=None):
     return fallback
 
 
+def challenger():
+    """The model /comparar reads the decided roles with besides the chosen one: the person's pick, else Opus 5.6.
+    Its readings are cached under its own id and never count for a score."""
+    saved = _shown_state().get("retador")
+    if providers.known("anthropic", saved) and providers.offers("anthropic", saved, "calificacion"):
+        return {"provider": "anthropic", "model": saved}
+    return {"provider": "anthropic", "model": "claude-opus-5-6"}
+
+
+def set_challenger(model):
+    if not providers.known("anthropic", model) or not providers.offers("anthropic", model, "calificacion"):
+        raise ValueError("Ese modelo no está en el catálogo; elige uno de la lista.")
+    _state_for_write()
+    _save_state(retador=model)
+
+
 def strict_selection(use):
     """Selection for a path that may send text: an unreadable estado.json refuses instead of defaulting."""
     return selection(use, state=_state())

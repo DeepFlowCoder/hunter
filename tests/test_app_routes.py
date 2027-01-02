@@ -106,6 +106,8 @@ POST_EXPECTED = {
     '/capturar/navegador?k': (303, '/entrar?t=TOKEN'),
     '/comparar/leer': (303, '/ajustes'),
     '/comparar/leer?k': (303, '/ajustes'),
+    '/comparar/retador': (303, '/ajustes'),
+    '/comparar/retador?k': (303, '/ajustes'),
     '/conversacion/correo': (303, '/'),
     '/conversacion/correo?k': (303, '/'),
     '/conversacion/pendientes': (303, '/ajustes'),

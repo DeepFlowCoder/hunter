@@ -227,8 +227,50 @@ def test_comparar_offers_its_read_without_lists_and_says_what_it_sends_and_who_r
 
     monkeypatch.setattr(claude_code, "QUOTA_BLOCK", "")
     plan_page = b.get("/comparar")[2]
-    assert "no lee ninguna clave" in plan_page and "Llavero y envía" not in plan_page
+    own_read = plan_page.split("Leer con otro modelo")[0]  # the challenger box below always uses the key
+    assert "no lee ninguna clave" in plan_page and "Llavero y envía" not in own_read
     assert "<b>Anthropic (EE. UU.)</b> la recibe" in plan_page
     assert "lo que marcas con * va como «principal»" in plan_page and "punto ideal de trabajo nuevo" in plan_page
 
 
+
+
+def test_a_challenger_reading_is_cached_under_its_model_and_never_changes_the_chosen_score(stub_credential_store):
+    calls = []
+    chal = {"provider": "anthropic", "model": "claude-opus-5-6"}
+    caller = sr.Caller(keychain=Store(), api=fake_api(calls))
+    caller.provider, caller.model = chal["provider"], chal["model"]
+
+    for _ in range(2):  # the second read finds the stored reading: no second call for the role
+        read = triage.score_jd_multi(JD, company="Fictional Co", title="Program Manager", location="Remote US",
+                                     profiles=[("test", profile())], role_key="role-1", caller=caller, sel=chal)
+    assert len(calls) == 1 and calls[0][2]["model"] == "claude-opus-5-6"
+    assert read["fit"]["status"] == "ok" and read["fit_reading"]["model"] == "claude-opus-5-6"
+
+    chosen = triage.score_jd_multi(JD, company="Fictional Co", title="Program Manager", location="Remote US",
+                                   profiles=[("test", profile())], role_key="role-1")
+    assert chosen["fit"]["status"] == "pending" and chosen["fit_reading"]["model"] == sr.selection("calificacion")["model"]
+
+
+def test_the_command_prints_one_line_per_model_from_cached_readings_without_calling_any(tmp_path, capsys):
+    db, opps = _decided_db(tmp_path)
+    prof_path = tmp_path / "test.yaml"
+    prof_path.write_text(yaml.safe_dump({**profile(), "name": "test"}), encoding="utf-8")
+    chal = sr.challenger()
+    assert chal["model"] == "claude-opus-5-6"
+    caller = sr.Caller(keychain=Store(), api=fake_api([]))
+    caller.provider, caller.model = chal["provider"], chal["model"]
+    profiles = triage.load_profiles(str(prof_path))
+    for slug, text in (("a", JD), ("b", JD.replace("SQL and Python", "SQL"))):
+        key = f"key-{slug}"
+        triage.score_jd_multi(text, company="Fictional Co", title=f"Role {slug}", location="Remote US", profiles=profiles,
+                              role_key=key, caller=caller, sel=chal)
+
+    report = fit_compare.main(["--db", str(db), "--opportunities", str(opps), "--folder-map",
+                               str(tmp_path / "fmap.json"), "--profile", str(prof_path)])
+
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if "puntaje mínimo" in ln]
+    assert [m["model"] for m in report["models"]] == [sr.selection("calificacion")["model"], "claude-opus-5-6"]
+    assert report["models"][0]["read"] == 0 and report["models"][1]["read"] == 2 and report["models_shared"] == 0
+    assert sum("claude-opus-5-6" in ln for ln in lines) == 1 and sum(sr.selection("calificacion")["model"] in ln for ln in lines) == 1
+    assert all("postuladas pasan" in ln and "descartadas no pasan" in ln for ln in lines[-2:])

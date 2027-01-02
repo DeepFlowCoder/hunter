@@ -11,7 +11,8 @@ Never writes the pipeline. The CLI copies the DB into a private temporary
 directory and opens that copy read-only; the app opens its DB read-only.
 The baseline is the deterministic rules. The new system uses, per role, a recorded or simulated answer
 (--answers, offline) or
-the cached evaluation; nothing here calls a model. Only the app's explicit
+the cached evaluation; nothing here calls a model. One line per model follows: the chosen one and the challenger
+(`second_reader.challenger`), each from its own cached readings over the roles both read. Only the app's explicit
 «Leer con Claude» button buys missing readings, within the daily budget.
 
 CLI:
@@ -27,7 +28,7 @@ import sys
 import tempfile
 from typing import Any
 
-from tooling import pipeline_db, role_fit, triage
+from tooling import pipeline_db, role_fit, second_reader, triage
 
 CHOICES = {"To Apply": "applied", "Skipped": "skipped", "Hold": "hold"}
 PART_ES = {"role": "rol", "strengths": "fortalezas", "level": "nivel", "learning": "aprendizaje", "sector": "sector"}
@@ -55,12 +56,13 @@ def decided(db_path, opps_dir, fmap):
     return rows
 
 
-def score_role(row, profiles, caller=None, evaluation_key=None):
-    """Rules and the evaluation on one decided role; the latter reads only `caller` or the cache."""
+def score_role(row, profiles, caller=None, evaluation_key=None, sel=None):
+    """Rules and the evaluation on one decided role; the latter reads only `caller` or the cache, under the chosen
+    model or, with `sel`, another model's own readings (which never change a score anywhere else)."""
     kw: dict[str, Any] = dict(company=row["company"] or "", title=row["title"] or "", location=row["location"] or "",
               warm=triage._detect_warm(row["notes_raw"]), profiles=profiles)
     current = triage.score_jd_multi(row["jd"], **kw)
-    new = triage.score_jd_multi(row["jd"], caller=caller, role_key=row["key"], evaluation_key=evaluation_key, **kw)
+    new = triage.score_jd_multi(row["jd"], caller=caller, role_key=row["key"], evaluation_key=evaluation_key, sel=sel, **kw)
     fit: dict[str, Any] = new.get("fit") or {"status": "no_lists"}
     return {"key": row["key"], "company": row["company"], "title": row["title"], "outcome": row["outcome"],
             "reason": row["reason"] or "",
@@ -120,8 +122,20 @@ def limitations(report):
     return out
 
 
-def evaluate(rows, profiles, *, caller_for=None, source="cache"):
-    """The comparison report. `caller_for(key)` gives each role's caller (None: cache only)."""
+def by_model(rows, profiles, models, evaluation_key):
+    """One entry per model of `models` ({"provider", "model"}, the chosen one first), each scored from its cached
+    readings only and over the same roles: those every model has read, so the lines are comparable."""
+    per = [(sel, [score_role(r, profiles, None, evaluation_key, sel=sel) for r in rows]) for sel in models]
+    shared = set.intersection(*({r["key"] for r in roles if r["new"] is not None} for _, roles in per)) if per else set()
+    entries = [{**sel, "read": sum(1 for r in roles if r["new"] is not None),
+                "pending": sum(1 for r in roles if r["status"] == "pending"),
+                "metrics": separation([r for r in roles if r["key"] in shared], "new")} for sel, roles in per]
+    return entries, len(shared)
+
+
+def evaluate(rows, profiles, *, caller_for=None, source="cache", models=None):
+    """The comparison report. `caller_for(key)` gives each role's caller (None: cache only); `models` lists the
+    chosen model and the challenger for the per-model lines."""
     caller_for = caller_for or (lambda key: None)
     with_jd = [r for r in rows if r["jd"] is not None]
     evaluation_key = triage.evaluation_key(profiles)
@@ -134,6 +148,7 @@ def evaluate(rows, profiles, *, caller_for=None, source="cache"):
               "current": separation(roles, "current"), "new": separation(roles, "new"),
               "common": {"current": separation(common, "current"), "new": separation(common, "new")},
               "statuses": {s: sum(1 for r in roles if r["status"] == s) for s in sorted({r["status"] for r in roles})}}
+    report["models"], report["models_shared"] = by_model(with_jd, profiles, models, evaluation_key) if models else ([], 0)
     report["limitations"] = limitations(report)
     return report
 
@@ -160,7 +175,11 @@ def render_text(report):
              _metrics_line("actual", report["current"]), _metrics_line("nuevo", report["new"]),
              "  mismas vacantes:", _metrics_line("actual", report["common"]["current"]),
              _metrics_line("nuevo", report["common"]["new"]), "",
-             "Vacante por vacante"]
+             ]
+    if report["models"]:
+        lines += [f"Por modelo (lecturas guardadas; solo las {report['models_shared']} vacantes que todos leyeron)"]
+        lines += [_metrics_line(m["model"], m["metrics"]) for m in report["models"]] + [""]
+    lines += ["Vacante por vacante"]
     for r in report["roles"]:
         new = r["new"]
         parts = (" (" + " · ".join(f"{PART_ES[k]} {v:.0%}" for k, v in new["parts"].items()) + ")"
@@ -195,7 +214,10 @@ def main(argv=None):
         copy = os.path.join(tmp, "pipeline.sqlite")
         shutil.copyfile(args.db, copy)
         rows = decided(copy, args.opportunities, fmap)
-    report = evaluate(rows, triage.load_profiles(args.profile),
+    models = None if answers is not None else [second_reader.selection("calificacion"), second_reader.challenger()]
+    if models and models[0] == models[1]:
+        models = models[:1]
+    report = evaluate(rows, triage.load_profiles(args.profile), models=models,
                       caller_for=(lambda key: role_fit.Recorded(answers.get(key))) if answers is not None else None,
                       source="answers" if answers is not None else "cache")
     if args.json:

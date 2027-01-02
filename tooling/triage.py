@@ -582,10 +582,10 @@ def evaluation_key(profiles):
     return evaluator.profiles_hash(_profiles_for_evaluation(profiles))
 
 
-def _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller, profiles_key=None):
+def _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller, profiles_key=None, sel=None):
     candidates = _profiles_for_evaluation(profiles)
     reading = evaluator.read(role_key, company=company, title=title, location=location, jd_text=jd_text,
-                             candidates=candidates, caller=caller, profiles_key=profiles_key)
+                             candidates=candidates, caller=caller, profiles_key=profiles_key, sel=sel)
     out = []
     for r, (name, prof) in zip(results, candidates):
         verified = reading["profiles"].get(name)
@@ -596,7 +596,7 @@ def _evaluation(results, profiles, role_key, jd_text, company, title, location, 
 
 
 def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, profiles,
-                   role_key=None, caller=None, evaluation_key=None):
+                   role_key=None, caller=None, evaluation_key=None, sel=None):
     """Score one JD against every profile; the best final score wins (ties go to the earlier profile).
 
     `profiles` is a list of (name, profile) pairs in deterministic order. Returns the winner's score_jd result with
@@ -615,7 +615,7 @@ def score_jd_multi(jd_text, *, company="", title="", location="", warm=False, pr
     fit_reading = None
     if role_key:
         results, fit_reading = _evaluation(results, profiles, role_key, jd_text, company, title, location, warm, caller,
-                                           profiles_key=evaluation_key)
+                                           profiles_key=evaluation_key, sel=sel)
     pool = results
     if any(r["fit"]["status"] == "ok" for r in results if r.get("fit")):
         pool = [r for r in results if r["fit"]["status"] in ("ok", "filtered")]
