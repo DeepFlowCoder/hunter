@@ -199,6 +199,7 @@ def test_the_cutoffs_of_the_winning_profile_decide_what_is_near_one():
 
 
 def test_the_plans_three_other_notices_a_press_nobody_answered_the_receipt_that_moved_the_stage_and_none_after_a_press(drafts, monkeypatch):
+    monkeypatch.setattr(prefill, "apply_url", lambda row: row.get("url") or "")  # the real one reads the posting file
     [n] = revision.portal(ROW, {}, asked=True)
     assert n["stage"] == "Portal" and "Abriste el formulario desde Hunter" in n["text"]  # a system Hunter does not measure
     measured = {**ROW, "url": ROW["key"]}
