@@ -159,10 +159,7 @@ class Views:
         `estado` records how far a window got. Which roles, and in what order, is the person's press on the walk."""
         run = self.app.adelanto
         if body.get("paso") == "siguiente":
-            def takes(key):
-                row = self.prefill.find_row(key)
-                return row is not None and row.get("status") in prefill.PREPARING and paso_workday.first_step(row) is not None
-            return {"key": run.next(takes)}
+            return {"key": run.next(lambda key: adelanto.takes(self.prefill.find_row(key)))}
         n = body.get("n", 0)
         if body.get("paso") != "estado" or body.get("estado") not in adelanto.WORDS or type(n) is not int or not 0 <= n <= 999:
             raise ValueError("Petición no válida.")

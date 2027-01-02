@@ -16,6 +16,7 @@ at a time, up to Review (tooling/adelanto.py); Submit stays the person's there t
 import datetime
 import re
 import secrets
+import time
 import urllib.parse
 
 from tooling import ui_text
@@ -23,7 +24,8 @@ from tooling.cards_html import score_html
 from tooling.ui_base import _fmt, fill_here_html, head_html
 
 from tooling import (adelanto, app_core as core, applications, bank_ui as ui, caso, cv_gen, datos, decision, drafting, evaluator,
-                     failures, grouping, linkedin_connections, outreach, paso_workday, prefill, providers, referrals, second_reader)
+                     failures, grouping, linkedin_connections, modelo_borrador, outreach, paso_workday, prefill, providers, referrals,
+                     second_reader)
 
 from tooling import rutas
 
@@ -510,20 +512,45 @@ class Views:
         Hunter never guesses nor looks up on linkedin.com."""
         skipped = set((h.sess.get('recorrido') or {}).get('saltadas') or [])
         ready, to_approve, no_page = [], [], []
+        for row, kind, label, _ in self.split_states(h, rows):
+            if kind == 'draft':
+                to_approve.append((row, label))
+            elif kind == 'nopage':
+                no_page.append(row)
+            elif row['key'] not in skipped:
+                ready.append(row)
+        return ready, to_approve, no_page
+
+    def split_states(self, h, rows):
+        """[(row, kind, label, draft)] by Por enviar's own rules, the one reading the walk and Preparando share: 'ready' (note
+        and CV changes approved and a verified official page; the label says the system), 'draft' (they still wait for the
+        person; the label says why, as `drafts_state` does) or 'nopage' (approved, but no verified official page, which Hunter
+        never guesses nor looks up on linkedin.com). `draft` is `drafts_state`'s own kind."""
+        out = []
         for row in rows:
             label, kind = self.drafts_state(h, row)
             if kind != 'approved':
-                to_approve.append((row, label))
+                out.append((row, 'draft', label, kind))
                 continue
             try:
                 page = prefill.apply_url(row)
             except (ValueError, OSError):
                 page = None
             if not page:
-                no_page.append(row)
-            elif row['key'] not in skipped:
-                ready.append(row)
-        return ready, to_approve, no_page
+                out.append((row, 'nopage', 'Sin página oficial', kind))
+                continue
+            systems = self.form_systems(row)
+            system = SYSTEMS.get(systems[0], systems[0].capitalize()) if systems else ''
+            out.append((row, 'ready', 'Lista · ' + system if system else 'Lista', kind))
+        return out
+
+    @staticmethod
+    def scope(h, form=None):
+        """The roles Preparando's «Preparar N» took, in the order chosen, when this request asks for them (`preparadas=1`);
+        None otherwise, and Por enviar works over all its roles as before."""
+        if ((form or {}).get('preparadas') or h.q.get('preparadas')) != '1':
+            return None
+        return list(h.sess.get('preparadas') or [])
 
     def walk(self, h):
         rows = self.roles()
@@ -606,9 +633,15 @@ class Views:
     def review(self, h, form):
         if not drafting.master_path().is_file():  # the page says so once, in place of the form
             return h._redirect('/por-enviar')
-        plans, shown, skipped = {}, [], []
-        for row in self.batch(h) if form.get('tanda') == '1' else self.roles():
+        plans, shown, skipped, redo = {}, [], [], {}
+        scope = self.scope(h, form)
+        wanted = self.batch(h) if form.get('tanda') == '1' else self.roles()
+        for row in wanted if scope is None else [r for r in wanted if r['key'] in scope]:
             steps = caso.needed(row)
+            if not steps and scope is not None:  # Preparando's redo: only the steps a draft of another model wrote
+                steps = [x for x in ('cv', 'nota') if x in modelo_borrador.check(row, self.score)]
+                if steps:
+                    redo[row['key']] = steps
             if not steps:
                 continue
             try:
@@ -629,7 +662,7 @@ class Views:
             h._flash('err', 'No hay vacantes listas para preparar.' + (' ' + ' '.join(skipped) if skipped else ''))
             return h._redirect('/por-enviar')
         token = secrets.token_urlsafe(18)
-        h.sess['lote_preview'] = (token, {'plans': plans})
+        h.sess['lote_preview'] = (token, {'plans': plans, 'redo': redo})
         data = datos.current()
         first = shown[0][1]
         stories = {s['id']: s for _, m, *_ in shown for s in m['stories']}
@@ -697,7 +730,7 @@ class Views:
             # The keys are read in the first worker, never in this request thread: the Keychain can wait on a
             # system dialog and this POST runs under the app lock.
             lote = {'order': list(plans), 'snapshots': plans, 'results': {}, 'running': True, 'keys': caso.Keys(),
-                    'spent': 0.0, 'source': failures.route(h)}
+                    'spent': 0.0, 'source': failures.route(h), 'redo': preview[1].get('redo') or {}, 'current': None}
             self.start_one(h, lote, 0, today, hist)
             h.sess['lote'] = lote
             h.sess.pop('lote_preview', None)
@@ -714,11 +747,12 @@ class Views:
 
         def work():
             try:
+                lote['current'] = (key, time.monotonic())
                 current = self.find_row(key)
                 if current is None:
                     raise ValueError('Esa vacante ya no existe.')
                 trajectory = caso.run(current, self.score(current), lote['snapshots'][key], today, keys=lote['keys'],
-                                      lock=self.jobs.lock, hist=hist)
+                                      lock=self.jobs.lock, hist=hist, redo=lote['redo'].get(key, ()))
                 lote['spent'] += trajectory['spent_usd']
                 lote['results'][key] = {'steps': {x['step']: {'outcome': x['outcome'], 'error': x.get('error', '')}
                                                   for x in trajectory['steps'] if x['step'] in caso.STEPS}}

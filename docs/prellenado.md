@@ -392,6 +392,10 @@ values of Mis datos. The extension never sends anything to a model.
   saved portal is the system's own prompt and still asks. Closing it before then asks nothing in the main window. Tests:
   `tests/test_adelanto.py` (the run, the door, the walk), `tests/test_adelanto_puente.py` (the script, in Chrome) and, on a Mac,
   `formulario-adelanta` of `tests/test_formulario_ventana.py` over the same Workday replica.
+  Preparando in Panorama starts the same run from «Abrir y llenar N» (`docs/app.md` «Preparando in groups»): at most `adelanto.MAX` windows stay
+  open at once, so after the cap the page asks again (`AHEAD_SCRIPT` on load and on each poll while `adelanto.waiting()`) once the person
+  closes or sends one; «Detener la fila» only drops the queued roles. A role that is not a Workday role is not taken by the run: its row
+  says «En fila: se llena cuando la abras» and opens with the person's own press.
 - **Isolation.** `form_window.js` (the window's reading and the form agent's scope, which the extension never loads), `form_workday.js` (Workday's own menus), `form.js` and `tooling/puente_ventana.js` run in the named WebKit content world `hunter-llenado`, all frames;
   the message handler exists only in that world, so the page sees no `webkit` object and cannot ask. Hunter's server is told the
   address WebKit reports for the frame, never one the page gave.

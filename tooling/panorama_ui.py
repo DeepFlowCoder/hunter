@@ -12,7 +12,7 @@ restores the stage, the search and the focused point.
 """
 import urllib.parse
 
-from tooling import panorama, vistas
+from tooling import panorama, preparando_ui, vistas
 from tooling.cards_html import posting_chip
 from tooling.ui_base import _e, _hidden, segmented_html
 
@@ -225,23 +225,34 @@ def _shapes(points, pref, kinds):
     return f'<ul class="pano-legend pano-shapes" aria-label="Qué significa cada forma">{items}</ul>' if items else ""
 
 
-def _rows(points, pref, kinds, q):
-    """A stage's list: ten rows and a fold with the rest, each a link to the role's case by key."""
-    def row(p):
-        sub = " · ".join(x for x in (p["location"], panorama.STATE_WORDS[p["state"]], panorama.REC_WORDS[p["rec"]],
+def _rows(points, pref, kinds, q, prep=None, csrf=""):
+    """A stage's list: ten rows and a fold with the rest, each a link to the role's case by key. With `prep` (Preparando's
+    readiness, `preparando_ui.Views.panel`) the list is drawn in groups by the next step, one control to a row."""
+    def link(p, system="", state=True):
+        sub = " · ".join(x for x in (p["location"], system, panorama.STATE_WORDS[p["state"]] if state else "", panorama.REC_WORDS[p["rec"]],
                                      f'{p["score"]} puntos' if p["score"] is not None else "") if x)
         on = p["key"] == q.get("foco")
-        return (f'<li><a class="pn-row{" on" if on else ""}" data-k="{_e(p["key"])}" href="{_e(case_url(p, q))}"'
+        return (f'<a class="pn-row{" on" if on else ""}" data-k="{_e(p["key"])}" href="{_e(case_url(p, q))}"'
                 f'{" aria-current=true" if on else ""}>{_mini(p, pref, kinds)}<span class=pn-row-t><b>{_e(p["company"])}</b> · '
-                f'{_e(p["title"])}<span class=pn-row-s>{_e(sub)}</span></span><span class=chev aria-hidden=true>›</span></a></li>')
+                f'{_e(p["title"])}<span class=pn-row-s>{_e(sub)}</span></span><span class=chev aria-hidden=true>›</span></a>')
+    if prep is not None and any(p["key"] in prep["rows"] for p in points):
+        return preparando_ui.groups_html(points, prep, csrf, lane_url(q), lambda p, system: link(p, system, False))
     shown, rest = points[:panorama.LISTED], points[panorama.LISTED:]
     opened = " open" if any(p["key"] == q.get("foco") for p in rest) else ""
-    more = (f'<li class=fold><details{opened}><summary>Ver {len(rest)} más</summary><ul class=plist>{"".join(row(p) for p in rest)}</ul>'
+    more = (f'<li class=fold><details{opened}><summary>Ver {len(rest)} más</summary><ul class=plist>{"".join(f"<li>{link(p)}</li>" for p in rest)}</ul>'
             '</details></li>') if rest else ""
-    return f'<ul class=plist>{"".join(row(p) for p in shown)}{more}</ul>'
+    return f'<ul class=plist>{"".join(f"<li>{link(p)}</li>" for p in shown)}{more}</ul>'
 
 
-def _side(stage, in_stage, found, pref, kinds, comet, q, state):
+def fragment(points, q, csrf, prep):
+    """Preparando's groups alone, for the page's own refresh while Hunter works (`preparando_ui.SCRIPT`): the same drawing as
+    the page, over the same search."""
+    in_stage = sorted((p for p in points if p["stage"] == 1), key=lambda p: (panorama.fold(p["company"]), panorama.fold(p["title"]), p["key"]))
+    found = panorama.search(in_stage, q.get("q", "")) if q.get("q") else in_stage
+    return _rows(found, vistas.panorama_ver(), kinds_of(p["profile"] for p in points), q, prep, csrf)
+
+
+def _side(stage, in_stage, found, pref, kinds, comet, q, state, prep=None, csrf=""):
     """The open stage: its zoomed disc (on a phone it sits above the list), the search and the list."""
     name = panorama.STAGES[stage]
     query = q.get("q", "")
@@ -250,7 +261,7 @@ def _side(stage, in_stage, found, pref, kinds, comet, q, state):
     elif not found:
         body = f'<p class=hint>Ninguna de las {len(in_stage)} de {_e(name)} coincide con «{_e(query)}».</p>'
     else:
-        body = _rows(found, pref, kinds, q)
+        body = _rows(found, pref, kinds, q, prep if stage == 1 else None, csrf)
     zoom = _disc(in_stage, stage, pref, kinds, comet, state, detail=True) if in_stage else ""
     counted = (f"{len(found)} de {len(in_stage)}" if query else f"{len(in_stage)}")
     return (f'<section class=pano-side id=etapa aria-labelledby=etapa-t><div class=pano-head><h2 id=etapa-t>{_e(name)}</h2>'
@@ -295,7 +306,7 @@ def _reading(pref):
     return f"Cada punto es una oportunidad: el lugar dice la etapa, {color} y {shape}."
 
 
-def lane(points, q, csrf, pref, comet, kinds=None, case=None, notice="", head="", notices=()):
+def lane(points, q, csrf, pref, comet, kinds=None, case=None, notice="", head="", notices=(), prep=None):
     """The lane's body for these `points` (panorama.point dicts) and the request's query `q`. With `case` (a role's own
     case, already built) it takes the place of the stage list: the funnel stays, that role's point is lit and no stage is open.
     `notice` (`said_html`) opens the side column. `head` (the home's date and title) shares its row with «Vista», and
@@ -318,7 +329,7 @@ def lane(points, q, csrf, pref, comet, kinds=None, case=None, notice="", head=""
                     for i in range(len(panorama.STAGES)))
     still = " data-still" if stage is not None or case is not None else ""
     side = (f'<section class=pano-side id=caso-lugar>{notice}{case}</section>' if case is not None else
-            _side(stage, in_stage, found, pref, kinds, comet, q, state).replace(">", ">" + notice, 1) if stage is not None else
+            _side(stage, in_stage, found, pref, kinds, comet, q, state, prep, csrf).replace(">", ">" + notice, 1) if stage is not None else
             f'<section class=pano-side>{notice}<p class="hint pano-hint">Toca una etapa para elegir una oportunidad por su nombre.</p></section>')
     top = f'<div class=pano-top>{head}{_vista(csrf, pref, points, q, kinds, bool(still))}</div>{notices_html(notices, not points)}'
     return (f'<section class=pano data-pano{still} aria-label="Panorama de tus oportunidades">{top}'

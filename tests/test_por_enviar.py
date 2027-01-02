@@ -4,12 +4,16 @@
 Every number below is typed from the synthetic fixtures, never read back from the code under test.
 """
 import re
+import sqlite3
 import threading
 import urllib.parse
 from pathlib import Path
 
+import pytest
 
-from tooling import (app_core, applications, drafting, outreach, providers, referrals, second_reader as sr)
+
+from tooling import (adelanto, app_core, applications, cv_gen, drafting, modelo_borrador, outreach, prefill, providers, referrals,
+                     second_reader as sr)
 from tests.support_app import _db
 from tests.support_discover import TODAY
 from tests.support_por_enviar import CV, FakeApi, NOTE, confirm, drafts_of, outcomes, reads, review
@@ -240,3 +244,241 @@ def test_a_missing_key_is_one_read_for_the_whole_batch(batch, monkeypatch):
     assert len(calls) == 1, "each role read the Keychain again"
     assert len(lote["results"]) == 3
     assert all("Llavero" in s["error"] for r in lote["results"].values() for s in r["steps"].values())
+
+
+
+WORKDAY = ("https://exampleco.wd5.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Process-Analyst_JR-9",
+           "https://samplecorp.wd1.myworkdayjobs.com/en-US/Jobs/job/Mexico-City/Operations-Manager_JR-11")
+PANORAMA = "/?carril=panorama&etapa=1"
+
+
+def _side(page):
+    start = page.index("<section class=pano-side")
+    return page[start:page.index("</main>", start)]
+
+
+def _group(page, name):
+    side = _side(page)
+    start = side.index(f"data-group={name}")
+    end = side.find("<section class=pn-group", start)
+    return side[start:end if end != -1 else len(side)]
+
+
+@pytest.fixture
+def ahead(batch, monkeypatch):
+    """Two roles with approved drafts at Workday pages (so the run takes them) and one still without drafts."""
+    env, keys = batch
+    db = sqlite3.connect(env.db)
+    for key, url in zip(keys[:2], WORKDAY):
+        db.execute("UPDATE opportunities SET url=? WHERE key=?", (url, key))
+    db.commit()
+    db.close()
+    from tooling import por_enviar_ui
+    real = por_enviar_ui.Views.drafts_state
+    monkeypatch.setattr(por_enviar_ui.Views, "drafts_state",
+                        lambda self, h, row: ("Aprobado", "approved") if row["key"] in keys[:2] else real(self, h, row))
+    monkeypatch.setattr(modelo_borrador, "check", lambda row, score: {})
+    return env, keys[:2], keys[2]
+
+
+def _ticks(page, group):
+    """(name, key) of each checkbox of a group, in page order: the order the roles are opened in."""
+    return re.findall(r'name="(k\d+)" value="([^"]+)"', _group(page, group))
+
+
+def test_preparando_draws_the_groups_by_next_step_with_one_filled_button_and_one_control_per_row(ahead):
+    env, keys, left = ahead
+    page = env.browser.get(PANORAMA)[2]
+    side = _side(page)
+    assert [h for h in re.findall(r"<h3 id=\"pn-g-\w+\">([^<]+?) <span", side)] == ["Listas para abrir", "Sin preparar"]
+    assert "· 2</span>" in _group(page, "lista") and "· 1</span>" in _group(page, "sin_preparar")
+    assert side.count('class="btn p"') == 1 and "Abrir y llenar" in _group(page, "lista") and "Elegir las listas" not in side
+    assert "pn-bar" not in side and "checked" not in side  # nothing arrives ticked
+    assert len(re.findall(r'type=checkbox name="k\d+"', _group(page, "lista"))) == 2
+    assert "CV con Opus 5.5 y nota con Sonnet 5.5, los modelos que tienes elegidos." in _group(page, "lista")
+    assert "Opus 5.5 escribe el CV y Sonnet 5.5 la nota. Antes de gastar ves el texto, quién lo recibe y el costo." in _group(page, "sin_preparar")
+    for row in re.findall(r"<li class=pn-prep.*?</li>", side, re.S):
+        assert row.count("type=checkbox") + row.count('class="btn t"') + row.count("data-llenar-hunter") <= 1
+
+
+def test_open_and_fill_starts_the_run_and_abiertas_says_which_one_fills_and_how_long_each_took(ahead, monkeypatch):
+    env, keys, left = ahead
+    b, run, now = env.browser, env.app.adelanto, [100.0]
+    run.clock = lambda: now[0]
+    (n0, first), (n1, second) = _ticks(b.get(PANORAMA)[2], "lista")
+    status, hdrs, _ = b.post("/por-enviar/elegidas", {"csrf": b.csrf(), "accion": "abrir", n0: first, n1: second, "volver": PANORAMA})
+    assert status == 303 and hdrs["Location"] == PANORAMA
+    assert run.state(first) == ("cola", 0) and run.state(second) == ("cola", 0)
+    page = b.get(PANORAMA)[2]
+    assert "Hunter llena 2 detrás, una a la vez. Sigue con lo tuyo: aquí ves cuál va y cuánto lleva." in page
+    assert "Abiertas" in page and "En fila" in _group(page, "abiertas") and "Detener la fila" in _group(page, "abiertas")
+    fragment = b.get(PANORAMA + "&parcial=1")[2]  # what the page fetches every 3 s: the groups alone, drawn as the page draws them
+    assert fragment.startswith("<div class=pn-groups data-live") and "<html" not in fragment and "Hunter llenó 0 de 2." in fragment
+    assert "Hunter llenó 0 de 2." in page and "data-llenar-clave" not in _group(page, "abiertas")  # a queued role has no window yet
+    assert run.next(lambda key: True) == first
+    now[0] += 90
+    page = b.get(PANORAMA)[2]
+    assert "Hunter llenó 0 de 2. Llena ahora Example Co; 1 esperan en fila." not in page  # the singular is «espera»
+    assert "Llena ahora" in page and "1 espera en fila." in page and "lleva 1 min" in page and "Las anteriores" not in page
+    now[0] += 30
+    assert run.report(first, "revision") and run.next(lambda key: True) == second
+    now[0] += 30
+    page = b.get(PANORAMA)[2]
+    assert "Hunter llenó 1 de 2." in page and "Las anteriores tardaron cerca de 2 min cada una." in page
+    assert "En Revisión: falta tu Submit" in page and "hace 0 min" not in page
+    assert run.report(second, "preguntas", 2) and run.next(lambda key: True) == ""
+    page = b.get(PANORAMA)[2]
+    assert "Hunter terminó de llenar: 1 espera tu Submit y 1 tiene preguntas para ti." in page and "Hunter llenó" not in page
+    assert "Hunter terminó de llenar" not in b.get(PANORAMA)[2]  # said once
+
+
+def test_a_press_with_nothing_ticked_says_so_and_stop_keeps_the_open_windows(ahead):
+    env, keys, left = ahead
+    b, run = env.browser, env.app.adelanto
+    assert b.post("/por-enviar/elegidas", dict(csrf=b.csrf(), accion="abrir", volver=PANORAMA))[0] == 303
+    assert "Marca la casilla de las que quieres abrir." in b.get(PANORAMA)[2] and run.state(keys[0]) is None
+    assert b.post("/por-enviar/elegidas", dict(csrf=b.csrf(), accion="preparar", volver=PANORAMA))[0] == 303
+    assert "Marca la casilla de las que quieres preparar." in b.get(PANORAMA)[2]
+    b.post("/por-enviar/elegidas", dict(csrf=b.csrf(), accion="abrir", k0=keys[0], k1=keys[1], volver=PANORAMA))
+    assert run.next(lambda key: True) == keys[0]
+    b.post("/por-enviar/elegidas", dict(csrf=b.csrf(), accion="detener", volver=PANORAMA))
+    assert run.state(keys[0]) == ("trabajando", 0) and run.state(keys[1]) is None
+    page = b.get(PANORAMA)[2]
+    assert "Detener la fila" not in page and keys[0] in page
+
+
+def test_at_most_five_windows_stay_open_and_stop_leaves_them_alone():
+    run = adelanto.Adelanto(clock=lambda: 0.0)
+    keys = [f"r{i}" for i in range(8)]
+    run.start(keys, "v")
+    opened = []
+    for _ in range(adelanto.MAX):
+        opened.append(run.next(lambda key: True))
+        assert run.report(opened[-1], "revision")
+    assert opened == keys[:5] and run.next(lambda key: True) == "" and run.waiting()  # the page asks again once one closes
+    assert run.stop() == 3 and not run.waiting() and [run.state(k)[0] for k in opened] == ["revision"] * 5
+    assert run.next(lambda key: True) == ""
+    assert run.next(lambda key: key != "r0") == "" and run.close("r1") and run.next(lambda key: True) == ""  # nothing waits
+    run.start(["r8"], "v")
+    assert run.next(lambda key: key != "r0") == "r8"  # a closed window and a role the run no longer takes hold no place
+
+
+def test_the_first_send_click_makes_a_row_ask_and_the_answers_move_it(ahead, monkeypatch):
+    env, keys, left = ahead
+    b = env.browser
+    b.post("/por-enviar/elegidas", dict(csrf=b.csrf(), accion="abrir", k0=keys[0], volver=PANORAMA))
+    assert "¿La enviaste?" not in _group(b.get(PANORAMA)[2], "abiertas")  # opening or closing a window never asks by itself
+    from tooling import envio_auto
+    monkeypatch.setattr(envio_auto, "uncertain", lambda key: key == keys[0])
+    page = b.get(PANORAMA)[2]
+    assert "¿La enviaste?" in _group(page, "abiertas") and "Sí, la envié" in page and "Todavía no" in page
+    assert re.search(r'<form method=post action=/etapa data-undo=8000 data-say="[^"]+">', page)
+    b.post("/por-enviar/elegidas", dict(csrf=b.csrf(), accion="todavia", k0=keys[0], volver=PANORAMA))
+    page = b.get(PANORAMA)[2]
+    assert "¿La enviaste?" not in _group(page, "abiertas") and 'data-state="cola"' in _group(page, "abiertas")  # back in its group
+    b.post("/por-enviar/elegidas", dict(csrf=b.csrf(), accion="abrir", k0=keys[1], volver=PANORAMA))
+    assert "<h3 id=\"pn-g-abiertas\">Abiertas" in b.get(PANORAMA)[2]
+
+
+def test_closing_the_window_of_a_chosen_role_returns_it_to_listas_para_abrir(ahead):
+    env, keys, left = ahead
+    b = env.browser
+    b.post("/por-enviar/elegidas", dict(csrf=b.csrf(), accion="abrir", k0=keys[0], volver=PANORAMA))
+    status, hdrs, _ = b.get("/vacante?k=" + urllib.parse.quote(keys[0], safe="") + "&paso=3")
+    assert status == 303 and hdrs["Location"].startswith(PANORAMA + "&foco=")
+    page = b.get(hdrs["Location"])[2]
+    assert "Cerraste la ventana de Example Co sin pulsar Submit: volvió a «Listas para abrir»." in page
+    assert "pn-g-abiertas" not in page and "Listas para abrir" in page
+
+
+def test_a_role_on_a_phone_has_no_checkboxes_and_is_told_where_forms_open(ahead):
+    env, keys, left = ahead
+    for session in env.app.sessions.values():
+        session["via"] = "phone"
+    page = env.browser.get(PANORAMA)[2]
+    assert "Sus formularios se abren en la ventana de Hunter, en tu Mac." in _group(page, "lista")
+    assert "type=checkbox name=" not in _group(page, "lista") and 'class="btn p"' not in page
+    assert env.browser.post("/por-enviar/elegidas", dict(csrf=env.browser.csrf(), accion="abrir", k0=keys[0], volver=PANORAMA))[0] == 303
+    assert env.app.adelanto.state(keys[0]) is None
+    assert "type=checkbox name=" not in _group(page, "sin_preparar") and "value=preparar" not in page
+    assert "Para elegir cuáles preparar, abre Hunter en tu Mac." in _group(page, "sin_preparar")
+    assert env.browser.post("/por-enviar/elegidas", dict(csrf=env.browser.csrf(), accion="preparar", k0=left[0], volver=PANORAMA))[0] == 303
+    assert not any(session.get("preparadas") for session in env.app.sessions.values())
+
+
+# ---------- which model wrote it ----------
+def _saved(model, approved=True):
+    return {"id": "d", "model": model, "approved": "CV/x.md" if approved else "", "created_at": "2027-01-01"}
+
+
+@pytest.fixture
+def chosen(monkeypatch):
+    def pick(cv="claude-opus-5-5", note="claude-sonnet-5-5"):
+        monkeypatch.setattr(sr, "selection", lambda use, state=None: {"provider": "anthropic", "model": cv if use == "cv" else note})
+    pick()
+    return pick
+
+
+def test_a_draft_of_another_model_or_none_saved_reads_as_lesser_and_todays_own_choice_never_does(chosen, monkeypatch):
+    row = {"key": "k"}
+    note = lambda model: {"approved": {"cv": "a", "note": "b"}, "model": model}  # noqa: E731
+    monkeypatch.setattr(cv_gen, "drafts", lambda r: [_saved("claude-haiku-5-5")])
+    monkeypatch.setattr(drafting, "drafts", lambda r, kind: [note(None)])
+    assert modelo_borrador.check(row, None) == {"cv": "CV con Haiku 5.5; hoy usas Opus 5.5",
+                                               "nota": "Nota sin modelo anotado; hoy usas Sonnet 5.5"}
+    monkeypatch.setattr(cv_gen, "drafts", lambda r: [_saved("claude-opus-5-5")])
+    monkeypatch.setattr(drafting, "drafts", lambda r, kind: [note("claude-sonnet-5-5")])
+    assert modelo_borrador.check(row, None) == {}
+    # A model with a successor that the person chose on purpose is today's choice: it is never lesser, so a redo ends it.
+    assert providers.successor("claude-haiku-4-5") and providers.successor("claude-sonnet-4-6")
+    chosen(cv="claude-haiku-4-5", note="claude-sonnet-4-6")
+    monkeypatch.setattr(cv_gen, "drafts", lambda r: [_saved("claude-haiku-4-5")])
+    monkeypatch.setattr(drafting, "drafts", lambda r, kind: [note("claude-sonnet-4-6")])
+    assert modelo_borrador.check(row, None) == {}
+    chosen(cv="claude-opus-5-5", note="claude-haiku-5-5")  # a better model than the draft's is a change too: only the equal one is quiet
+    assert modelo_borrador.check(row, None) == {"cv": "CV con Haiku 4.5; hoy usas Opus 5.5", "nota": "Nota con Sonnet 4.6; hoy usas Haiku 5.5"}
+
+
+def test_the_persons_own_pdf_is_never_flagged_and_the_variant_pdf_is_said_and_follows_the_same_answer(chosen, monkeypatch):
+    row = {"key": "k"}
+    monkeypatch.setattr(cv_gen, "drafts", lambda r: [])
+    monkeypatch.setattr(drafting, "drafts", lambda r, kind: [])
+    monkeypatch.setattr(applications, "packet", lambda r: None)
+    monkeypatch.setattr(applications, "variant", lambda r, result: "Program-Regulated")
+    monkeypatch.setattr(prefill, "choose_pdf", lambda r, variant: (Path("CV/mine.pdf"), "PDF guardado para esta vacante: CV/mine.pdf"))
+    assert modelo_borrador.check(row, lambda r: {}) == {}
+    monkeypatch.setattr(prefill, "choose_pdf", lambda r, variant: (Path("v.pdf"), "PDF de la variante Program-Regulated"))
+    assert modelo_borrador.check(row, lambda r: {}) == {"cv": "Va el CV de tu variante, sin ajustar"}
+
+
+def test_a_lesser_draft_sends_the_role_back_to_sin_preparar_and_the_redo_keeps_the_earlier_draft_until_approved(batch, monkeypatch):
+    env, keys = batch
+    b = env.browser
+    api = FakeApi()
+    monkeypatch.setattr(drafting.coach, "call_api", api)
+    text, token = review(b)
+    confirm(env, token)
+    row = lambda: app_core.find_row(keys[0], env.targets)  # noqa: E731
+
+    def approve(model):
+        for saved in cv_gen.drafts(row()):
+            cv_gen._store(row(), {**saved, "approved": "CV/x.md", "model": model})  # noqa: SLF001
+        for saved in drafting.drafts(row(), "application"):
+            drafting._store(row(), {**saved, "approved": {"cv": "CV/a.md", "note": "N.md"}, "model": "claude-sonnet-5-5"})  # noqa: SLF001
+    approve("claude-haiku-5-5")
+    page = b.get(PANORAMA)[2]
+    assert "CV con Haiku 5.5; hoy usas Opus 5.5" in _group(page, "sin_preparar") and "Listas para abrir" not in page
+    boxes = dict(re.findall(r'name="(k\d+)" value="([^"]+)"', _group(page, "sin_preparar")))
+    index = next(n for n, k in boxes.items() if k == keys[0])
+    status, _, body = b.post("/por-enviar/elegidas", {"csrf": b.csrf(), "accion": "preparar", index: keys[0], "volver": PANORAMA})
+    assert status == 200 and "Revisar antes de preparar 1 vacante" in body
+    assert body.count("Petición completa · CV para la vacante") == 1 and "Petición completa · nota" not in body
+    token = re.search(r'name="revision" value="([^"]+)"', body).group(1)
+    sent = len(api.requests)
+    confirm(env, token)
+    assert len(api.requests) == sent + 1 and len(cv_gen.drafts(row())) == 2 and cv_gen.drafts(row())[0]["approved"] == "CV/x.md"
+    page = b.get(PANORAMA)[2]
+    assert "Por aprobar" in page and keys[0] in _group(page, "aprobar")  # the new CV waits for review; the old one stays meanwhile
+    assert "Hunter terminó de escribir: los borradores están en «Por aprobar»." in page
+    approve("claude-opus-5-5")
+    assert "hoy usas" not in b.get(PANORAMA)[2] and keys[0] in _group(b.get(PANORAMA)[2], "lista")

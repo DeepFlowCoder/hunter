@@ -1,5 +1,6 @@
 """Vacante, the application packet, outreach messages and stage changes. `Views` is built and routed in app.make_handler."""
 import urllib.parse
+from typing import Any
 from tooling import caso, caso_ui, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, vacante_html, evaluator, ui_text, uploads
 from tooling import app_core as core
 from tooling.app_core import append_decision
@@ -88,6 +89,8 @@ class Views:
             rutas.Route("POST", "/vacante/leer", self.leer),
         ]
 
+    preparando: Any = None  # preparando_ui.Views, set by app.make_handler: the form window's close goes back to Preparando
+
     def __init__(self, app, draft_views, jobs):
         self.app, self.draft_views, self.jobs = app, draft_views, jobs
 
@@ -134,6 +137,8 @@ class Views:
         r = core.find_row(h.q.get("k", ""), self.app.targets_path)
         if r is None:
             return h._plain(404, "No encuentro esa vacante.")
+        if h.q.get("paso") == "3" and self.preparando and (back := self.preparando.closed(h, r["key"])):
+            return h._redirect(back)
         csrf, vol = h.sess["csrf"], "/vacante?k=" + urllib.parse.quote(r["key"], safe="")
         links = [f'<a href="/grabaciones?k={urllib.parse.quote(r["key"], safe="")}">Grabaciones y comentarios</a>']
         if interview_ahead(r, workflow.history(), core._today()):
