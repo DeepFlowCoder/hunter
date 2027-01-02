@@ -17,8 +17,9 @@ PR_BUDGET_SECONDS = 180
 # Tests skipped on the Linux CI runner. Shrink-only: a run that skips more fails; lower it when fewer are skipped.
 # 116 before the five native send cases of tests/test_formulario_ventana.py, which need macOS and swiftc and run in `pruebas-mac`;
 # 121 before the eight native Workday advance cases (dos-avances and seven abstentions) and the ten native Mis portales cases of the same file;
-# all run in `pruebas-mac`; 139 before the native case of working ahead to Review (formulario-adelanta), which runs there too.
-LINUX_SKIP_BASELINE = 140
+# all run in `pruebas-mac`; 139 before the native case of working ahead to Review (formulario-adelanta), which runs there too; 140 before
+# the native case of working ahead on a single-page form (formulario-adelanta-pagina), which runs there as well.
+LINUX_SKIP_BASELINE = 141
 MACOS_SKIP_BASELINE = 1
 STARTED = time.monotonic()
 

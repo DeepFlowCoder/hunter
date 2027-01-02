@@ -393,7 +393,7 @@ values of Mis datos. The extension never sends anything to a model.
   question, the create-account offer: each answers no), since one would take the next key they type elsewhere. Touch ID for a
   saved portal is the system's own prompt and still asks. Closing it before then asks nothing in the main window. Tests:
   `tests/test_adelanto.py` (the run, the door, the walk), `tests/test_adelanto_puente.py` (the script, in Chrome) and, on a Mac,
-  `formulario-adelanta` of `tests/test_formulario_ventana.py` over the same Workday replica.
+  `formulario-adelanta` of `tests/test_formulario_ventana.py` over the same Workday replica and `formulario-adelanta-pagina` over a single-page replica.
   Preparando in Panorama starts the same run from «Abrir y llenar N» (`docs/app.md` «Preparando in groups»): at most `adelanto.MAX` windows stay
   open at once, so after the cap the page asks again (`AHEAD_SCRIPT` on load and on each poll while `adelanto.waiting()`) once the person
   closes or sends one; «Detener la fila» only drops the queued roles. A single-page form (Greenhouse, Lever and Ashby first) joins

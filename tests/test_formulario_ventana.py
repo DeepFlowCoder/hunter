@@ -676,6 +676,29 @@ def test_working_ahead_opens_the_role_behind_the_persons_windows_and_leaves_it_o
     assert told == [(role, "revision"), (role, "cerrada")] and got["paginaPrincipal"] == "/", (told, got)
 
 
+def test_working_ahead_fills_a_single_page_form_behind_and_tells_lista_without_pressing_anything(harness, running, role, employer, tmp_path, monkeypatch):
+    """Intent (the approved plan, «Los formularios de una página también se llenan detrás»): with a Greenhouse role in the run, the
+    window opens the role's form page behind the person's windows without taking the keyboard, fills it, tells the server «lista»
+    and asks for the next role; nothing is pressed or sent. The replica is WebKit answering the form's address with the invented
+    page: what this does not show is a real company page, which the person's own check covers."""
+    import sqlite3
+    sqlite3.connect(running.db).execute("UPDATE opportunities SET url=? WHERE key=?", (FORM_URL, role)).connection.commit()
+    running.app.adelanto.start([role], "")
+    told = []
+    report = running.app.adelanto.report
+    monkeypatch.setattr(running.app.adelanto, "report", lambda key, word, n=0: told.append((key, word)) or report(key, word, n))
+    html = tmp_path / "greenhouse-lista.html"
+    source = (FIXTURES / "greenhouse-lista.html").read_text(encoding="utf-8")
+    html.write_text(source.replace('<script src="harness.js"></script>', "<script>" + (FIXTURES / "harness.js").read_text(encoding="utf-8") + "</script>"), encoding="utf-8")
+    monkeypatch.setenv("HUNTER_AVANZA_HTML", str(html))
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-adelanta-pagina", logical=FORM_URL)
+    assert got["replica"] and got["direccion"] == FORM_URL and got["adelantada"] and got["informo"], got
+    values, counters = got["alFinal"]
+    assert json.loads(values)["first_name"] == "Ana" and counters.split("|")[:2] == ["0", "0"] and json.loads(counters.split("|")[2]) == [], got
+    assert got["detras"] and not got["teclado"] and not got["mostrada"], got
+    assert told == [(role, "lista"), (role, "cerrada")] and got["paginaPrincipal"] == "/", (told, got)
+
+
 @pytest.mark.parametrize("case, address", [
     ("otra-vacante", OTHER_POSTING + "/apply/autofillWithResume"),
     ("error", POSTING + "/apply/autofillWithResume"),

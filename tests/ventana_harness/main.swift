@@ -1028,7 +1028,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         imprimirYSalir()
     case "formulario-llena", "formulario-sin-pase", "formulario-recarga", "formulario-mundos", "formulario-enlaces",
          "formulario-marcos", "formulario-tarde", "formulario-cierra", "formulario-cierra-con-texto", "formulario-dos-veces", "formulario-microfono",
-         "formulario-cv", "formulario-cv-salir", "formulario-cv-ocupado", "formulario-cv-avanza", "formulario-adelanta",
+         "formulario-cv", "formulario-cv-salir", "formulario-cv-ocupado", "formulario-cv-avanza", "formulario-adelanta", "formulario-adelanta-pagina",
          "envio-permiso", "envio-sin-permiso", "envio-reanuda", "envio-rechazo", "envio-manual",
          "entrar-guardada", "entrar-cancela", "entrar-crear", "entrar-otro-host", "entrar-revoca":
         // «Llenar en Hunter» against the real server: the fixture page stands in for the employer's address (loopback, http),
@@ -1058,7 +1058,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         v.colocarFormulario = { $0.setFrameOrigin(fueraDePantalla) }
         v.urlDelFormulario = { pedida in
             if escenario == "formulario-cv-avanza" { return URL(string: entorno["HUNTER_AVANZA_URL"]!)! }  // the Workday address this replica stands for
-            if escenario == "formulario-adelanta" { return pedida }  // the Workday step Hunter's server chose, answered by the replica
+            if escenario == "formulario-adelanta" || escenario == "formulario-adelanta-pagina" { return pedida }  // the Workday step Hunter's server chose, answered by the replica
             return base.appendingPathComponent(escenario == "formulario-enlaces" ? "enlaces.html" : pagina)
         }
         // The copies of the PDFs the window hands to a page go to the scenario's folder, never the person's temporary one.
@@ -1076,7 +1076,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             f.temporal = temporal
             // formulario-cv-avanza: the window believes it is on a Workday tenant's address; a replica page answers it (no network, no account).
             // The replica is required: without it nothing is loaded at all, so the tenant's real address is never contacted.
-            if escenario == "formulario-cv-avanza" || escenario == "formulario-adelanta" {
+            if escenario == "formulario-cv-avanza" || escenario == "formulario-adelanta" || escenario == "formulario-adelanta-pagina" {
                 let html = (entorno["HUNTER_AVANZA_HTML"].flatMap { try? String(contentsOfFile: $0, encoding: .utf8) })
                 registro["replica"] = html != nil
                 f.cargar = { web, url in if let html { web.loadSimulatedRequest(URLRequest(url: url), responseHTML: html) } }
@@ -1108,7 +1108,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         }
         if let path = entorno["HUNTER_FORM_GRANT_PATH"] {
             v.web.load(URLRequest(url: URL(string: path, relativeTo: v.web.url)!.absoluteURL))
-        } else if escenario == "formulario-adelanta" {
+        } else if escenario == "formulario-adelanta" || escenario == "formulario-adelanta-pagina" {
             v.adelantar()  // what the walk's page asks after «Adelantar»: the server names the role
         } else {
             v.abrirFormulario(clave: entorno["HUNTER_FORM_KEY"]!)
@@ -1375,6 +1375,21 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
             f.window.close()
             try? await Task.sleep(nanoseconds: 500_000_000)
             registro["paginaPrincipal"] = v.web?.url?.path ?? ""  // closing a window the person never had in front asks nothing
+        case "formulario-adelanta-pagina":
+            // The same run over a single-page form (a replica of its invented page, no network): the window opens behind, fills the whole
+            // form, tells Hunter's server «lista» and asks for the next role (there is none). It presses nothing.
+            registro["direccion"] = f.web.url?.absoluteString ?? ""
+            registro["adelantada"] = f.adelantada
+            registro["informo"] = await esperar(45, cada: 500_000_000) { v.adelantando == nil }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)  // time enough for a press that should not come
+            registro["alFinal"] = [await jsF(valoresDelFormulario), await jsF("[window.submitted, window.clicked, JSON.stringify(window.clickLog), window.uploads.length].join('|')")]
+            let orden = NSApp.orderedWindows
+            registro["detras"] = (orden.firstIndex(of: f.window) ?? -1) > (orden.firstIndex(of: v.window) ?? Int.max)
+            registro["teclado"] = f.window.isKeyWindow
+            registro["mostrada"] = f.mostrada
+            f.window.close()
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            registro["paginaPrincipal"] = v.web?.url?.path ?? ""
         case "formulario-cv-ocupado":
             // The panel is drawn once the CV field's hand-off has ended, so the folder of copies is read after it.
             registro["lleno"] = await esperar(15) { await panel() }
