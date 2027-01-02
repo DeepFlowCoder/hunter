@@ -205,6 +205,33 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter.noticeextensiontests
         GENERATE_INFOPLIST_FILE: YES
+  # Proof that form.js fills, attaches the CV and (Workday) advances on iOS inside a WKWebView, over the synthetic pages of
+  # tests/fixtures/prellenado/ and the scripts the Mac window injects. It reads no server, no data and no Keychain.
+  FillProbeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - FillProbeTests
+      - path: ../tests/fixtures/prellenado/greenhouse.html
+        buildPhase: resources
+      - path: ../tests/fixtures/prellenado/workday-avanza.html
+        buildPhase: resources
+      - path: ../tests/fixtures/prellenado/harness.js
+        buildPhase: resources
+      - path: ../extension/form_window.js
+        buildPhase: resources
+      - path: ../extension/form_workday.js
+        buildPhase: resources
+      - path: ../extension/form.js
+        buildPhase: resources
+      - path: ../tooling/avanzar_ventana.js
+        buildPhase: resources
+    dependencies:
+      - target: Hunter
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.deepflowcoder.hunter.fillprobetests
+        GENERATE_INFOPLIST_FILE: YES
   HunterUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -221,4 +248,4 @@ schemes:
       targets:
         Hunter: all
     test:
-      targets: [HunterUITests, HunterWidgetSnapshots, NoticeExtensionTests]
+      targets: [HunterUITests, HunterWidgetSnapshots, NoticeExtensionTests, FillProbeTests]

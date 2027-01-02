@@ -8,7 +8,9 @@
 # only when it touches ios/ or the phone routes; a push to main always runs it. The screenshots of the journey are
 # kept as artifacts, and so are the widget's snapshots (HunterWidgetSnapshots: each size, as the home screen draws it
 # and with the redaction of a locked phone). A Release build checks that no bundle keeps the test host's http exception,
-# as the TestFlight upload checks its archive, and that the app carries the icon App Store Connect asks for.
+# as the TestFlight upload checks its archive, and that the app carries the icon App Store Connect asks for. FillProbeTests
+# (ios/FillProbeTests) proves that form.js fills, attaches the CV and advances a Workday step on iOS in a WKWebView, over the
+# fixtures of tests/fixtures/prellenado/ and with no network, before any iPhone fill is built.
 name: ios
 
 on:
@@ -33,6 +35,9 @@ on:
       - "tests/test_apns_swift.py"
       - "tests/ios_server.py"
       - "tests/ios_impostor.py"
+      - "extension/form*.js"
+      - "tooling/avanzar_ventana.js"
+      - "tests/fixtures/prellenado/**"
       - "tests/measure_ux.py"
       - ".github/workflows/ios.yml"
   push:
@@ -147,6 +152,23 @@ jobs:
       - name: Name the compiler errors of the build
         if: failure()
         run: grep -E "error:" -A4 "$RUNNER_TEMP/build.log" | head -n 120 || true
+
+      - name: Form fill on iOS - form.js fills a Greenhouse and a Workday page in a WKWebView, attaches the CV, advances only by Save and Continue
+        shell: bash
+        # Loads tests/fixtures/prellenado/ from the test bundle (no network) and injects the scripts the Mac window injects
+        # (ios/FillProbeTests). It prints «filled=N of M» and «cv_attached=yes|no» per page; a failure here is the answer
+        # to whether the iPhone fill can go on, so it is read from the log below before anything else.
+        run: |
+          export TEST_RUNNER_FILLPROBE_OUT="$RUNNER_TEMP/fillprobe.txt"
+          rm -f "$TEST_RUNNER_FILLPROBE_OUT"
+          set +e
+          xcodebuild test-without-building -project ios/Hunter.xcodeproj -scheme Hunter \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" -only-testing:FillProbeTests \
+            -resultBundlePath "$RUNNER_TEMP/FillProbe.xcresult" | tee "$RUNNER_TEMP/fillprobe.log" | tail -n 40
+          rc=${PIPESTATUS[0]}
+          echo "--- FILLPROBE lines:"
+          cat "$TEST_RUNNER_FILLPROBE_OUT" 2>/dev/null || grep FILLPROBE "$RUNNER_TEMP/fillprobe.log" || echo "none printed"
+          exit $rc
 
       - name: Start the impostor - something else answering on the Mac's address, with no pairing key
         run: |
@@ -321,6 +343,8 @@ jobs:
             ${{ runner.temp }}/screens
             ${{ runner.temp }}/Journey.xcresult
             ${{ runner.temp }}/server.log
+            ${{ runner.temp }}/FillProbe.xcresult
+            ${{ runner.temp }}/fillprobe.log
           if-no-files-found: warn
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
