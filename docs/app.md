@@ -798,7 +798,7 @@ result `core.score_row` gives it. Panorama adds no scoring of its own and sends 
   control more: a checkbox («Listas para abrir», «Sin preparar»), «Revisar», or in «Abiertas» what its window's word says («Ver su
   ventana», «Abrir y llenar» for a role the run does not take, «¿La enviaste?»). «Listas para abrir» has a select-all and the one
   filled button «Abrir y llenar N»: `POST /por-enviar/elegidas` with `accion=abrir` (Hunter's window only) appends the ticked roles to
-  the session's `elegidas` and starts `adelanto.start` for those `adelanto.takes` accepts (a Workday role, or a role whose verified page is a Greenhouse, Lever or Ashby form: `adelanto.SINGLE_PAGE`), at most `adelanto.MAX` windows open
+  the session's `elegidas` and starts `adelanto.start` for those `adelanto.takes` accepts (a Workday role, or a role whose verified page is a Greenhouse form: `adelanto.SINGLE_PAGE`), at most `adelanto.MAX` windows open
   at once; «Detener la fila» (`accion=detener`) drops the queued ones and leaves open windows alone. «Sin preparar» has «Preparar N»
   (`accion=preparar`, its keys kept in the session's `preparadas`), which opens the existing review over those roles only.
   Nothing arrives ticked and no button is disabled: a press with nothing ticked says what to tick. On the phone «Listas para

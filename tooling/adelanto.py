@@ -21,8 +21,9 @@ import time
 from tooling import paso_workday, prefill
 
 # The single-page systems whose form survives waiting behind a window and whose fill the window reads as finished; each
-# joins only with its own fixture page and test (tests/test_adelanto_puente.py). Any other keeps «En fila: se llena cuando la abras».
-SINGLE_PAGE = ("greenhouse", "lever", "ashby")
+# joins only with its own fixture page and test (tests/test_adelanto_puente.py) and once a real page of it has been seen to survive
+# waiting. Lever and Ashby have fixtures and tests but no real page measured yet: they keep «En fila: se llena cuando la abras».
+SINGLE_PAGE = ("greenhouse",)
 MAX = 5              # windows open at once: each is a window of its own, signed in to its company
 QUIET = 15 * 60      # seconds a window may work without a word before the walk says it has none
 # What a window reports: on Review (Workday) or filled with no question left («lista», a single-page form); stopped at a sign-in, at questions left to the person or anywhere else; the person took it;
