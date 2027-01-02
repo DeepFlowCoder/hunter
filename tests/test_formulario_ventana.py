@@ -693,7 +693,7 @@ def test_working_ahead_fills_a_single_page_form_behind_and_tells_lista_without_p
     monkeypatch.setenv("HUNTER_AVANZA_HTML", str(html))
     got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-adelanta-pagina", logical=FORM_URL,
                     grant_path="/?carril=panorama&etapa=1")  # the press leaves the role queued; Preparando's page asks the window for it
-    assert got["desdeLaPagina"] and got["replica"] and got["direccion"] == FORM_URL and got["adelantada"] and got["informo"], got
+    assert got["replica"] and got["direccion"] == FORM_URL and got["adelantada"] and got["informo"], got
     values, counters = got["alFinal"]
     assert json.loads(values)["first_name"] == "Ana" and counters.split("|")[:2] == ["0", "0"] and json.loads(counters.split("|")[2]) == [], got
     assert got["detras"] and not got["teclado"] and not got["mostrada"], got

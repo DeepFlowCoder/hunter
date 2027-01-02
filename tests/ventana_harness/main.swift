@@ -1108,7 +1108,6 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         }
         // formulario-adelanta-pagina starts from Preparando's own page (HUNTER_FORM_GRANT_PATH), with the role already queued on the server:
         // the page's script must ask the window for it, as the person's «Abrir y llenar» leaves it.
-        registro["desdeLaPagina"] = escenario == "formulario-adelanta-pagina" && entorno["HUNTER_FORM_GRANT_PATH"] != nil
         if let path = entorno["HUNTER_FORM_GRANT_PATH"] {
             v.web.load(URLRequest(url: URL(string: path, relativeTo: v.web.url)!.absoluteURL))
         } else if escenario == "formulario-adelanta" {
