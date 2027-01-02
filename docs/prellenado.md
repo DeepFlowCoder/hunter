@@ -395,7 +395,7 @@ values of Mis datos. The extension never sends anything to a model.
   `tests/test_adelanto.py` (the run, the door, the walk), `tests/test_adelanto_puente.py` (the script, in Chrome) and, on a Mac,
   `formulario-adelanta` of `tests/test_formulario_ventana.py` over the same Workday replica and `formulario-adelanta-pagina` over a single-page replica.
   Preparando in Panorama starts the same run from «Abrir y llenar N» (`docs/app.md` «Preparando in groups»): at most `adelanto.MAX` windows stay
-  open at once, so after the cap the page asks again (`AHEAD_SCRIPT` on load and on each poll while `adelanto.waiting()`) once the person
+  open at once; the press only queues the roles, so Preparando's groups carry `data-ahead` while `adelanto.waiting()` (on the Mac) and its script (`preparando_ui.SCRIPT`) asks the window for the next one on load and after each poll (`adelantar` to the `llenar` handler; the window ignores it while one is working). After the cap the page asks again once the person
   closes or sends one; «Detener la fila» only drops the queued roles. A single-page form (Greenhouse, Lever and Ashby first) joins
   because its fill needs no account progress: the window opens its verified form page (`adelanto.start_page`, the page «Llenar en
   Hunter» opens) behind, and on a page that is not Workday's `adelanto_ventana.js` says `preguntas n` at once when the fill left

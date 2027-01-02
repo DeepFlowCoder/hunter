@@ -316,7 +316,10 @@ def test_open_and_fill_starts_the_run_and_abiertas_says_which_one_fills_and_how_
     fragment = b.get(PANORAMA + "&parcial=1")[2]  # what the page fetches every 3 s: the groups alone, drawn as the page draws them
     assert fragment.startswith("<div class=pn-groups data-live") and "<html" not in fragment and "Hunter llenó 0 de 2." in fragment
     assert "Hunter llenó 0 de 2." in page and "data-llenar-clave" not in _group(page, "abiertas")  # a queued role has no window yet
+    assert "pn-groups data-live data-ahead" in page and "pn-groups data-live data-ahead" in fragment  # a queued role makes the page ask the window for the next one
+    assert "adelantar: true" in page
     assert run.next(lambda key: True) == first
+    assert "pn-groups data-live data-ahead" in b.get(PANORAMA)[2]  # the second is still queued
     now[0] += 90
     page = b.get(PANORAMA)[2]
     assert "Hunter llenó 0 de 2. Llena ahora Example Co; 1 esperan en fila." not in page  # the singular is «espera»
@@ -329,6 +332,7 @@ def test_open_and_fill_starts_the_run_and_abiertas_says_which_one_fills_and_how_
     assert "En Revisión: falta tu Submit" in page and "hace 0 min" not in page
     assert run.report(second, "preguntas", 2) and run.next(lambda key: True) == ""
     page = b.get(PANORAMA)[2]
+    assert "<div class=pn-groups data-ahead" not in page and " data-ahead data-refresh" not in page  # nothing queued: the page stops asking
     assert "Hunter terminó de llenar: 1 espera tu Submit y 1 tiene preguntas para ti." in page and "Hunter llenó" not in page
     assert "Hunter terminó de llenar" not in b.get(PANORAMA)[2]  # said once
 
