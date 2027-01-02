@@ -19,5 +19,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      # tooling.providers pulls in the rest of tooling, which imports PyYAML.
+      - run: python -m pip install -r requirements.txt
       - name: El catálogo lista los modelos actuales
         run: python3 -m tooling.modelos_vigentes
