@@ -26,7 +26,7 @@ GROUPS = (("abiertas", "Abiertas"), ("lista", "Listas para abrir"), ("aprobar", 
           ("sin_pagina", "Sin página oficial"))
 NO_PAGE_LINE = "Hunter no adivina su dirección: ábrela tú desde su caso."
 MAC_LINE = "Sus formularios se abren en la ventana de Hunter, en tu Mac."
-MAC_PREPARE_LINE = "Para elegir cuáles preparar, abre Hunter en tu Mac."
+KEY_WAIT = "Esperando tu permiso en la Mac para usar tu clave: ahí aparece un aviso."
 START = "Hunter llena {n} detrás, una a la vez. Sigue con lo tuyo: aquí ves cuál va y cuánto lleva."
 # (chip, tone) of a role in «Abiertas» by the word its window gave (`adelanto.WORDS`); None takes the sentence of
 # `por_enviar_ui.AHEAD_LINES` as a warning chip.
@@ -118,6 +118,8 @@ class Views:
                 if current[0] == key:
                     info.update(chip=f'{second_reader.credit(caso.USE[first])} la está redactando', tone="ok",
                                 time=f'lleva {_minutes(self.clock() - current[1])}')
+                    if not mac and getattr(lote.get("keys"), "reading", False):
+                        info["lines"].append(KEY_WAIT)
                 else:
                     info.update(chip="En fila para escribirse", tone="ok", state="fila-escribir")
                 live = True
@@ -129,13 +131,13 @@ class Views:
                 else:
                     failed = pe.run_state(h, row, "nota") or pe.run_state(h, row, "cv")
                     info.update(group="sin_preparar", chip="No se pudo redactar" if failed and failed[1] == "failed" else "Falta tu nota y tu CV",
-                                lines=[failed[0]] if failed and failed[1] == "failed" else [], pick=mac)
+                                lines=[failed[0]] if failed and failed[1] == "failed" else [], pick=True)
             else:
                 lines = modelo_borrador.check(row, pe.score)
                 if pe.cv_state(h, row)[1] == "review":
                     info.update(group="aprobar", chip="Falta aprobar el CV", control="review", href=f"/cv?k={urllib.parse.quote(key, safe='')}")
                 elif lines and MODELO_MENOR == "rehacer":
-                    info.update(group="sin_preparar", chip="Falta rehacerla", lines=list(lines.values()), pick=mac)
+                    info.update(group="sin_preparar", chip="Falta rehacerla", lines=list(lines.values()), pick=True)
                 else:
                     info.update(group="lista", chip="Lista para abrir", tone="ok", lines=list(lines.values()), pick=mac)
         opened = [k for k in opened if infos.get(k, {}).get("group") == "abiertas"]
@@ -226,9 +228,6 @@ class Views:
             h._flash("ok", START.format(n=taken) if taken else
                      "Hunter abrirá cada formulario cuando lo abras tú: quedan en «Abiertas».")
         elif accion == "preparar":
-            if h.sess.get("via") == "phone":
-                h._flash("err", MAC_PREPARE_LINE)
-                return h._redirect(back)
             keys = [k for k in picked if prep["rows"].get(k, {}).get("pick") and prep["rows"][k]["group"] == "sin_preparar"]
             if not keys:
                 h._flash("err", "Marca la casilla de las que quieres preparar.")
@@ -310,9 +309,8 @@ def _section(group, title, items, prep, csrf, back, mac):
     if group == "sin_preparar":
         cv, note = prep["models"]
         head = f'<p class=hint>{_e(cv)} escribe el CV y {_e(note)} la nota. Antes de gastar ves el texto, quién lo recibe y el costo.</p>'
-        button = '<button class=t name=accion value=preparar data-base="Preparar">Preparar</button>' if mac else ""
-        head += "" if mac else f'<p class=hint>{_e(MAC_PREPARE_LINE)}</p>'
-        return _wrap(group, title, len(items), button, head, items, wrapform=mac, csrf=csrf, back=back, selectall=mac)
+        button = '<button class=t name=accion value=preparar data-base="Preparar">Preparar</button>'
+        return _wrap(group, title, len(items), button, head, items, wrapform=True, csrf=csrf, back=back, selectall=True)
     head = f'<p class=hint>{_e(NO_PAGE_LINE)}</p>' if group == "sin_pagina" else ""
     return _wrap(group, title, len(items), "", head, items, wrapform=False)
 
