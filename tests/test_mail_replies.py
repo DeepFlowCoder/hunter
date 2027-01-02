@@ -441,3 +441,57 @@ def test_the_switch_stops_company_mail_and_turning_it_on_resumes(running, monkey
     b.post("/buscar", {"csrf": b.csrf()})
     a.search.thread.join(30)
     assert "recruiter" in google.raw_fetched() and [e["id"] for e in mr.load_events()] == ["recruiter"]
+
+
+# ---- an application receipt moves the stage, and never confirms the send ----
+
+ACK_BODY = ("Thank you for applying to the Payments Operations Manager role at Example Co. "
+           "We received your application and will be in touch.")
+
+
+def _ack(env, click_day, monkeypatch, *, other_unconfirmed=False, tmp_path=None):
+    """One role of Example Co left to send, whose send the person's own click left unconfirmed on `click_day`; returns
+    the event the receipt (dated 24 Nov 2026) makes, and the role's key."""
+    import datetime
+    from tooling import discover, envio_auto as ea
+    monkeypatch.setattr(ea, "DIR", tmp_path / "envio")
+    discover.run(env.targets, client=fake_client(), today=TODAY)
+    keys = [r[0] for r in _db(env, "SELECT key FROM opportunities WHERE company='Example Co' AND (status IS NULL OR status='') ORDER BY key")]
+    for k in keys[:1] + ([env.applied_key] if other_unconfirmed else []):
+        if k == keys[0]:
+            workflow.decide(k, "To Apply", TODAY)
+        ea.record_application(k, "greenhouse", "persona", 0, datetime.datetime.fromisoformat(click_day + "T10:00:00").timestamp(),
+                              load="form", unsure=True)
+    event = mr.process("a1", "talent@exampleco.com", lambda: _mail("talent@exampleco.com", "Application received", ACK_BODY + " " + keys[0]),
+                       companies=mr.pipeline_companies(), events_path=str(env.events), today="2026-11-24")
+    return event, keys[0]
+
+
+def test_a_receipt_tied_to_the_only_unconfirmed_send_moves_the_role_to_postulada_and_confirms_nothing(pipeline_with_applied, tmp_path, monkeypatch):
+    from tooling import envio_auto as ea
+    env = pipeline_with_applied
+    event, key = _ack(env, "2026-11-24", monkeypatch, tmp_path=tmp_path)
+    assert event["kind"] == "reply" and event["ack"] is True and event["acuse"] == "ligado"
+    assert _db(env, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("Applied",)]
+    assert _db(env, "SELECT status FROM status_history WHERE key=? ORDER BY id DESC LIMIT 1", (key,)) == [("Applied",)]
+    entry = next(x for x in ea.registro() if x["key"] == key)
+    assert entry["confirmed"] is False and entry["unknown"] is True  # the person's own answer stays theirs
+    assert ea.unlock_progress("greenhouse") == (0, 0)
+
+
+@pytest.mark.parametrize("click_day,other", [("2026-11-25", False), ("2026-11-23", True)])
+def test_a_receipt_before_the_click_or_with_two_unconfirmed_roles_is_only_noted_and_the_role_stays(pipeline_with_applied, tmp_path, monkeypatch, click_day, other):
+    env = pipeline_with_applied
+    event, key = _ack(env, click_day, monkeypatch, other_unconfirmed=other, tmp_path=tmp_path)
+    assert event["acuse"] == "dudoso"
+    assert _db(env, "SELECT status FROM opportunities WHERE key=?", (key,)) == [("To Apply",)]
+
+
+def test_a_receipt_for_a_role_with_no_unconfirmed_send_changes_nothing(pipeline_with_applied, tmp_path, monkeypatch):
+    from tooling import discover, envio_auto as ea
+    env = pipeline_with_applied
+    monkeypatch.setattr(ea, "DIR", tmp_path / "envio")
+    discover.run(env.targets, client=fake_client(), today=TODAY)
+    event = mr.process("a2", "talent@exampleco.com", lambda: _mail("talent@exampleco.com", "Application received", ACK_BODY),
+                       companies=mr.pipeline_companies(), events_path=str(env.events), today="2026-11-24")
+    assert "acuse" not in event

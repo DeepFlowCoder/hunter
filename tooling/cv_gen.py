@@ -363,6 +363,7 @@ def draft(row, result, snapshot, confirmed, today, *, keychain=None, api=None, l
              "model": sel["model"], "effort": effort, "provider": sel["provider"], "variant": m["variant"],
              "pages": m["pages"],
              "budget": m["budget"], "parent": snapshot.get("source") or "", "context_hash": rec.digest(text),
+             "sources": drafting.sources_of(m),
              "output": output, "edited": {}, "layout": measure(markdown(output, head), m["pages"]), "approved": ""}
     with lock:
         validate_preview(row, result, snapshot, confirmed)

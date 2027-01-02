@@ -9,7 +9,7 @@ import urllib.parse
 
 import pytest
 
-from tooling import app_core, copiloto, decision_cards, drafting, mail_replies, phone, providers, workflow
+from tooling import app_core, copiloto, decision_cards, drafting, mail_replies, modelo_borrador, phone, providers, second_reader, workflow
 from tooling.decision_cards_html import card_html, day_words, title_of
 from tests.support_discover import TODAY
 from tests.support_app import Browser, _db, _key
@@ -197,7 +197,7 @@ def test_every_card_button_posts_to_its_own_screens_route_and_no_card_reaches_ou
     mail(answered, "SampleCorp", "reply", "2026-11-24")
     requests = len(running.calls)
     shown = [c for key in (prepared, stuck, talk, answered) for c in cards_of(case(b, key))]
-    assert {c["kind"] for c in shown} == {"reply", "sent", "stuck", "interview", "search"}  # the search reminder sits above the lane
+    assert {c["kind"] for c in shown} == {"reply", "sent", "stuck", "interview", "search", "revision"}  # the search reminder sits above the lane; a role with a posting and no verified reading gets the review
     assert {f["action"] for c in shown for f in c["forms"]} == {"/etapa", "/conversacion/correo"}
     # the role's own screen posts its stage to that same route
     assert "/etapa" in {f["action"] for f in read(b.get("/vacante?k=" + k(stuck))[2]).forms}
@@ -338,3 +338,22 @@ def test_set_up_cards_lead_on_a_first_start_and_after_an_import_until_it_is_clos
 def test_a_mails_day_reads_as_a_person_says_it(at, words):
     assert day_words(at, DAY) == words
     assert title_of({"kind": "reply", "row": {"company": "Lirio"}, "mail": {"at": at}}, DAY) == f"Lirio respondió {words}"
+
+
+# ---- «Revisión de …»: what the role's end-to-end review found, drawn in its case ----
+
+def test_a_role_with_a_receipt_nobody_tied_to_a_click_gets_the_review_card_after_its_own_ask_and_a_quiet_one_gets_none(running, monkeypatch):
+    b = running.browser
+    key = _key(running, ROLE)
+    workflow.decide(key, "To Apply", TODAY)
+    monkeypatch.setattr(modelo_borrador, "check", lambda row, score: {})
+    monkeypatch.setattr(second_reader, "enabled", lambda **kw: False)  # no evaluation: nothing doubtful about a reading
+    assert not [c for c in cards_of(case(b, key)) if c["kind"] == "revision"]
+    mail_replies.save_events([{"id": MAIL, "company": "Example Co", "kind": "reply", "at": TODAY, "key": key, "ack": True,
+                               "acuse": "dudoso"}])
+    page = case(b, key)
+    review = card(page, f"Revisión de {ROLE} en Example Co")
+    kinds = [c["kind"] for c in cards_of(page)]
+    assert kinds.index("sent") < kinds.index("revision")  # the role's own ask keeps the one filled button
+    assert 'class="btn p"' not in page.split("data-card=revision")[1].split("</article>")[0]  # another card holds the filled button
+    assert "no pudo ligarlo a tu clic" in page and link(review, "Abrir la vacante")["href"] == "/vacante?k=" + k(key)

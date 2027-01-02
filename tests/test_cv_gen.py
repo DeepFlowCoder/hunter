@@ -399,3 +399,10 @@ def test_a_failed_page_count_offers_a_retry(ready):
         sess = {"csrf": "t"}
     html = views.pages_html(H, saved, cv_gen.review(row, saved), {"k": row["key"], "id": saved["id"]}, False)
     assert "No pude contar las páginas" in html and "action=/cv/medir" in html
+
+
+def test_a_new_cv_keeps_a_digest_of_the_master_and_the_posting_it_read_and_nothing_of_the_prompt_text(ready):
+    env, row, result = ready
+    saved = make(row, result, cv_output())
+    assert saved["sources"] == drafting.sources_of({"master": MASTER, "jd": drafting._jd(row)})
+    assert set(saved["sources"]) == {"master", "jd"} and MASTER not in json.dumps(saved["sources"])

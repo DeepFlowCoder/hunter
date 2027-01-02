@@ -9,6 +9,7 @@ import datetime as dt
 import os
 import sqlite3
 
+from tooling import acuse
 from tooling import pipeline_db as db
 
 
@@ -22,8 +23,12 @@ DEADLINES = {"To Apply": 2, "Ready to Apply": 2, "Staged": 2, "Applied": 10, "Su
              "Phone Screen": 5, "Technical": 5, "Onsite": 5, "Offer": 5, "Hold": 7}
 BUSINESS = {"Applied", "Submitted"}
 SENT = {"Applied", "Submitted"}
+PREPARING = acuse.PREPARING
 INTERVIEWS = {"Phone Screen", "Technical", "Onsite"}
 CLOSED = db.DEAD | {"Withdrawn"}
+# Called with (key, day) after a role moves to Postulada; a module that keeps something about the send registers here (it cannot
+# be imported from this one without a cycle) and a failing hook never undoes the move.
+SENT_HOOKS = []
 # Runs where the app moved a stage on its own; pace and news count only the person's moves.
 AUTOMATIC = {"app-auto-close-30d", "app-missing-jd-5d", "app-snooze-return", "discover-getonboard-retired",
              "app-posting-gone"}
@@ -164,10 +169,20 @@ def transition(key, status, expected, today=None):
         db._finish_run(con, run_id, 1)
         db.commit_back(con)
         con = None
+        if status in SENT:
+            moved_to_sent(key, today)
         return True
     finally:
         if con is not None:
             con.close()
+
+
+def moved_to_sent(key, today):
+    for hook in SENT_HOOKS:
+        try:
+            hook(key, today)
+        except Exception:  # noqa: BLE001 - a hook never blocks the person's stage
+            pass
 
 
 def auto_close(today=None):
@@ -299,6 +314,28 @@ def apply_mail(key, kind, today=None):
     finally:
         if con is not None:
             con.close()
+
+
+def apply_ack(key, today=None):
+    """An application receipt linked to a role still in Preparando (`acuse.settle`) moves it to Applied, like a rejection or an
+    invitation moves theirs. It changes the stage only: the send registry of envio_auto stays as it was. -> "Applied" or ""."""
+    today = (date(today) or dt.date.today()).isoformat()
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        row = con.execute("SELECT * FROM opportunities WHERE key=?", (key,)).fetchone()
+        if row is None or (row["status"] or "") not in PREPARING:
+            return ""
+        run_id = db._new_run(con, "mail-ack")
+        _change(con, row, "Applied", today, run_id)
+        db._finish_run(con, run_id, 1)
+        db.commit_back(con)
+        con = None
+    finally:
+        if con is not None:
+            con.close()
+    moved_to_sent(key, today)
+    return "Applied"
 
 
 def hold_return(row, history=()):

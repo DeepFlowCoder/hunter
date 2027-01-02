@@ -10,7 +10,8 @@ like an offer, only the flag `offer` and its id are stored, in
 data/mail_events.json (gitignored), plus the day the person marked it as
 dealt with (`settle`). Stages move on their own from those states
 (workflow.apply_mail): a rejection closes the role, an invite to a
-just-applied role opens the screen stage. The Fuentes screen says exactly
+just-applied role opens the screen stage, and a receipt of an application (`acuse.settle`) moves the one role of a company
+whose send the person's own click left unconfirmed to Applied, on the receipt's own day. The Fuentes screen says exactly
 this, and its switch «Leer correos de empresas» (`reads_company_mail`) stops
 these reads altogether.
 
@@ -46,7 +47,7 @@ import os
 import re
 import sqlite3
 
-from tooling import discover, mail_domains, mail_follow, mail_link, mail_recruiters
+from tooling import acuse, discover, mail_domains, mail_follow, mail_link, mail_recruiters
 from tooling import pipeline_db as db
 from tooling import state_file, workflow
 
@@ -392,6 +393,11 @@ def classify(text, subject=""):
     return "invite" if _asks_to_schedule(_AVAILABILITY_RECEIVED.sub(" ", text)) else "reply"
 
 
+def is_confirmation(subject):
+    """A subject (folded) that confirms an application was received."""
+    return any(p in subject for p in _CONFIRMATION)
+
+
 def _asks_to_schedule(text):
     return any(p in text for p in _INVITE)
 
@@ -581,7 +587,7 @@ def judge(msg_id, sender, fetch_raw, *, companies, prior=(), today=None, followe
     if not key and followed_company and len(followed_keys) == 1:
         key = followed_keys[0]
     return {"id": msg_id, "company": company, "kind": kind, "at": received, "rules": RULES_VERSION, "key": key,
-            **(when or {}), **({"offer": True} if offer else {}), **({"lectura": label} if label else {})}
+            **({"ack": True} if kind == "reply" and is_confirmation(subject) else {}), **(when or {}), **({"offer": True} if offer else {}), **({"lectura": label} if label else {})}
 
 
 def process(msg_id, sender, fetch_raw, *, companies, events_path=None, today=None, lock=None, dry_run=False, reader=None):
@@ -599,12 +605,16 @@ def process(msg_id, sender, fetch_raw, *, companies, events_path=None, today=Non
         events = _events_for_write(events_path)
         if any(e.get("id") == msg_id for e in events):
             return None
+        verdict = acuse.settle(event, _roles(event["company"]))
+        if verdict:
+            event["acuse"] = verdict
         events.append(event)
         save_events(events, events_path)
         if key:
-            moved = workflow.apply_mail(key, kind, today)
+            moved = workflow.apply_ack(key, event["at"]) if verdict == acuse.LINKED else workflow.apply_mail(key, kind, today)
             if moved:
-                label = {"Rejected": "Rechazo", "Phone Screen": "Invitación a screen"}[moved]
+                label = {"Rejected": "Rechazo", "Phone Screen": "Invitación a screen",
+                         "Applied": "Acuse de recibo"}[moved]
                 _log_folder(key, f"{today} — {moved} — {label} detectado en el correo")
         return event
 
@@ -669,7 +679,7 @@ def handler(*, events_path=None, today=None, lock=None, dry_run=False, reader=No
 
 # ---- judging the stored events again (after an update or a Gmail reconnect) ----
 
-MARKS = ("handled", "how", "process")
+MARKS = ("handled", "how", "process", "acuse")
 MODEL_READ = ("kind", "date", "time", "on", "lectura")  # the fields of an event read with the model (`mail_llm`)
 KEEP_COPIES = 5  # dated copies of the events file left by `recheck_events`
 STATE_KEY = "mail_rules"

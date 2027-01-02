@@ -87,6 +87,14 @@ def _next(sit, rows, hist, receipts, answering, asked=frozenset(), gone=None):
     return cards
 
 
+def _revision(rows, revision):
+    """«Revisión de la vacante»: one card per role whose end-to-end review (`revision.avisos`, given as {key: notices}) found
+    something; it lists them by stage and counts nothing."""
+    by_key = {r["key"]: r for r in rows}
+    return [{"id": "revision:" + key, "kind": "revision", "row": by_key[key], "avisos": avisos}
+            for key, avisos in sorted(revision.items()) if avisos and key in by_key]
+
+
 def _search(sit):
     found = sit.get("search")
     if not found:
@@ -115,12 +123,12 @@ def _recruiters(recruiters):
             for e in sorted(found, key=lambda e: str(e.get("at") or ""), reverse=True)]
 
 
-def build(sit, rows, hist, mails=(), receipts=(), setup=None, answered=(), recruiters=(), gone=None):
+def build(sit, rows, hist, mails=(), receipts=(), setup=None, answered=(), recruiters=(), gone=None, revision=None):
     """-> every waiting card, set-up first, then the roles' cards, then the search reminder.
 
     `sit` is copiloto.situation, `rows` every role in the pipeline, `hist` workflow.history(), `mails`
-    mail_replies.load_events(), `receipts` outreach.records() and `setup` as `setup_cards` takes it, `answered` the offer-mail ids already kept or dismissed, `recruiters` mail_recruiters.load(), `gone` the roles whose own site no longer publishes them (key -> the day it said so). The families
-    (set-up, mail, offers, a process the mail shows, a recruiter's message, next step) take turns, so a role with a mail opens with it; the search reminder is no decision
+    mail_replies.load_events(), `receipts` outreach.records() and `setup` as `setup_cards` takes it, `answered` the offer-mail ids already kept or dismissed, `recruiters` mail_recruiters.load(), `gone` the roles whose own site no longer publishes them (key -> the day it said so), `revision` the notices of the roles reviewed ({key: revision.avisos}). The families
+    (set-up, mail, offers, a process the mail shows, a recruiter's message, next step, the role's review) take turns, so a role with a mail opens with it; the search reminder is no decision
     about a role and comes after all of them.
     """
     replies = _replies(mails, rows, hist, sit["today"])
@@ -128,5 +136,6 @@ def build(sit, rows, hist, mails=(), receipts=(), setup=None, answered=(), recru
     recruiter_cards = _recruiters(recruiters)
     families = [setup_cards(setup or {}), replies, _offers(mails, rows, set(answered)), process, recruiter_cards,
                 _next(sit, rows, hist, receipts, {c["row"]["key"] for c in replies},
-                      frozenset(c["row"]["key"] for c in process if c["kind"] == "process"), gone)]
+                      frozenset(c["row"]["key"] for c in process if c["kind"] == "process"), gone),
+                _revision(rows, revision or {})]
     return [f[i] for i in range(max(map(len, families))) for f in families if i < len(f)] + _search(sit)

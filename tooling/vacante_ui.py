@@ -1,6 +1,8 @@
 """Vacante, the application packet, outreach messages and stage changes. `Views` is built and routed in app.make_handler."""
 import urllib.parse
 from typing import Any
+from tooling import revision
+from tooling import envio_modelo  # noqa: F401 - registers the hook that keeps the sent models (workflow.SENT_HOOKS)
 from tooling import caso, caso_ui, deck_ui, failures, state_file, linkedin_alerts, mail_replies, second_reader, workflow, applications, outreach, referrals, fit_ui, vacante_html, evaluator, ui_text, uploads
 from tooling import app_core as core
 from tooling.app_core import append_decision
@@ -228,7 +230,9 @@ class Views:
                    f" data-name=\"{_e(name)}\" data-wait=8000")
             next_step = f"<section class=box{tag}><h2>Siguiente paso</h2>{disp}{notice_html()}</section>"
             headline = verdict_html(res, h._profiles())
-        body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)}</p>{posting}{headline}{lead}"
+        doubt = "".join(f"<section class=box data-aviso=evaluacion><p><b>{_e(n['stage'])}.</b> {_e(n['text'])}</p></section>"
+                        for n in revision.evaluation(r, res, second_reader.enabled(), revision.cuts_of(res, h._profiles())))
+        body = (f"<h1>{_e(r.get('title'))}</h1><p class=sub>{_e(where)}</p>{posting}{headline}{lead}{doubt}"
                 f"{next_step}{caso_ui.block(r, res, csrf, h.nonce, vol, h.sess.get('via') != 'phone', fill=decided not in PREPARING)}"
                 f"{self._capture_context(h, r)}{panel}{trajectory_html(r['key'])}")
         h.page("/en-curso" if decided else "/decidir", r.get("title") or "Vacante", body,

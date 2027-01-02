@@ -151,6 +151,12 @@ Tests: `tests/test_decision_cards.py` presses every button through the running a
 its screen gives (a forged reply confirmation, a stale stage); `tests/test_inicio.py` covers the lanes' own routes and
 lines; `tests/test_datos_http.py` covers the two set-up cards.
 
+## Revisión de cada vacante
+
+`tooling/revision.py` reads the records Hunter already keeps for the role whose case is open and returns notices, each with its stage (Evaluación, Paquete, Portal, Correo), a sentence and a button to the screen that owns the step; `decision_cards.build` draws them as one card, «Revisión de …», after the role's own asks, with no counter and no block. It calls no model and reads no key. Evaluación: a posting with no verified reading, or a doubtful one (low confidence, a criterion lost for a quote that is not in the posting, or a score under 5 points below the cutoffs of the profile that won the role); it is drawn in the case and, for every role with a posting, on its Vacante screen, undecided ones included. Paquete (only while the role is in Preparando): the approved CV or note was written by a model other than today's choice (`modelo_borrador.check`, read as built, never a second rule; the button goes to Preparando's redo) or against another master CV or posting (each new draft keeps a digest of both as `sources`, so only the master and the posting are compared, never the style instructions or Hunter's own task text; drafts saved before have none and get no such notice; the button opens the draft to write it again). Portal: the PDF `prefill.choose_pdf` would upload (in Preparando), or the last filled form's, is not the approved CV's, and a press of Enviar nobody answered. Correo: a receipt that moved the stage, one no click could be tied to, none two days after a press (only in Preparando or Postulada while Gmail is connected, current and reading company mail), and, with Gmail to reconnect, since when nothing follows the role.
+
+A receipt (`mail_replies._CONFIRMATION`) tied to a role of the company in Preparando whose send is unconfirmed (`envio_auto`), when it is the company's only such role and the receipt arrived on or after the day of the click, moves the role to Postulada with its line in the history (`workflow.apply_ack`, `acuse.settle`). It never marks the send confirmed and never counts toward `envio_auto.unlock_progress`. A receipt with no role, or with no pending send, gets no mark; one it cannot tie (an earlier click, or another role of the company also waiting) is stored as `acuse: dudoso` and the case asks. When a role becomes Postulada, `envio_modelo` keeps the model and effort of the approved CV and note (`workflow.SENT_HOOKS`).
+
 ## Decidir por empresa y el mapa
 
 `tooling/grouping.py` y `tooling/quadrant.py` (2026-12-02). Solo cambian cómo se
@@ -422,7 +428,7 @@ at once and leaves sending to the person:
    form back. On the Mac in Hunter's window it opens that company's form (`ui_base.fill_here_html`, one pass per role,
    only when `prefill.apply_url` finds one); everywhere it links the role's Borrador, whose copy panel copies the note
    and opens the official page. Pressing Submit stays yours: a permit saved for a role (`/envio`, docs/prellenado.md «Permiso para enviar») only lets Hunter send once it can withdraw it up to the press, and Hunter never moves on by itself: only **Sí, la envié**
-   (`POST /etapa`, to Applied) does, and the next approved role takes its place. **Cerrar la tanda**
+   (`POST /etapa`, to Applied) or a receipt tied to that role's own click (docs/app.md «Revisión de cada vacante») does, and the next approved role takes its place. **Cerrar la tanda**
    (`/por-enviar/cerrar-tanda`) forgets the grouping; the roles stay in Por enviar.
 
 **Readiness.** `Views.split_states` is the one reading of a role's readiness (ready with its system, drafts waiting, no official page); the walk and Panorama's Preparando groups both call it, and `scope` (`preparadas=1`) narrows the review to the roles «Preparar N» took.
