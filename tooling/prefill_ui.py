@@ -36,6 +36,7 @@ MAX_FIELD = 300              # characters of Puesto, Empresa and Ciudad
 MIN_SHARED_DESCRIPTION = 200  # characters of shared text that count as a posting's description
 SHARED_ADDRESS = re.compile(r"https?://[^\s<>]+")
 NEEDS_DESCRIPTION = "Faltan datos de la vacante: abre Hunter y pega su descripción."
+ASK_ROLE = "Confirma el puesto y la empresa para guardarla."
 MAX_TEXT = 60_000            # characters of a posting's description sent back to the paste box
 
 
@@ -207,38 +208,55 @@ class Views:
             out["reading"] = self._read_later(key, profiles)
         return out
 
-    def share(self, url, text):
-        """«Mandar a Hunter» from the iPhone's share sheet: (saved, sentence for the sheet).
+    def share(self, url, text, title="", company=""):
+        """«Mandar a Hunter» from the iPhone's share sheet: (saved, sentence for the sheet, ask or None).
         The address goes through the same capture path as the extension's popup (so a linkedin.com one is only
         recorded, never requested); the shared text becomes the description only when it is long enough to be one,
-        because LinkedIn's own share text is a one-line invitation."""
+        because LinkedIn's own share text is a one-line invitation. A LinkedIn job that names no role yet answers
+        `ask`, the two fields the sheet shows prefilled; the person's confirmed `title` and `company` save it."""
         url, text = str(url or "").strip(), str(text or "").strip()
         if not url:
             found = SHARED_ADDRESS.search(text)
             url = found.group(0).rstrip(".,;)") if found else ""
         if not url:
-            return False, "No encontré una dirección web en lo que compartiste."
+            return False, "No encontré una dirección web en lo que compartiste.", None
         text = text.replace(url, " ").strip()
         if discover.is_never_fetch(url) and not self.on_linkedin(url):
-            return False, "Ese es un enlace corto de LinkedIn. Abre la vacante y comparte su dirección completa."
+            return False, "Ese es un enlace corto de LinkedIn. Abre la vacante y comparte su dirección completa.", None
+        clean = lambda value: re.sub(r"\s+", " ", str(value or "")).strip()[:MAX_FIELD]  # noqa: E731
+        title, company = clean(title), clean(company)
         long = len(text) >= MIN_SHARED_DESCRIPTION
-        # Only a share long enough to be the posting may name the role, by its first line («Puesto en Empresa»): a
-        # short invitation such as «Mira esta vacante en LinkedIn» fits the same shape and would misname it.
-        first = next((line.strip() for line in text.splitlines() if line.strip()), "") if long else ""
-        _, title, company = capture.fields(first if len(first) <= MAX_FIELD else "")
+        job = self.on_linkedin(url) and bool(li.job_id_from_url(url))
+        if job and not (title and company):
+            # Only the person's confirmed fields name a LinkedIn role; the shared sentence just fills them in. A long
+            # share's first line counts as before, because the posting itself is there to check it against.
+            first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+            guess = first if long else " ".join(text.split())
+            _, guessed_title, guessed_company = capture.fields(guess if len(guess) <= MAX_FIELD else "")
+            if long and guessed_title and guessed_company:
+                title, company = title or clean(guessed_title), company or clean(guessed_company)
+            else:
+                return False, ASK_ROLE, {"puesto": title or clean(guessed_title), "empresa": company or clean(guessed_company)}
+        elif long and not job:
+            # A short invitation such as «Mira esta vacante en LinkedIn» fits the same shape and would misname it.
+            first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+            _, guessed_title, guessed_company = capture.fields(first if len(first) <= MAX_FIELD else "")
+            title, company = title or guessed_title, company or guessed_company
         try:
             out = self.capture({"url": url, "texto": text if long else "", "title": title, "company": company})
         except capture.NeedsMore:
-            return False, NEEDS_DESCRIPTION
+            return False, NEEDS_DESCRIPTION, None
         except (ValueError, OSError) as exc:
-            return False, str(exc)
+            return False, str(exc), None
         if out["outcome"] == "needs-more":
-            return False, NEEDS_DESCRIPTION
+            return False, NEEDS_DESCRIPTION, None
         if not out["has_description"]:
-            return False, NEEDS_DESCRIPTION
+            if not job:
+                return False, NEEDS_DESCRIPTION, None
+            return True, f"Guardada. {out['company']} usa su propia página: compártela desde «Solicitar».", None
         if out["outcome"] == "already-known":
-            return True, "Ya estaba en Hunter."
-        return True, "Lista en Decidir."
+            return True, "Ya estaba en Hunter.", None
+        return True, "Lista en Decidir.", None
 
     def _outcome(self, key, profiles, had=None):
         """What the popup shows for a role Hunter holds: score, verdict, ruler and whether Postular fits. `had` is the

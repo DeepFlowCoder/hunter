@@ -22,21 +22,23 @@ public struct SharedItem: Equatable {
 
 public enum ShareRequest {
     /// `POST /api/extensiones/compartir` with `{url, text}` as JSON, to be signed with the extensions key (MacLink).
-    public static func make(endpoint: Endpoint, item: SharedItem) throws -> URLRequest {
+    /// `role` carries the Puesto and Empresa the person confirmed after the Mac asked for them.
+    public static func make(endpoint: Endpoint, item: SharedItem, role: RoleAsk? = nil) throws -> URLRequest {
         var request = URLRequest(url: endpoint.share, timeoutInterval: 60)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var body: [String: String] = [:]
         if let url = item.url { body["url"] = url }
         if let text = item.text { body["text"] = text }
+        if let role { body["puesto"] = role.puesto; body["empresa"] = role.empresa }
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         return request
     }
 
     /// Sends `item` once the Mac proved it holds the extensions key, and turns every answer into the sheet's sentence.
-    public static func send(_ item: SharedItem, endpoint: Endpoint, key: DeviceKey,
+    public static func send(_ item: SharedItem, role: RoleAsk? = nil, endpoint: Endpoint, key: DeviceKey,
                             transport: @escaping MacTransport = MacLink.urlSession) async -> ShareOutcome {
-        guard let request = try? make(endpoint: endpoint, item: item) else { return .failed }
+        guard let request = try? make(endpoint: endpoint, item: item, role: role) else { return .failed }
         switch await MacLink(endpoint: endpoint, key: key, purpose: .extensions, transport: transport).send(request) {
         case .answered(let status, let data): return ShareOutcome.interpret(status: status, data: data)
         case .refused(let why): return ShareOutcome.interpret(why)
@@ -45,10 +47,35 @@ public enum ShareRequest {
     }
 }
 
+/// The two fields the sheet shows when a LinkedIn job names no role yet: what the Mac guessed from the shared
+/// sentence, for the person to correct and confirm with «Guardar».
+public struct RoleAsk: Equatable, Decodable {
+    public var puesto: String
+    public var empresa: String
+
+    public init(puesto: String, empresa: String) {
+        self.puesto = puesto
+        self.empresa = empresa
+    }
+
+    public var isComplete: Bool {
+        !puesto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !empresa.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
 /// The sentence the sheet shows, and whether the role is now in Hunter.
 public struct ShareOutcome: Equatable {
     public let saved: Bool
     public let sentence: String
+    /// Set when the Mac needs Puesto and Empresa before it saves anything.
+    public let ask: RoleAsk?
+
+    public init(saved: Bool, sentence: String, ask: RoleAsk? = nil) {
+        self.saved = saved
+        self.sentence = sentence
+        self.ask = ask
+    }
 
     public static let nothingToSend = ShareOutcome(saved: false, sentence: "No hay nada que mandar: comparte una dirección web.")
     public static let notPaired = ShareOutcome(saved: false, sentence: "Hunter no está emparejado con tu Mac. Abre la app de Hunter y empareja.")
@@ -63,6 +90,7 @@ public struct ShareOutcome: Equatable {
     private struct Answer: Decodable {
         let ok: Bool
         let mensaje: String
+        let pide: RoleAsk?
     }
 
     /// The Mac's own sentence when it gave one (200 saved, 422 and similar refused), else a fixed one by status.
@@ -70,7 +98,7 @@ public struct ShareOutcome: Equatable {
         if MacOutage.isOutage(status: status) { return .outage }
         if status == 401 { return .unpaired }
         if let answer = try? JSONDecoder().decode(Answer.self, from: data), !answer.mensaje.isEmpty {
-            return ShareOutcome(saved: status == 200 && answer.ok, sentence: answer.mensaje)
+            return ShareOutcome(saved: status == 200 && answer.ok, sentence: answer.mensaje, ask: status == 200 ? nil : answer.pide)
         }
         return .failed
     }
