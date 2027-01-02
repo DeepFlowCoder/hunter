@@ -39,8 +39,13 @@ def numbers(text):
     return out
 
 
+# bank.norm drops what ASCII cannot spell, so «Jun–Dec» or «SQL•Python» would read as one word while names() reads
+# two: any mark that is not a letter, a digit or an accent separates words first, as an ASCII hyphen already does.
+SEPARATOR = re.compile(r"[^\w\s\u0300-\u036f]")
+
+
 def words(text):
-    return bank.norm(text).split()
+    return bank.norm(SEPARATOR.sub(" ", str(text))).split()
 
 
 def stems(text, ignore=()):
