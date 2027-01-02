@@ -102,7 +102,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class APIError(ValueError):
     """Safe transport diagnostic: never carries the request or raw response."""
 
-    def __init__(self, kind, message, *, status=None, error_type=None, company='Anthropic', service='Claude'):
+    def __init__(self, kind, message, *, status=None, error_type=None, company='Anthropic', service='Claude',
+                 explanation=None):
         self.details = {'kind': kind, 'message': message}
         if status is not None:
             self.details['status'] = status
@@ -110,7 +111,7 @@ class APIError(ValueError):
             self.details['type'] = error_type
         if company != 'Anthropic':
             self.details['company'] = company
-        explanation = {400: f'{company} rechazó el formato o el modelo de la petición.',
+        explanation = explanation or {400: f'{company} rechazó el formato o el modelo de la petición.',
                        401: f'{company} rechazó la clave. Revisa la clave en el Llavero.',
                        402: f'Tu cuenta {company} no tiene saldo suficiente.',
                        403: 'La clave no tiene permiso para este modelo.',
@@ -137,8 +138,26 @@ def _safe_error_field(value, text, key):
     return ' '.join(value.split())[:600]
 
 
+def stop_error(reason):
+    """The notice of an Anthropic answer that ended early: cut at the ceiling or refused, with a schema or without."""
+    if reason == 'refusal':
+        return APIError('invalid_response', 'La respuesta fue rechazada: ' + reason,
+                        explanation='Claude rechazó contestar este texto. Revisa lo que se envía o prueba con otro modelo.')
+    return APIError('invalid_response', 'La respuesta quedó incompleta: ' + reason,
+                    explanation='La respuesta de Claude se cortó al llegar al tope de longitud y quedó incompleta. '
+                                'Vuelve a intentar o prueba con otro modelo.')
+
+
+def _retention_error(model, status, error_type):
+    name = providers.model_name(model)
+    return APIError('http', f'{name} exige retención de datos de 30 días.', status=status, error_type=error_type,
+                    explanation=f'{name} exige que tu cuenta de Anthropic conserve lo que envías 30 días, y la tuya no lo permite. '
+                                f'Activa la retención de 30 días en tu cuenta de Anthropic para usar {name}, o elige '
+                                'otro modelo en Ajustes.')
+
+
 def call_api(text, key, opener=None, *, system=SYSTEM, max_tokens=1800, schema=None, timeout=90, model=None, usage=None,
-             cache=()):
+             cache=(), effort=None):
     """The one Anthropic transport: fixed endpoint, no redirects, text only.
 
     With a JSON schema, the answer is constrained to it and a truncated or
@@ -151,6 +170,8 @@ def call_api(text, key, opener=None, *, system=SYSTEM, max_tokens=1800, schema=N
     there, the same bytes in the same order, each cut marked for Anthropic's
     prompt cache; the API allows four marks. A prefix shorter than the
     model's minimum (512 tokens on the 5.5 models) is silently not cached.
+
+    `effort` goes out as output_config.effort only when the caller sets it: without it the model's own default applies.
     """
     content = text
     cuts = sorted({cut for cut in cache if 0 < cut < len(text)})[:4]
@@ -161,8 +182,13 @@ def call_api(text, key, opener=None, *, system=SYSTEM, max_tokens=1800, schema=N
             block['cache_control'] = {'type': 'ephemeral'}
     payload = {'model': model or rec.MODEL, 'max_tokens': max_tokens, 'system': system,
                'messages': [{'role': 'user', 'content': content}]}
+    config = {}
     if schema:
-        payload['output_config'] = {'format': {'type': 'json_schema', 'schema': schema}}
+        config['format'] = {'type': 'json_schema', 'schema': schema}
+    if effort:
+        config['effort'] = effort
+    if config:
+        payload['output_config'] = config
     request = urllib.request.Request('https://api.anthropic.com/v1/messages', data=json.dumps(payload).encode(), method='POST',
                                      headers={'Content-Type': 'application/json', 'x-api-key': key,
                                               'anthropic-version': '2023-06-01'})
@@ -172,8 +198,8 @@ def call_api(text, key, opener=None, *, system=SYSTEM, max_tokens=1800, schema=N
             content = json.loads(response.read(256000))
         if usage is not None and isinstance(content.get('usage'), dict):
             usage.update(content['usage'])
-        if schema and content.get('stop_reason') in {'max_tokens', 'refusal'}:
-            raise APIError('invalid_response', 'La respuesta quedó incompleta: ' + content['stop_reason'])
+        if content.get('stop_reason') in {'max_tokens', 'refusal'}:
+            raise stop_error(content['stop_reason'])
         answer = '\n'.join(block['text'] for block in content.get('content', []) if block.get('type') == 'text')
         if not answer.strip():
             raise APIError('invalid_response', 'Claude no devolvió texto.')
@@ -191,6 +217,8 @@ def call_api(text, key, opener=None, *, system=SYSTEM, max_tokens=1800, schema=N
             fields = {}
         message = _safe_error_field(fields.get('message'), text, key) or 'Respuesta HTTP sin detalle legible.'
         error_type = _safe_error_field(fields.get('type'), text, key)
+        if error.code == 400 and 'retention' in str(fields.get('message') or '').lower():
+            raise _retention_error(model, error.code, error_type) from None
         failure = APIError('http', message, status=error.code, error_type=error_type)
         retry_after = error.headers.get('Retry-After') if error.headers else None
         try:

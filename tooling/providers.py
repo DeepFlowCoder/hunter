@@ -20,17 +20,21 @@ from tooling import claude_code, gmail_alerts, recordings as rec
 # US$ per million tokens (input, output).
 # Anthropic: verified 2026-12-21 against https://platform.claude.com/docs/en/about-claude/pricing
 #   (base input for prompts up to 100K tokens on Haiku 5.5, standard output; CACHE_PRICES below from the same page).
+# Opus 5.6, Sonnet 5.6 and Fable 5.2: verified 2027-01-01 against https://platform.claude.com/docs/en/about-claude/models/overview
+#   (Fable 5.2 US$8 / US$40 and a cache read at 2.5% of input; Opus 5.6 and Sonnet 5.6 bill as their 5.5 predecessors).
 # DeepSeek: verified 2026-12-27 against https://api-docs.deepseek.com/quick_start/pricing
 #   (peak cache-miss input and peak output: the conservative rate, so the daily
 #   budget never underestimates; off-peak and cache hits bill less).
 # Review this table whenever changing a model; unknown prices block new budgeted calls.
 PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00), "claude-opus-5-5": (4.00, 20.00),
+          "claude-sonnet-5-6": (2.00, 10.00), "claude-opus-5-6": (4.00, 20.00), "claude-fable-5-2": (8.00, 40.00),
           "claude-haiku-4-5": (1.00, 5.00), "claude-sonnet-4-6": (3.00, 15.00),
           "deepseek-flash": (0.30, 1.20), "deepseek-v4-pro": (1.32, 3.96)}
 # Anthropic prompt caching, US$ per million tokens (5-minute cache write, cache read): Opus 5.5 and Sonnet 5.5 read at
 # 0.05x input, the others at 0.1x; every 5-minute write is 1.25x input. Models absent here bill cache writes at
 # twice their input rate (the 1-hour write, the dearest) and reads at their input rate, so spend never runs low.
 CACHE_PRICES = {"claude-haiku-5-5": (0.125, 0.01), "claude-sonnet-5-5": (2.50, 0.10), "claude-opus-5-5": (5.00, 0.20),
+                "claude-sonnet-5-6": (2.50, 0.10), "claude-opus-5-6": (5.00, 0.20), "claude-fable-5-2": (10.00, 0.20),
                 "claude-haiku-4-5": (1.25, 0.10), "claude-sonnet-4-6": (3.75, 0.30)}
 CACHE_FIELDS = ("cache_creation_input_tokens", "cache_read_input_tokens")
 
@@ -44,8 +48,8 @@ PROVIDERS = {
         "company": "Anthropic (EE. UU.)",
         "policy": "Por sus términos comerciales, Anthropic no usa lo que envías para entrenar modelos.",
         "keychain": (rec.KEYCHAIN_SERVICE, rec.KEYCHAIN_ACCOUNT),
-        "models": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-4-5",
-                   "claude-sonnet-4-6"],
+        "models": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5-6",
+                   "claude-fable-5-2", "claude-haiku-4-5", "claude-sonnet-4-6"],
     },
     # The person's own Claude plan, reached only through the unmodified Claude Code program on their Mac
     # (claude_code.py): no key, no Keychain entry, no price per call. Models are Claude Code's aliases, never
@@ -80,14 +84,21 @@ PROVIDERS = {
 CATALOG = {
     "claude-haiku-5-5": {"name": "Haiku 5.5", "tag": "Rápido y barato",
                          "line": "Lee mucho por poco; escribe con menos matiz."},
-    "claude-sonnet-5-5": {"name": "Sonnet 5.5", "tag": "Equilibrado",
+    "claude-sonnet-5-5": {"name": "Sonnet 5.5", "tag": "Equilibrado", "successor": "claude-sonnet-5-6",
                           "line": "Buen criterio y buena escritura a precio medio."},
-    "claude-opus-5-5": {"name": "Opus 5.5", "tag": "El más cuidadoso",
+    "claude-sonnet-5-6": {"name": "Sonnet 5.6", "tag": "Equilibrado",
+                          "line": "Buen criterio y buena escritura a precio medio."},
+    "claude-opus-5-5": {"name": "Opus 5.5", "tag": "El más cuidadoso", "successor": "claude-opus-5-6",
                         "line": "Para lo que más pesa; el más lento y caro."},
+    "claude-opus-5-6": {"name": "Opus 5.6", "tag": "El más cuidadoso",
+                        "line": "Para lo que más pesa; lento y caro. Exige que tu cuenta conserve lo enviado 30 días."},
+    # Offered only where the person reads the result before anything is sent, and never as a factory model (`uses`).
+    "claude-fable-5-2": {"name": "Fable 5.2", "tag": "El más capaz y caro", "uses": ("cv", "borradores"),
+                         "line": "Para el CV y los borradores, con tu clave: US$8 de entrada y US$40 de salida por millón de tokens."},
     "claude-haiku-4-5": {"name": "Haiku 4.5", "tag": "Anterior", "successor": "claude-haiku-5-5",
                          "line": "Generación pasada; cuesta más que Haiku 5.5."},
-    "claude-sonnet-4-6": {"name": "Sonnet 4.6", "tag": "Anterior", "successor": "claude-sonnet-5-5",
-                          "line": "Generación pasada; cuesta más que Sonnet 5.5."},
+    "claude-sonnet-4-6": {"name": "Sonnet 4.6", "tag": "Anterior", "successor": "claude-sonnet-5-6",
+                          "line": "Generación pasada; cuesta más que Sonnet 5.6."},
     "sonnet": {"name": "Sonnet", "tag": "Equilibrado",
                "line": "Con tu suscripción: buen criterio y buena escritura, dentro del límite de tu plan."},
     "opus": {"name": "Opus", "tag": "El más cuidadoso",
@@ -213,6 +224,40 @@ def model_label(provider, model):
 def accepts(provider, use):
     """Whether `provider` may serve `use`: a provider without a `uses` list serves every use."""
     return provider in PROVIDERS and use in PROVIDERS[provider].get("uses", USES)
+
+
+def offers(provider, model, use):
+    """Whether `model` of `provider` may be chosen for `use`: a model with its own `uses` in the catalog serves only those."""
+    return accepts(provider, use) and use in CATALOG.get(model, {}).get("uses", USES)
+
+
+# Models whose API answers 400 unless the account keeps what it sends for 30 days (the data-retention requirement).
+RETENTION_30_DAYS = ("claude-opus-5-6", "claude-fable-5-2")
+# The effort each use fixes, by use: absent means the request sends none and the model's own default applies.
+EFFORT = {}
+# Response ceiling in tokens by (use, model); absent means `DEFAULT_OUTPUT`, the 8,000 of every use today. Raise a
+# value only from what "Medir la redacción" measures; tooling/caso.py's worst case keeps its own constants.
+DEFAULT_OUTPUT = 8000
+OUTPUT_CEILING = {}
+
+
+def effort(use):
+    return EFFORT.get(use)
+
+
+def output_ceiling(use, model):
+    return OUTPUT_CEILING.get((use, model), DEFAULT_OUTPUT)
+
+
+def case_reserve(model):
+    """US$ a case (CV, note and answers) reserves with `model` at the typical sizes of `USES` and the full output
+    ceiling, the way tooling/caso.py's worst case is built; None when the model is unpriced."""
+    price = PRICES.get(model)
+    if price is None:
+        return None
+    write = CACHE_PRICES.get(model, (2 * price[0],))[0]
+    steps = ("cv", "borradores", "borradores")
+    return sum(USES[u]["tokens"][0] * max(price[0], write) + DEFAULT_OUTPUT * price[1] for u in steps) / 1e6
 
 
 def uses_key(provider):
@@ -426,7 +471,7 @@ def call_tools(history, tools, key, opener=None, *, provider, model, system, max
                 usage.update({"input_tokens": content["usage"].get("input_tokens"),
                               "output_tokens": content["usage"].get("output_tokens")})
             if content.get("stop_reason") in {"max_tokens", "refusal"}:
-                raise ValueError("incomplete")
+                raise coach.stop_error(content["stop_reason"])
             blocks = content["content"]
             text = "\n".join(b["text"] for b in blocks if b.get("type") == "text")
             calls = [{"id": b["id"], "name": b["name"], "args": b.get("input") if isinstance(b.get("input"), dict) else {}}
@@ -448,6 +493,8 @@ def call_tools(history, tools, key, opener=None, *, provider, model, system, max
                 except ValueError:
                     args = {}
                 calls.append({"id": c["id"], "name": c["function"]["name"], "args": args if isinstance(args, dict) else {}})
+    except coach.APIError:
+        raise
     except (ValueError, KeyError, TypeError, AttributeError, IndexError):
         raise coach.APIError("invalid_response", f"{service} devolvió una respuesta incompleta o que no pude leer.",
                              company=company, service=service) from None
@@ -468,10 +515,10 @@ def call(text, key, opener=None, *, provider="anthropic", **kwargs):
 
 
 def _call_deepseek(text, key, opener=None, *, system, max_tokens, schema=None, timeout=90,
-                   model=None, usage=None, cache=()):
+                   model=None, usage=None, cache=(), effort=None):
     """DeepSeek's OpenAI-compatible chat endpoint, with call_api's hardening.
 
-    `cache` (call_api's prompt-cache cuts) is ignored: DeepSeek caches repeated prefixes on its own.
+    `cache` (call_api's prompt-cache cuts) and `effort` are ignored: DeepSeek caches repeated prefixes on its own.
 
     There is no server-side JSON-schema mode: with a schema the answer is asked
     for as a JSON object and the schema travels inside the system prompt; the

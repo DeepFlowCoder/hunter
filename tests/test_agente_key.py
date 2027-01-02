@@ -67,9 +67,9 @@ def test_anthropic_tool_step_sends_tools_in_its_own_format_and_hands_back_the_re
 
 
 def test_a_cut_or_refused_anthropic_step_is_an_error_not_a_partial_answer():
-    for stop in ("max_tokens", "refusal"):
+    for stop, sentence in (("max_tokens", "se cortó"), ("refusal", "rechazó contestar")):
         opener = _opener([{"stop_reason": stop, "content": [{"type": "text", "text": "Tenía 3 y"}]}], [])
-        with pytest.raises(coach.APIError, match="respuesta de Claude"):
+        with pytest.raises(coach.APIError, match=sentence):
             providers.call_tools([{"role": "user", "text": "x"}], TOOLS, KEY, opener, provider="anthropic",
                                  model="claude-haiku-5-5", system="s", max_tokens=10)
 
