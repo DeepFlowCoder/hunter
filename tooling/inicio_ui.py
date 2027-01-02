@@ -14,7 +14,7 @@ import time
 import urllib.parse
 from typing import Any
 
-from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui,
+from tooling import (agente_tarjeta_ui, app_core as core, caso_ui, datos_zip, decision_cards, decision_cards_html, deck_ui, envio_auto, gmail_alerts, pregunta_envio, revision,
                      documents, failures, funnel_metrics, grouping, interviews, mail_recruiters, mail_replies,
                      ofertas, outreach, panorama, panorama_ui, preparando_ui, proceso_ui, second_reader, state_file, survey, triage, ui_text, vistas,
                      workflow)
@@ -331,6 +331,31 @@ class Views:
         parts += [f"del correo: {_e(ui_text.mail_date(d))}" for d in mail_replies.dates_for(i["row"]["key"], today)]
         return " · ".join(parts)
 
+    def _revision(self, h, rows, profiles, events):
+        """The end-to-end review of the one role whose case is open ({key: notices}); a failed read draws no notice."""
+        row = core.find_row(h.q.get("k", ""), self.app.targets_path) if h.q.get("k") else None  # its folder and drafts
+        if row is None or (row.get("status") or "") not in workflow.STAGES:
+            return {}
+        try:
+            result = core.score_row(row, profiles, memo=self.app.scores)[1] if row.get("jd_path") else {}
+            sent = next((x for x in envio_auto.registro() if x["key"] == row["key"]), None)
+            asked = row["key"] not in (h.sess.get("todavia") or ()) and pregunta_envio.asks(
+                row, getattr(getattr(self.preparando, "form", None), "visits", None), h.sid)  # Preparando's own signal, «Todavía no» included
+            return {row["key"]: revision.avisos(
+                row, result, evaluating=second_reader.enabled(), events=events, cuts=revision.cuts_of(result, profiles), asked=asked,
+                gmail=gmail_alerts.shown_state(self.app.gmail_state), today=core._today(),
+                click=datetime.date.fromtimestamp(sent["at"]) if sent else None)}
+        except (OSError, ValueError, KeyError, state_file.Unreadable) as exc:
+            failures.record("Revisión de la vacante", exc)
+            return {}
+
+    def _review_html(self, h, cards, today):
+        """The review's card after the role's own asks: it holds no filled button and is never the role's next step."""
+        return "".join(f"<article class=ask data-card=revision aria-labelledby=revision-{n}><h3 id=revision-{n}>"
+                       f"{_e(decision_cards_html.title_of(card, today))}</h3>"
+                       f"{decision_cards_html.BODIES['revision']({**card, 'back': '/'}, h.sess['csrf'], today, 't')}</article>"
+                       for n, card in enumerate(cards))
+
     def _answered_offers(self):
         try:
             return set(ofertas.index())
@@ -399,10 +424,11 @@ class Views:
         r = i["row"]
         full = core.find_row(r["key"], self.app.targets_path) or r  # its folder and posting, for the folds
         back = lane_href("curso", r["key"])
-        mine = [c for c in asks if c["row"]["key"] == r["key"]]
+        mine = [c for c in asks if c["row"]["key"] == r["key"] and c["kind"] != "revision"]
+        review = [c for c in asks if c["row"]["key"] == r["key"] and c["kind"] == "revision"]
         skip = "Applied" if any(c["kind"] in ("sent", "gone") for c in mine) else ""
         return (self._case_head(h, i, "curso", close, self._dates(i, today))
-                + self._asks_html(h, i, mine, back, today) + self._prepared(h, full, back)
+                + self._asks_html(h, i, mine, back, today) + self._review_html(h, review, today) + self._prepared(h, full, back)
                 + agente_tarjeta_ui.box_html(h, full, "curso")
                 + self._documents(h, full) + self._why_chosen(h, full) + self._other_steps(h.sess["csrf"], r, back, skip)
                 + f"<p><a href=\"/vacante?k={urllib.parse.quote(r['key'], safe='')}\">Abrir la vacante completa</a></p>")
@@ -519,10 +545,12 @@ class Views:
         sit = self.copilot.situation(h, candidates, rows, hist)
         if not profiled:  # a search before the person's own profile would score with the example one
             sit = {**sit, "search": None}
-        cards = decision_cards.build(sit, rows, hist, mail_replies.load_events(), outreach.records(),
+        events = mail_replies.load_events()
+        cards = decision_cards.build(sit, rows, hist, events, outreach.records(),
                                      {"bring": not profiled and h.sess.get("via") != "phone"}, self._answered_offers(),
                                      recruiters=mail_recruiters.load(),
-                                     gone={k: c["checked_on"] for k, c in core.posting_checks().items() if c["state"] == "closed"})
+                                     gone={k: c["checked_on"] for k, c in core.posting_checks().items() if c["state"] == "closed"},
+                                     revision=self._revision(h, rows, profiles, events))
         fresh = not rows and not profiled
         inside = h.q.get("desde") == "panorama" and bool(h.q.get("k")) and lane != "panorama"  # a case drawn in Panorama's own place
         points = self._panorama_points(deck, moving + held, profiles, today) if lane == "panorama" or inside else []
@@ -554,7 +582,7 @@ class Views:
         elif lane == "decidir":
             body = self._decide_lane(h, deck, moving, held, profiles)
         elif lane == "curso":
-            body = self._curso_lane(h, moving, [c for c in cards if c["kind"] in ASKS], today)
+            body = self._curso_lane(h, moving, [c for c in cards if c["kind"] in ASKS + ("revision",)], today)
         else:
             body = self._despues_lane(h, held, today)
         if lane == "decidir":  # also over the line of a role that left Por decidir: it says where the role stands now

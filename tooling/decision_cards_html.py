@@ -25,6 +25,7 @@ ICONS = {"sent": _icon('<path d="M4 12l16-7-6 16-3-6z"/>'),
          "stuck": _icon('<circle cx=12 cy=12 r=8 /><path d="M12 8v4l3 2"/>'),
          "bring": _icon('<path d="M12 4v10M8 10l4 4 4-4M5 19h14"/>'),
          "setup": _icon('<path d="M5 7l2 2 3-3M5 15l2 2 3-3M13 8h6M13 16h6"/>'),
+         "revision": _icon('<path d="M5 5h14v14H5z"/><path d="M8 12l3 3 5-6"/>'),
          "search": _icon('<circle cx=11 cy=11 r=6 /><path d="M16 16l4 4"/>')}
 
 
@@ -87,6 +88,8 @@ def title_of(card, today):
     if kind == "stuck":
         c = card["clock"]
         return f"Siguiente paso: {row.get('company') or 'la empresa'} lleva {_n(c['age'] or 0, 'día', 'días')} en {c['label']}"
+    if kind == "revision":
+        return f"Revisión de {_role(row)}"
     return {"bring": "Empecemos", "setup": "Lo que falta", "search": "Buscar vacantes nuevas"}[kind]
 
 
@@ -179,6 +182,14 @@ def _stuck(card, csrf, today, main):
             f"<div class=acts>{step}{_stage_form(csrf, row, 'Withdrawn', 'Cerrar', back=back)}</div>")
 
 
+def _revision(card, csrf, today, main):
+    """Each notice with its stage, its sentence and a link to the screen of the step; the first link takes the card's tone."""
+    items = "".join(f"<li><b>{_e(a['stage'])}.</b> {_e(a['text'])} "
+                    f"<a class=\"btn {main if n == 0 else 't'}\" href=\"{_e(a['href'])}\">{_e(a['label'])}</a></li>"
+                    for n, a in enumerate(card["avisos"]))
+    return f"<ul class=revision>{items}</ul>"
+
+
 def _bring(card, csrf, today, main):
     # A first start asks one thing: create the profile. Importing is for the few who already used Hunter, so it
     # sits in a fold of the same card, with both pickers and every import rule as they were.
@@ -262,7 +273,7 @@ def _opportunity(card, csrf, today, main):
 
 
 BODIES = {"process": _process, "assign": _assign, "opportunity": _opportunity, "sent": _sent, "gone": _gone, "reply": _reply,
-          "offer": _offer, "interview": _interview, "stuck": _stuck,
+          "offer": _offer, "revision": _revision, "interview": _interview, "stuck": _stuck,
           "bring": _bring, "setup": _setup, "search": _search}
 
 

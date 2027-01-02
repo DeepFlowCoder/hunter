@@ -702,8 +702,9 @@ application and what it says; `process` (a sync), the recheck and `tooling/mail_
 
 ## What Hunter asks when mail shows a process it does not have in motion
 
-Mail never moves a role that is undecided, To Apply, on hold or expired (`workflow.apply_mail` moves only an applied
-one), so Hunter asks instead of staying silent (`tooling/mail_process.py`, drawn by `decision_cards.build`; the answers
+Mail never moves a role that is undecided, on hold or expired, and moves one in Preparando only for a receipt tied to
+the person's own click (`acuse.settle`, docs/app.md «Revisión de cada vacante»); `workflow.apply_mail` moves only an applied
+one otherwise, so Hunter asks instead of staying silent (`tooling/mail_process.py`, drawn by `decision_cards.build`; the answers
 are `tooling/correo_proceso_ui.py`).
 
 - **«¿Es tu proceso?»** A role not in motion with a reply or an invite from its company (60 days at most, unless its

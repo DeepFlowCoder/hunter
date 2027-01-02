@@ -205,6 +205,12 @@ def context(row, result, kind):
     return "\n\n".join(parts), m
 
 
+def sources_of(m):
+    """What a draft read of the person's own sources, as digests: the master CV and the posting. It is what a later
+    review compares, since the whole prompt's hash also moves with the style instructions and Hunter's own task text."""
+    return {"master": rec.digest(m["master"]), "jd": rec.digest(m.get("jd", ""))}
+
+
 def preview(row, result, kind):
     text, m = context(row, result, kind)
     return {"key": row["key"], "kind": kind, "text": text, "text_hash": rec.digest(text),
@@ -339,6 +345,7 @@ def draft(row, result, kind, snapshot, confirmed, today, *, keychain=None, api=N
              "effort": effort, "provider": sel["provider"],
              "variant": m["variant_name"], "base": m["base"], "profile": m["profile"], "lane": m["lane"],
              "stories": {s["label"]: s["id"] for s in m["stories"]}, "context_hash": rec.digest(text),
+             "sources": sources_of(m),
              "output": output, "edited": {}, "approved": {}}
     if kind == ANSWERS:
         saved["questions"] = m["questions"]

@@ -16,7 +16,7 @@ import threading
 import uuid
 from pathlib import Path
 
-from tooling import prefill, state_file
+from tooling import acuse, prefill, state_file
 
 DIR = Path(prefill.STATE_DIR) / "envio"
 PERMIT_TTL = 24 * 3600      # seconds a permit lives
@@ -381,3 +381,10 @@ def write_receipt(root, entry):
                   "case": entry["case"], "sent": entry["sent"], "outcome": outcome_of(entry), "by": "hunter"})
     state_file.write(target, json.dumps(items, ensure_ascii=False, indent=2))
 
+
+
+def _unconfirmed_sends():
+    return {x["key"]: x for x in registro() if x.get("unknown") and not x.get("confirmed")}
+
+
+acuse.UNCONFIRMED = _unconfirmed_sends

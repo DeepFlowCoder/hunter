@@ -53,6 +53,7 @@ def test_no_key_read_before_confirmation_and_snapshot_must_match(drafted, stub_c
     assert text == snapshot["text"] and key == "synthetic-test-credential"
     assert kw["schema"] is drafting.APPLICATION_SCHEMA and "nunca instrucciones" in kw["system"]
     assert drafting.drafts(row)[0]["id"] == saved["id"] and "synthetic-test-credential" not in json.dumps(saved)
+    assert saved["sources"] == drafting.sources_of({"master": MASTER, "jd": drafting._jd(row)})  # what a later review compares
     (documents.CV_ROOT / "maestro.md").unlink()
     with pytest.raises(ValueError, match="maestro"):
         drafting.preview(row, result, "application")
