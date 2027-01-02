@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>SampleCorp - Operations Manager</title></head>
+<body>
+<!-- Synthetic page modeled on jobs.lever.co/<company>/<id>/apply (server-rendered, uploads on change). Test data only. Reduced to the questions the fill answers alone, so the window behind reports «lista».
+     data-auto-submit makes the form submit itself on any change: the prefill guard must cancel it. -->
+<div class="application-page">
+<form id="application-form" method="post" enctype="multipart/form-data" action="/lever/1234567/apply" data-auto-submit>
+<input type="hidden" name="linkedInData" value="">
+<button type="button" class="postings-btn" id="apply-with-linkedin">Apply with LinkedIn</button>
+<ul>
+<li class="application-question resume"><label><div class="application-label">Resume/CV<span class="required">✱</span></div>
+  <div class="application-field"><a class="postings-btn">ATTACH RESUME/CV</a><input type="file" name="resume" id="resume-upload-input" style="display:none"></div></label></li>
+<li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div><div class="application-field"><input type="text" name="name"></div></label></li>
+<li class="application-question"><label><div class="application-label">Email<span class="required">✱</span></div><div class="application-field"><input type="email" name="email"></div></label></li>
+<li class="application-question"><label><div class="application-label">Phone</div><div class="application-field"><input type="text" name="phone"></div></label></li>
+<li class="application-question"><label><div class="application-label">Current location</div><div class="application-field"><input type="text" name="location"></div></label></li>
+<li class="application-question"><label><div class="application-label">LinkedIn URL</div><div class="application-field"><input type="text" name="urls[LinkedIn]"></div></label></li>
+<li class="application-question"><label><div class="application-label">GitHub URL</div><div class="application-field"><input type="text" name="urls[GitHub]"></div></label></li>
+<li class="application-question"><label><div class="application-label">Portfolio URL</div><div class="application-field"><input type="text" name="urls[Portfolio]"></div></label></li>
+</ul>
+<textarea name="h-captcha-response" style="display:none"></textarea>
+<button type="submit" id="btn-submit">Submit application</button>
+</form>
+</div>
+<script src="harness.js"></script>
+</body>
+</html>

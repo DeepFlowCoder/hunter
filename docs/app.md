@@ -450,7 +450,7 @@ window to work, and the window asks its server for one role at a time (`/llenar/
 role. Each opens behind the person's windows at the posting's own `/apply/applyManually` (`paso_workday.first_step`), signs in,
 fills and presses «Save and Continue» as above, and stops on Review; the window reports one word (on Review, stopped at a
 sign-in, questions left, stopped elsewhere, taken by the person, closed) and the next role opens. Only Workday keeps an
-application's steps in the person's account, so a single-page form is filled only when the person opens it. When the role comes
+application's steps in the person's account, so this walk takes Workday roles only (Preparando's «Abrir y llenar» also fills single-page forms behind). When the role comes
 up on the walk, «Llenar en Hunter» brings its window forward; Submit, «Sí, la envié» and the send permit stay as they are. The
 run lives in memory, as the windows do.
 
@@ -798,7 +798,7 @@ result `core.score_row` gives it. Panorama adds no scoring of its own and sends 
   control more: a checkbox («Listas para abrir», «Sin preparar»), «Revisar», or in «Abiertas» what its window's word says («Ver su
   ventana», «Abrir y llenar» for a role the run does not take, «¿La enviaste?»). «Listas para abrir» has a select-all and the one
   filled button «Abrir y llenar N»: `POST /por-enviar/elegidas` with `accion=abrir` (Hunter's window only) appends the ticked roles to
-  the session's `elegidas` and starts `adelanto.start` for those `adelanto.takes` accepts, at most `adelanto.MAX` windows open
+  the session's `elegidas` and starts `adelanto.start` for those `adelanto.takes` accepts (a Workday role, or a role whose verified page is a Greenhouse form: `adelanto.SINGLE_PAGE`), at most `adelanto.MAX` windows open
   at once; «Detener la fila» (`accion=detener`) drops the queued ones and leaves open windows alone. «Sin preparar» has «Preparar N»
   (`accion=preparar`, its keys kept in the session's `preparadas`), which opens the existing review over those roles only.
   Nothing arrives ticked and no button is disabled: a press with nothing ticked says what to tick. On the phone «Listas para

@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 
+from tests.support_prefill import FORM_URL
 from tooling import (adelanto, app_core, applications, cv_gen, drafting, modelo_borrador, outreach, prefill, providers, referrals,
                      second_reader as sr)
 from tests.support_app import _db
@@ -315,7 +316,10 @@ def test_open_and_fill_starts_the_run_and_abiertas_says_which_one_fills_and_how_
     fragment = b.get(PANORAMA + "&parcial=1")[2]  # what the page fetches every 3 s: the groups alone, drawn as the page draws them
     assert fragment.startswith("<div class=pn-groups data-live") and "<html" not in fragment and "Hunter llenó 0 de 2." in fragment
     assert "Hunter llenó 0 de 2." in page and "data-llenar-clave" not in _group(page, "abiertas")  # a queued role has no window yet
+    assert "pn-groups data-live data-ahead" in page and "pn-groups data-live data-ahead" in fragment  # a queued role makes the page ask the window for the next one
+    assert "adelantar: true" in page
     assert run.next(lambda key: True) == first
+    assert "pn-groups data-live data-ahead" in b.get(PANORAMA)[2]  # the second is still queued
     now[0] += 90
     page = b.get(PANORAMA)[2]
     assert "Hunter llenó 0 de 2. Llena ahora Example Co; 1 esperan en fila." not in page  # the singular is «espera»
@@ -328,8 +332,28 @@ def test_open_and_fill_starts_the_run_and_abiertas_says_which_one_fills_and_how_
     assert "En Revisión: falta tu Submit" in page and "hace 0 min" not in page
     assert run.report(second, "preguntas", 2) and run.next(lambda key: True) == ""
     page = b.get(PANORAMA)[2]
+    assert "<div class=pn-groups data-ahead" not in page and " data-ahead data-refresh" not in page  # nothing queued: the page stops asking
     assert "Hunter terminó de llenar: 1 espera tu Submit y 1 tiene preguntas para ti." in page and "Hunter llenó" not in page
     assert "Hunter terminó de llenar" not in b.get(PANORAMA)[2]  # said once
+
+
+def test_a_single_page_form_is_filled_behind_and_says_lista_while_a_system_not_allowed_waits_for_the_person(ahead):
+    env, keys, left = ahead
+    b, run = env.browser, env.app.adelanto
+    db = sqlite3.connect(env.db)
+    db.execute("UPDATE opportunities SET url=? WHERE key=?", (FORM_URL, keys[0]))
+    db.execute("UPDATE opportunities SET url=? WHERE key=?", ("https://apply.workable.com/acme/j/ABC123DEF4/", keys[1]))
+    db.commit()
+    db.close()
+    (n0, first), (n1, second) = _ticks(b.get(PANORAMA)[2], "lista")
+    assert {first, second} == set(keys)
+    b.post("/por-enviar/elegidas", {"csrf": b.csrf(), "accion": "abrir", n0: first, n1: second, "volver": PANORAMA})
+    taken, waits = (first, second) if first == keys[0] else (second, first)
+    assert run.state(taken) == ("cola", 0) and run.state(waits) is None
+    assert "En fila: se llena cuando la abras" in _group(b.get(PANORAMA)[2], "abiertas")
+    assert run.next(lambda key: True) == taken and run.report(taken, "lista")
+    page = b.get(PANORAMA)[2]
+    assert "Llena: falta tu Submit" in page and "Hunter terminó de llenar: 1 espera tu Submit." in page
 
 
 def test_a_press_with_nothing_ticked_says_so_and_stop_keeps_the_open_windows(ahead):

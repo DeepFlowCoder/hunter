@@ -2,7 +2,7 @@
 «Sin página oficial».
 
 The person ticks roles in «Listas para abrir» and «Abrir y llenar N» starts the work-ahead run (tooling/adelanto.py): Hunter
-fills their forms one at a time in a window behind, up to `adelanto.MAX` windows at once, and stops on Review. «Abiertas»
+fills their forms one at a time in a window behind, up to `adelanto.MAX` windows at once, and stops on Review (Workday) or says «lista» once a single-page form is filled. «Abiertas»
 says which one is filling, how many are done and how long each takes; a row whose send button the person pressed asks
 «¿La enviaste?». «Sin preparar» roles are written by the existing reviewed batch («Preparar N»). A role is ready only when its
 CV and note come from the model chosen today (`modelo_borrador`); otherwise it goes back to «Sin preparar» to be redone.
@@ -31,8 +31,8 @@ START = "Hunter llena {n} detrás, una a la vez. Sigue con lo tuyo: aquí ves cu
 # (chip, tone) of a role in «Abiertas» by the word its window gave (`adelanto.WORDS`); None takes the sentence of
 # `por_enviar_ui.AHEAD_LINES` as a warning chip.
 CHIPS = {"cola": ("En fila", "ok"), "trabajando": ("Hunter la llena detrás", "ok"),
-         "revision": ("En Revisión: falta tu Submit", "ok")}
-FILLING, WAITING = ("trabajando",), ("revision", "preguntas", "entrar", "detenida", "sin_noticias", "tuya")
+         "revision": ("En Revisión: falta tu Submit", "ok"), "lista": ("Llena: falta tu Submit", "ok")}
+FILLING, WAITING = ("trabajando",), ("revision", "lista", "preguntas", "entrar", "detenida", "sin_noticias", "tuya")
 
 
 def _minutes(seconds, near=False):
@@ -148,7 +148,7 @@ class Views:
                 say.append("Hunter terminó de escribir: los borradores están en «Por aprobar».")
             say += h.sess.pop("prep_say", [])
         return {"rows": infos, "opened": opened, "mac": mac, "say": say, "live": live, "batch": writing,
-                "run": self._run_line(run.summary()), "models": self._models(),
+                "ahead": mac and run.waiting(), "run": self._run_line(run.summary()), "models": self._models(),
                 "stop": any(infos[k]["state"] in ("cola", "al_abrir") for k in opened)}
 
     def _open_row(self, h, row, info):
@@ -168,7 +168,7 @@ class Views:
         if word in CHIPS:
             info["chip"], info["tone"] = CHIPS[word]
         else:
-            info["chip"] = por_enviar_ui.AHEAD_LINES[word].format(n=ui_text.n(n, "pregunta", "preguntas"))
+            info["chip"] = por_enviar_ui.ahead_text(row, word, n)
             if word == "preguntas":
                 info["chip"] = f'{ui_text.n(n, "pregunta", "preguntas")} por contestar'
         info["control"] = "" if word == "cola" else window
@@ -347,6 +347,7 @@ def groups_html(found, prep, csrf, back, link):
         out.append(_section(group, title, items, prep, csrf, back, prep["mac"]))
     say = "".join(f'<span>{_e(x)}</span>' for x in prep["say"])
     live = " data-live" if prep["live"] or prep["batch"] else ""
+    live += " data-ahead" if prep.get("ahead") else ""
     return (f'<div class=pn-groups{live}{" data-batch" if prep["batch"] else ""} data-refresh="/?carril=panorama&amp;etapa=1&amp;parcial=1">'
             f'<p class="hint pn-say" role=status data-say>{say}</p>{"".join(out)}'
             '<p class=hint><a href="/?carril=panorama&amp;etapa=1">Actualizar</a></p></div>')
@@ -386,6 +387,9 @@ const wire = scope => {
   }
 };
 wire(root);
+const ask = () => { const w = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.llenar;
+  if (w && root.hasAttribute('data-ahead')) w.postMessage({adelantar: true}); };
+ask();
 let down = false;
 addEventListener('pointerdown', ev => { down = press.contains(ev.target); });
 addEventListener('pointerup', () => { down = false; });
@@ -421,6 +425,8 @@ const tick = async () => {
   }
   if (next.hasAttribute('data-live')) root.setAttribute('data-live', ''); else root.removeAttribute('data-live');
   if (batch) root.setAttribute('data-batch', ''); else root.removeAttribute('data-batch');
+  if (next.hasAttribute('data-ahead')) root.setAttribute('data-ahead', ''); else root.removeAttribute('data-ahead');
+  ask();
   const fresh = next.querySelector('[data-say]').textContent.trim();
   const now = states();
   const changed = [...now].filter(([k, s]) => last.has(k) && last.get(k) !== s).map(([k]) => root.querySelector('li[data-k="' + CSS.escape(k) + '"]'));
