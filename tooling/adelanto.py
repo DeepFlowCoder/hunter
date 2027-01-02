@@ -162,7 +162,7 @@ class Adelanto:
             if (waiting and held < MAX) or all(s["took"] is None for s in rows):
                 return None
             self.noticed = self.epoch
-            return {"revision": sum(s["word"] == "revision" for s in rows), "preguntas": sum(s["word"] == "preguntas" for s in rows),
+            return {"revision": sum(s["word"] in ("revision", "lista") for s in rows), "preguntas": sum(s["word"] == "preguntas" for s in rows),
                     "held": held, "waiting": waiting}
 
     def state(self, key):

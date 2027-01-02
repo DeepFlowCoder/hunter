@@ -112,6 +112,16 @@ def test_the_mac_notice_comes_once_per_stop_with_counts_only_and_only_when_nobod
     assert avisos.run_stopped(run) and posted[-1][2] == "Hunter terminó de llenar: 1 espera tu Submit."  # a new press starts a new batch, counted alone
 
 
+def test_a_single_page_form_that_says_lista_counts_as_waiting_for_the_submit_in_the_mac_notice():
+    now, posted = [0.0], []
+    run = adelanto.Adelanto(clock=lambda: now[0])
+    run.start(["a"], "v")
+    assert run.next(lambda k: True) == "a"
+    run.report("a", "lista")
+    assert _fila(now, posted).run_stopped(run)
+    assert posted[0][2] == "Hunter terminó de llenar: 1 espera tu Submit."
+
+
 def test_a_run_held_by_the_window_cap_says_so_and_the_switch_or_a_missing_program_posts_nothing():
     now, posted = [0.0], []
     run = adelanto.Adelanto(clock=lambda: now[0])
