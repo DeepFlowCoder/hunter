@@ -271,8 +271,11 @@ def enabled(state=None):
     return second_reader.enabled(state=state)
 
 
-def read(key, *, company, title, location, jd_text, candidates, caller=None, profiles_key=None):
+def read(key, *, company, title, location, jd_text, candidates, caller=None, profiles_key=None, sel=None):
     """One role's evaluation: cached, freshly asked (only with a caller), or why there is none.
+
+    `sel` ({"provider", "model"}) reads under another model than the chosen one, for /comparar's challenger: its
+    reading is cached under that model's id and leaves the role's pending note alone.
 
     `candidates` are (name, profile) for every profile the role is scored against; the request sends them all.
     `profiles_key` is this module's `profiles_hash` for the profiles, computed once by a listing.
@@ -284,7 +287,8 @@ def read(key, *, company, title, location, jd_text, candidates, caller=None, pro
         sel = second_reader.selection("calificacion", state={})
         return {"status": "pending", "reason": "unreadable", "model": sel["model"],
                 "provider": sel["provider"], "profiles": {}}
-    sel = second_reader.selection("calificacion", state=state)
+    challenger = sel is not None
+    sel = sel or second_reader.selection("calificacion", state=state)
     provider, model = sel["provider"], sel["model"]
     out = {"status": "off", "model": model, "provider": provider, "profiles": {}}
     if not enabled(state=state):
@@ -312,7 +316,7 @@ def read(key, *, company, title, location, jd_text, candidates, caller=None, pro
             if getattr(caller, "persist", True):  # role_fit.Recorded answers a comparison and stores nothing
                 with caller.lock:
                     second_reader._store(key, entry, SUB)
-    if caller is not None and getattr(caller, "persist", True):
+    if caller is not None and getattr(caller, "persist", True) and not challenger:
         with caller.lock:
             second_reader.budget_pending(key, caller.budget_reason if entry is None else None)
     if entry is None:

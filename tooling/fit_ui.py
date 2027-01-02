@@ -413,18 +413,18 @@ class Run:
         self.thread = None
         self.status = {"running": False, "done": 0, "total": 0, "finished": "", "summary": None, "error": ""}
 
-    def start(self, rows, profiles, caller):
+    def start(self, rows, profiles, caller, sel=None):
         if self.thread and self.thread.is_alive():
             return False
         self.status = {"running": True, "done": 0, "total": len(rows), "finished": "", "summary": None, "error": ""}
-        self.thread = threading.Thread(target=self._run, args=(rows, profiles, caller), daemon=True)
+        self.thread = threading.Thread(target=self._run, args=(rows, profiles, caller, sel), daemon=True)
         self.thread.start()
         return True
 
-    def _run(self, rows, profiles, caller):
+    def _run(self, rows, profiles, caller, sel=None):
         try:
             for row in rows:
-                fit_compare.score_role(row, profiles, caller)
+                fit_compare.score_role(row, profiles, caller, sel=sel)
                 self.status["done"] += 1
         except Exception as error:  # the page must say it failed, never hang on "leyendo"
             failures.record("worker fit comparison", error)
@@ -460,6 +460,7 @@ class Views:
         return [
             rutas.Route("GET", "/comparar", self.show),
             rutas.Route("POST", "/comparar/leer", self.read),
+            rutas.Route("POST", "/comparar/retador", self.read_challenger),
         ]
 
     def __init__(self, lock, hidden, run):
@@ -469,8 +470,10 @@ class Views:
         if not second_reader.laboratory():
             return h._redirect("/ajustes")
         profiles = triage.load_profiles()
-        report = fit_compare.evaluate(_decided(), profiles)
         sel = second_reader.selection("calificacion")
+        chal = second_reader.challenger()
+        report = fit_compare.evaluate(_decided(), profiles, models=[sel] + ([chal] if chal != sel else []))
+        out_models = report["models"]
         company = providers.PROVIDERS[sel["provider"]]["company"]
         missing = sum(1 for r in report["roles"] if r["status"] == "pending")
         each = providers.estimate("calificacion", sel["provider"], sel["model"])
@@ -511,7 +514,11 @@ class Views:
                 out.append(f"<form method=post action=/comparar/leer class=box>{self.hidden(h.sess['csrf'])}"
                            f"<p>{count}. Al pulsar, {how}. No se envía tu CV, contactos, notas ni grabaciones.</p>"
                            "<button class=p>Leer con el modelo</button></form>")
+        if len(out_models) > 1:
+            out.append(self._challenger_box(h, sel, out_models[1]))
         sep = [("Sistema actual", report["current"]), ("Evaluación de Claude", report["new"])]
+        sep += [(f"{providers.CATALOG.get(m['model'], {}).get('name', m['model'])} "
+                 f"({'elegido' if i == 0 else 'retador'})", m["metrics"]) for i, m in enumerate(out_models)]
         out.append("<div class=box><h2>Qué tan bien separa cada sistema</h2>"
                    "<p class=hint>100 de 100 significa que todo lo que postulaste quedó por encima de lo que descartaste. "
                    "50 de 100 equivale al azar. Compara también el puntaje promedio de ambos grupos y cuántas decisiones respeta cada sistema.</p>"
@@ -541,6 +548,56 @@ class Views:
         out.append("<div class=box><h3>Limitaciones</h3><ul>"
                    + "".join(f"<li>{e(x)}</li>" for x in report["limitations"]) + "</ul></div>")
         h.page("/comparar", "Comparar con mis decisiones", "".join(out))
+
+    def _challenger_box(self, h, sel, entry):
+        """The second button: reads the decided roles with the challenger, with the person's key and daily budget."""
+        model = entry["model"]
+        name = providers.CATALOG.get(model, {}).get("name", model)
+        options = "".join(
+            f"<option value={e(m)}{' selected' if m == model else ''}>{e(providers.CATALOG.get(m, {}).get('name', m))}</option>"
+            for m in providers.PROVIDERS["anthropic"]["models"]
+            if providers.offers("anthropic", m, "calificacion") and m != sel["model"])
+        pending = entry["pending"]
+        head = ("<h2>Leer con otro modelo</h2><p class=hint>Mide si otro modelo califica mejor tus decisiones. Sus lecturas "
+                "se guardan aparte y nunca cuentan para el puntaje de una vacante: las pantallas siguen leyendo solo el "
+                "modelo que elegiste para calificar.</p>")
+        if not pending:
+            return f"<div class=box>{head}<p>{e(name)} ya leyó todas las vacantes decididas con descripción.</p></div>"
+        each = providers.estimate("calificacion", "anthropic", model)
+        cost = ui_text.money(each * pending if each is not None else None)
+        sent = ("la descripción de cada una y, de tus perfiles, los puestos, niveles, habilidades, sectores, listas, punto "
+                "ideal de trabajo nuevo, descalificadores y los puntos máximos de cada criterio (nunca tu lugar ni tu "
+                "sueldo mínimo)")
+        count = ui_text.n(pending, 'vacante decidida sin lectura', 'vacantes decididas sin lectura')
+        return (f"<form method=post action=/comparar/retador class=box>{self.hidden(h.sess['csrf'])}{head}"
+                f"<label>Modelo retador <select name=retador>{options}</select></label>"
+                f"<p>{count} con ese modelo. Al pulsar, la app lee tu clave del Llavero y envía a "
+                f"<b>{e(providers.PROVIDERS['anthropic']['company'])}</b> {sent} ({e(cost)} en total, dentro de tu "
+                "presupuesto diario). Una lectura por vacante; las ya guardadas no se piden otra vez. No se envía tu CV, "
+                "contactos, notas ni grabaciones.</p><button class=p>Leer con el retador</button></form>")
+
+    def read_challenger(self, h, form):
+        if not second_reader.laboratory():
+            return h._redirect("/ajustes")
+        try:
+            second_reader.set_challenger(form.get("retador", ""))
+        except ValueError as error:
+            h._flash("err", str(error))
+            return h._redirect("/comparar")
+        chal, rows = second_reader.challenger(), _decided()
+        if chal == second_reader.selection("calificacion"):
+            h._flash("err", "Elige un modelo distinto del que califica hoy.")
+        elif not rows:
+            h._flash("err", "No hay vacantes decididas con descripción que leer.")
+        else:
+            caller = second_reader.Caller(lock=self.lock)
+            caller.provider, caller.model = chal["provider"], chal["model"]
+            if self.run.start(rows, triage.load_profiles(), caller, sel=chal):
+                h._flash("ok", f"Leyendo {ui_text.n(len(rows), 'vacante decidida', 'vacantes decididas')} con el retador; las que ya "
+                               "tienen lectura no se vuelven a pedir.")
+            else:
+                h._flash("err", "Ya hay una lectura en curso.")
+        h._redirect("/comparar")
 
     def read(self, h, form):
         if not second_reader.laboratory():

@@ -225,6 +225,16 @@ and only its «Leer con el modelo» button buys the missing readings for decided
 roles, within the daily budget. With a handful of decisions the numbers are a
 sanity check, not statistics; the report lists its own limitations.
 
+**Measuring another model.** /comparar has a second button, «Leer con el retador»: it reads the decided roles with one
+challenger model (`second_reader.challenger`: Opus 5.6 unless the person picks another of the catalog), with the person's
+key and daily budget, one reading per role and never twice for a stored one. The readings are cached under the challenger's
+own id and no screen reads them for a score: `evaluator.read(sel=...)` is used only here. The table gains a row per model
+and `python3 -m tooling.fit_compare` prints one line per model («puntaje mínimo: k/n postuladas pasan, k/n descartadas no
+pasan») from the cache, over the roles every model read, calling none. The number to beat is the line of the chosen model
+(claude-haiku-5-5 by default). Not built here, a proposal for its own issue (it changes a score): if the challenger gets
+more decisions right without worsening either count, re-read the doubtful readings (the per-role review) by themselves
+with a new use the person turns on once.
+
 ## Why a rubric and not a feeling
 
 A rubric has three jobs:
