@@ -1058,7 +1058,7 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         v.colocarFormulario = { $0.setFrameOrigin(fueraDePantalla) }
         v.urlDelFormulario = { pedida in
             if escenario == "formulario-cv-avanza" { return URL(string: entorno["HUNTER_AVANZA_URL"]!)! }  // the Workday address this replica stands for
-            if escenario == "formulario-adelanta" || escenario == "formulario-adelanta-pagina" { return pedida }  // the Workday step Hunter's server chose, answered by the replica
+            if escenario == "formulario-adelanta" || escenario == "formulario-adelanta-pagina" { return pedida }  // the page Hunter's server chose (a Workday step or a single-page form), answered by the replica
             return base.appendingPathComponent(escenario == "formulario-enlaces" ? "enlaces.html" : pagina)
         }
         // The copies of the PDFs the window hands to a page go to the scenario's folder, never the person's temporary one.
