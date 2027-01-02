@@ -49,6 +49,8 @@ POST_EXPECTED = {
     '/ajustes/laboratorio/mostrar?k': (303, '/ajustes'),
     '/ajustes/misma-empresa': (303, '/ajustes'),
     '/ajustes/misma-empresa?k': (303, '/ajustes'),
+    '/ajustes/aviso-fila': (303, '/ajustes'),
+    '/ajustes/aviso-fila?k': (303, '/ajustes'),
     '/ajustes/vistas': (303, '/ajustes'),
     '/ajustes/vistas?k': (303, '/ajustes'),
     '/ajustes/quitar': (200, None),

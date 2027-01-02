@@ -70,6 +70,18 @@ def panorama_cometa(path=None):
     return _read("panorama_cometa", PANORAMA_COMETA, path)
 
 
+def aviso_fila(path=None):
+    """Whether Hunter posts a Mac notice when it stops filling or writing (on unless the person turned it off)."""
+    try:
+        return grouping.read_state(path).get("aviso_fila") is not False
+    except state_file.Unreadable:
+        return True
+
+
+def save_aviso_fila(on, path=None):
+    grouping.write_state({"aviso_fila": bool(on)}, path)
+
+
 def save_settings(agrupar, abre=None, path=None):
     """Ajustes' «Guardar»: Historial's grouping and, when the form has it, where Hunter opens, validated together and
     written in one update so a refusal leaves neither half saved."""

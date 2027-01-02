@@ -165,6 +165,7 @@ class Views:
             raise ValueError("Petición no válida.")
         if not run.report(str(body.get("key") or ""), body["estado"], n):
             raise LookupError("Hunter no está adelantando esa vacante.")
+        self.app.avisos.run_stopped(run)
         return {"ok": True}
 
     def _system(self, url, row, main):

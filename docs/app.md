@@ -779,6 +779,12 @@ and geometry (no HTML, no scoring), `panorama_ui.py` the server-drawn SVG, and `
 points from what the home already has: the deck's roles (`core.queues`) and `proceso_ui.items`, each with the triage
 result `core.score_row` gives it. Panorama adds no scoring of its own and sends nothing or asks no model; the triage result comes from the memoized `core.score_row` (a cold read of a role's description still runs it once); paused roles wait in Por decidir as «En pausa».
 
+- **Mac notice when the fill stops** (`aviso_fila.py`, `docs/prellenado.md` «Working ahead»): when the fill run has no work it can do
+  alone (`Adelanto.stopped`: nothing queued, or `adelanto.MAX` windows open with roles waiting) or a «Preparar N» batch ends, and no
+  focused poll of Preparando (`parcial=1&foco=1`, `document.hasFocus()`) arrived in the last 10 s, Hunter posts one notice through the
+  window program (`busqueda --aviso <text> --ir preparando`; no AppleScript fallback): counts only, never a company or a role. A tap
+  opens Preparando: the window takes the destination from the fixed table `Aviso.destinos` (`decidir`, `preparando`) and exits 1 on
+  any other; the daily notice keeps `/decidir`. Ajustes → «Avisos en la Mac» turns it off (`vistas.aviso_fila`). No iPhone push, badge or counter.
 - **Preparando in groups** (`preparando_ui.py`, drawn by `panorama_ui._rows`): with stage 1 open its list is up to five groups by the
   next step, in this order and only those that hold a role: «Abiertas», «Listas para abrir», «Por aprobar», «Sin preparar» and
   «Sin página oficial» («En marcha» already names a point's state). `Views.panel` reads each role once per page
