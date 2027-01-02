@@ -146,6 +146,27 @@ def test_employer_dates_title_skills_and_education_must_come_from_the_master(rea
     assert "Kubernetes" in problems["k0"] and "SQL" not in problems["k0"]
 
 
+def test_a_dash_or_bullet_the_master_writes_separates_words_and_an_unbacked_month_or_skill_still_flags(ready):
+    """«Jun–Dec» and «SQL • Python» read as the master's words, as an ASCII hyphen already did, so a label and a
+    skill list taken from the master pass; a month or a skill the master lacks is still flagged."""
+    _, row, result = ready
+    (documents.CV_ROOT / "maestro.md").write_text(MASTER.replace(
+        "- SQL, Python, LLM evaluation", "- SQL • Python • LLM evaluation • LLM–based agents").replace(
+        "across 3 regions.", "across 3 regions (Regional Pilot, Jun–Dec 2023)."))
+    role = cv_output()["roles"][0]
+
+    def cv(label, items):
+        return cv_output(skills=[{"label": "Tools", "items": items}], roles=[{**role, "bullets": [
+            {"label": label, "text": "Led a team of 6 analysts across 3 regions."}]}])
+    supported = cv_gen.review(row, make(row, result, cv("Regional Pilot, Jun–Dec 2023",
+                                                        "Python • LLM evaluation • SQL • LLM-based agents")))
+    assert not supported["blocked"]
+    unbacked = cv_gen.review(row, make(row, result, cv("Regional Pilot, Mar–Dec 2023", "Python • Kubernetes")))
+    problems = {x["id"]: " ".join(x["problems"]) for x in unbacked["lines"] if not x["ok"]}
+    assert set(problems) == {"k0", "b0_0"} and "mar" in problems["b0_0"]
+    assert "«Kubernetes»" in problems["k0"] and "Python" not in problems["k0"]
+
+
 def test_a_long_answer_offers_acortar_as_a_second_reviewed_call(ready, fake):
     _, row, result = ready
     fake(1500)  # 3 pages at 10 pt, 2 pages only past the 9 pt step: it still overflows

@@ -44,7 +44,8 @@ SYSTEM = ("Escribes el CV completo de una persona para su búsqueda de empleo. T
           "años de experiencia; si un hecho no está en el MAESTRO, no lo escribas. La app compara cada frase del resumen y "
           "cada viñeta con el MAESTRO palabra por palabra: apoya cada una en una sola línea del MAESTRO, con sus "
           "palabras y sus cifras, y nunca juntes en una frase cifras de líneas distintas (un resultado por frase). La "
-          "línea de puestos usa solo palabras que estén en el MAESTRO. La VARIANTE y la VACANTE solo "
+          "línea de puestos usa solo palabras que estén en el MAESTRO. Cada habilidad se escribe tal cual está en el MAESTRO: "
+          "la app busca cada una como frase completa en él, así que no tomes habilidades de la VARIANTE. La VARIANTE y la VACANTE solo "
           "deciden qué destacar y en qué orden. Las INSTRUCCIONES DE ESTILO de la persona cambian cómo escribes, "
           "nunca de dónde salen los hechos ni estas reglas. No escribas el nombre ni el contacto: la app los pone. "
           "Nada se envía: la persona revisa el CV y la app marca toda línea que no encuentre en el MAESTRO.")
@@ -376,8 +377,9 @@ def draft(row, result, snapshot, confirmed, today, *, keychain=None, api=None, l
 # ---------- the checks, on every view ----------
 def _whole(phrase, master):
     """The phrase as whole words of the master: 'AI' is not found inside 'waiting'."""
-    wanted = bank.norm(phrase)
-    return bool(wanted) and re.search(rf"(?<![a-z0-9]){re.escape(wanted)}(?![a-z0-9])", bank.norm(master)) is not None
+    wanted = " ".join(claims.words(phrase))
+    return bool(wanted) and re.search(rf"(?<![a-z0-9]){re.escape(wanted)}(?![a-z0-9])",
+                                      " ".join(claims.words(master))) is not None
 
 
 def _loose(text, passages):
@@ -398,7 +400,7 @@ def _title_problems(title, passages):
 
 
 def _skill_problems(label, items, master, passages):
-    return ([f"«{item.strip()}» no aparece en tu CV maestro." for item in re.split(r"[,;·|]", items)
+    return ([f"«{item.strip()}» no aparece en tu CV maestro." for item in re.split(r"[,;·•|]", items)
              if item.strip() and not _whole(item, master)] + (_loose(label, passages) if label else []))
 
 

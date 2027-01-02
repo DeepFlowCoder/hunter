@@ -137,7 +137,7 @@ default) and the editable **instrucciones de estilo**, with Hunter's default tex
 skills, experience, bullets shaped «Etiqueta: qué hiciste y el resultado», what to cut first, education and courses).
 **Restaurar las de Hunter** brings them back; saving (`second_reader.cv_config`) keeps the previous copy, only on
 your Mac, and shows it in the same box. The **fact rules are fixed** and cannot be edited: the user's content is data,
-only the master's facts, exact figures, dates and employers, and the model writes neither the name nor the contact.
+only the master's facts, exact figures, dates and employers, each skill as the master writes it, and the model writes neither the name nor the contact.
 
 **What leaves** (the review screen shows it whole, with company, model and estimated cost): the fixed rules, your
 instructions, the target pages and a word cap (675 per page: 1,350 for 2), the posting if there is one, the variant as
