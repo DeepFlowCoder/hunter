@@ -401,8 +401,7 @@ values of Mis datos. The extension never sends anything to a model.
   Hunter» opens) behind, and on a page that is not Workday's `adelanto_ventana.js` says `preguntas n` at once when the fill left
   questions for the person (`MiBusquedaForm.pending` above zero, the fill no longer `filling` by `MiBusquedaForm.check`) and the new
   word `lista` when the fill finished and none is left; the row says «Llena: falta tu Submit». Most real forms keep a question Hunter
-  never fills (salary, demographics), so `preguntas` is the common word. A page that waited too long and expired is opened again with
-  «Ver su ventana». A system joins only with its own fixture and test (`tests/fixtures/prellenado/<system>-lista.html` and
+  never fills (salary, demographics), so `preguntas` is the common word. A page that expired while it waited is not detected: «Ver su ventana» only brings the open window forward, so the person closes it and opens the role again from its row. A system joins only with its own fixture and test (`tests/fixtures/prellenado/<system>-lista.html` and
   `<system>.html`, `tests/test_adelanto_puente.py`); one whose page does not survive waiting, or whose fill cannot be read as finished,
   is not taken by the run: its row says «En fila: se llena cuando la abras» and opens with the person's own press.
 - **Isolation.** `form_window.js` (the window's reading and the form agent's scope, which the extension never loads), `form_workday.js` (Workday's own menus), `form.js` and `tooling/puente_ventana.js` run in the named WebKit content world `hunter-llenado`, all frames;

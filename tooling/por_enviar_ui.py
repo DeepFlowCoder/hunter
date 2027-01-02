@@ -83,6 +83,17 @@ AHEAD_LINES = {
     'cerrada': 'Su ventana se cerró antes de que la enviaras.',
     'no_abrio': 'Hunter no pudo abrir su página.',
 }
+# The same words for a role that is not Workday's: its form has no Revisión step.
+AHEAD_LINES_PAGE = {
+    'detenida': 'Se detuvo antes de terminar: sigue tú en su ventana.',
+    'preguntas': 'Se detuvo con {n} por contestar tú en su ventana.',
+}
+
+
+def ahead_text(row, word, n):
+    """The sentence for the word a role's window gave, in the words that fit the role's system."""
+    lines = AHEAD_LINES if paso_workday.first_step(row) else {**AHEAD_LINES, **AHEAD_LINES_PAGE}
+    return lines[word].format(n=ui_text.n(n, 'pregunta', 'preguntas'))
 
 
 class Views:
@@ -584,7 +595,7 @@ class Views:
     # ---------- working ahead: «Adelantar sin ti hasta Revisión» ----------
     def ahead_line(self, row):
         state = self.app.adelanto.state(row['key'])
-        return AHEAD_LINES[state[0]].format(n=ui_text.n(state[1], 'pregunta', 'preguntas')) if state else ''
+        return ahead_text(row, state[0], state[1]) if state else ''
 
     @staticmethod
     def ahead_rows(ready):

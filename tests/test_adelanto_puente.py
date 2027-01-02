@@ -1,5 +1,5 @@
-"""A window working ahead telling how far it got (`tooling/adelanto_ventana.js`), in real headless Chrome over the invented
-three-step tenant with the real bridge and advance script: one word when Review shows, when the person touches the window and
+"""A window working ahead telling how far it got (`tooling/adelanto_ventana.js`), in real headless Chrome with the real bridge and
+advance script, over the invented three-step tenant and over the single-page forms of `adelanto.SINGLE_PAGE`: one word when Review shows, when the person touches the window and
 when a step stays waiting for them, and nothing pressed or written by it."""
 import base64
 import http.server
@@ -12,7 +12,7 @@ import pytest
 from tests.chrome_pipe import FIXTURES, Chrome, needs_chrome
 from tests.support_prefill import ANA
 from tests.support_agente_puente import press_key
-from tests.support_avanzar_workday import NATIVE, WINDOW_JS, journey, settle
+from tests.support_avanzar_workday import ADVANCE_JS, NATIVE, WINDOW_JS, journey, settle
 from tests.support_form_scripts import WINDOW_JS as FORM_JS
 from tooling import formulario_ui, prefill
 
@@ -91,7 +91,7 @@ def single(tmp_path_factory):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             system = urllib.parse.urlsplit(self.path).path.strip("/")
-            plan = {d["id"]: d for d in prefill.plan(prefill.descriptors(body["fields"]), {**ANA, "answers": ANSWERS.get(system, [])}, "k", system, pdf=True)}
+            plan = {d["id"]: d for d in prefill.plan(prefill.descriptors(body["fields"]), {**ANA, "answers": []}, "k", system, pdf=True)}
             data = json.dumps({"fields": [plan.get(f["id"], {"action": "leave", "id": f["id"]}) for f in body["fields"]],
                                "vacancy": {"page": body["own"]}}).encode()
             self.send_response(200)
@@ -107,17 +107,16 @@ def single(tmp_path_factory):
     server.shutdown()
 
 
-ANSWERS = {}
 CV = json.dumps({"name": "CV_Ana_Ficticia.pdf", "data": base64.b64encode(b"%PDF-1.4 synthetic cv for tests\n").decode()})
 
 
 def single_page(single, system, fixture):
-    ANSWERS[system] = []
     browser, port = single
     page = browser.open(f"http://127.0.0.1:{port}/{fixture}.html")
     context = page.isolated()
     page.eval(NATIVE.replace("fetch('/decide'", f"fetch('/{system}'") + f"\nglobalThis.cv = {CV};", context)
     page.eval(FORM_JS, context)
+    page.eval(ADVANCE_JS, context)  # the window serves it before the bridge, and the script asks it first whether Review showed
     page.eval(WINDOW_JS, context)
     return page, context
 
@@ -135,3 +134,19 @@ def test_a_single_page_form_says_lista_once_filled_or_its_questions_at_once_and_
             assert page.eval("window.submitted") == 0 and page.eval("window.clickLog") == []
         finally:
             page.close()
+
+
+def test_a_changed_count_of_questions_is_told_again_and_the_same_one_only_once(single):
+    browser, port = single
+    page = browser.open(f"http://127.0.0.1:{port}/greenhouse.html")
+    context = page.isolated()
+    try:
+        page.eval(NATIVE + "\nglobalThis.left = 3; globalThis.MiBusquedaForm = {pending: () => left, check: () => ({state: 'missing'})};", context)
+        ahead(page, context)
+        page.wait("posted.some((m) => m.type === 'adelanto')", timeout=10, context=context)
+        for left in (1, 1, 0):
+            page.eval(f"left = {left}", context)
+            settle(page, 1)
+        assert words(page, context) == [["preguntas", 3], ["preguntas", 1], ["lista", 0]]
+    finally:
+        page.close()

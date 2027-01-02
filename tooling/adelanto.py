@@ -2,7 +2,8 @@
 
 A Workday role whose first step `paso_workday.first_step` names joins, and so does a role whose verified page is a form of one
 of `SINGLE_PAGE` (`start_page`): its window fills the whole form behind and reports «lista» once the fill finished and no
-question is left, and a page that waited too long to be useful (an expired one) is opened again with «Ver su ventana». Other systems
+question is left. A page that expired while it waited is not detected: «Ver su ventana» only brings the open window forward, so the
+person closes it and opens the role again from its row. Other systems
 fill only when the person opens them. The window opens one role
 at a time behind the windows the person works in, and does there exactly what «Llenar en Hunter» does: it signs in with a
 portal saved in Mis portales (after Touch ID), fills each step and presses its «Save and Continue», and stops on Review.
@@ -180,14 +181,12 @@ class Adelanto:
 def start_page(row):
     """The page a window working ahead opens for this role: its Workday first step, or the verified form page of a `SINGLE_PAGE`
     system. None for anything else (no verified page, another system)."""
-    step = paso_workday.first_step(row)
-    if step:
-        return step
     try:
         url = prefill.apply_url(row)
-        return url if url and prefill.route(url)[0] in SINGLE_PAGE else None
+        system = prefill.route(url)[0] if url else ""
     except (ValueError, OSError):
         return None
+    return paso_workday.first_step(row) if system == "workday" else url if system in SINGLE_PAGE else None
 
 
 def takes(row):

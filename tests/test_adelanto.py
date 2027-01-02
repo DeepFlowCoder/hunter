@@ -149,4 +149,6 @@ def test_the_run_takes_the_single_page_forms_of_the_allowed_systems_and_no_other
                           ("https://apply.workable.com/acme/j/ABC123DEF4/", None), ("https://example.com/careers/42", None), ("", None)):
         row = {"key": "k", "url": url, "status": sorted(prefill.PREPARING)[0], "company": "X", "title": "Y"}
         assert adelanto.start_page(row) == expected and adelanto.takes(row) == bool(expected), url
+        if expected:  # a single-page form has no Revisión step to stop before
+            assert "Revisión" not in por_enviar_ui.ahead_text(row, "detenida", 0) + por_enviar_ui.ahead_text(row, "preguntas", 2)
     assert adelanto.takes(None) is False and "lista" in adelanto.WORDS

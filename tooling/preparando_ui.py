@@ -2,7 +2,7 @@
 «Sin página oficial».
 
 The person ticks roles in «Listas para abrir» and «Abrir y llenar N» starts the work-ahead run (tooling/adelanto.py): Hunter
-fills their forms one at a time in a window behind, up to `adelanto.MAX` windows at once, and stops on Review. «Abiertas»
+fills their forms one at a time in a window behind, up to `adelanto.MAX` windows at once, and stops on Review (Workday) or says «lista» once a single-page form is filled. «Abiertas»
 says which one is filling, how many are done and how long each takes; a row whose send button the person pressed asks
 «¿La enviaste?». «Sin preparar» roles are written by the existing reviewed batch («Preparar N»). A role is ready only when its
 CV and note come from the model chosen today (`modelo_borrador`); otherwise it goes back to «Sin preparar» to be redone.
@@ -168,7 +168,7 @@ class Views:
         if word in CHIPS:
             info["chip"], info["tone"] = CHIPS[word]
         else:
-            info["chip"] = por_enviar_ui.AHEAD_LINES[word].format(n=ui_text.n(n, "pregunta", "preguntas"))
+            info["chip"] = por_enviar_ui.ahead_text(row, word, n)
             if word == "preguntas":
                 info["chip"] = f'{ui_text.n(n, "pregunta", "preguntas")} por contestar'
         info["control"] = "" if word == "cola" else window

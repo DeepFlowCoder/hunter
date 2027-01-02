@@ -450,7 +450,7 @@ window to work, and the window asks its server for one role at a time (`/llenar/
 role. Each opens behind the person's windows at the posting's own `/apply/applyManually` (`paso_workday.first_step`), signs in,
 fills and presses «Save and Continue» as above, and stops on Review; the window reports one word (on Review, stopped at a
 sign-in, questions left, stopped elsewhere, taken by the person, closed) and the next role opens. Only Workday keeps an
-application's steps in the person's account, so a single-page form is filled only when the person opens it. When the role comes
+application's steps in the person's account, so this walk takes Workday roles only (Preparando's «Abrir y llenar» also fills single-page forms behind). When the role comes
 up on the walk, «Llenar en Hunter» brings its window forward; Submit, «Sí, la envié» and the send permit stay as they are. The
 run lives in memory, as the windows do.
 

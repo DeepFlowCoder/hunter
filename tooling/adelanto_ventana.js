@@ -16,12 +16,12 @@
   // The person's own key or pointer in this window: from then on it is theirs, whatever Hunter would still do.
   let yours = false;
   for (const type of ["keydown", "pointerdown"]) window.addEventListener(type, (event) => { if (event.isTrusted) yours = true; }, true);
-  let said = "";
+  let said = "";  // the last word and its count: a changed count is told again, so the row never keeps a stale «n»
   let seen = null;
   let since = Date.now();
   const tell = (estado, n = 0) => {
-    if (estado === said) return;
-    said = estado;
+    if (`${estado}:${n}` === said) return;
+    said = `${estado}:${n}`;
     Promise.resolve(native.postMessage({ type: "adelanto", estado, n })).catch(() => null);
   };
   function read() {
