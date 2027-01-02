@@ -1,7 +1,9 @@
 """«Adelantar sin ti hasta Revisión»: the roles a second form window of Hunter's prepares while the person works on another one.
 
-Only Workday keeps an application's progress in the person's account between its steps, so only a Workday role whose first
-step `paso_workday.first_step` names joins; a single-page form fills only when the person opens it. The window opens one role
+A Workday role whose first step `paso_workday.first_step` names joins, and so does a role whose verified page is a form of one
+of `SINGLE_PAGE` (`start_page`): its window fills the whole form behind and reports «lista» once the fill finished and no
+question is left, and a page that waited too long to be useful (an expired one) is opened again with «Ver su ventana». Other systems
+fill only when the person opens them. The window opens one role
 at a time behind the windows the person works in, and does there exactly what «Llenar en Hunter» does: it signs in with a
 portal saved in Mis portales (after Touch ID), fills each step and presses its «Save and Continue», and stops on Review.
 Submit stays the person's. The run lives in memory only, as the windows do: each window reports one word of how far it got
@@ -17,11 +19,14 @@ import time
 
 from tooling import paso_workday, prefill
 
+# The single-page systems whose form survives waiting behind a window and whose fill the window reads as finished; each
+# joins only with its own fixture page and test (tests/test_adelanto_puente.py). Any other keeps «En fila: se llena cuando la abras».
+SINGLE_PAGE = ("greenhouse", "lever", "ashby")
 MAX = 5              # windows open at once: each is a window of its own, signed in to its company
 QUIET = 15 * 60      # seconds a window may work without a word before the walk says it has none
-# What a window reports: on Review; stopped at a sign-in, at questions left to the person or anywhere else; the person took it;
+# What a window reports: on Review (Workday) or filled with no question left («lista», a single-page form); stopped at a sign-in, at questions left to the person or anywhere else; the person took it;
 # its window closed; or it never opened.
-WORDS = ("revision", "entrar", "preguntas", "detenida", "tuya", "cerrada", "no_abrio")
+WORDS = ("revision", "lista", "entrar", "preguntas", "detenida", "tuya", "cerrada", "no_abrio")
 GONE = {"cerrada", "no_abrio"}  # no window holds the role any more: the walk offers it again
 
 
@@ -138,7 +143,7 @@ class Adelanto:
                     or all(s["took"] is None for s in rows)):
                 return None
             self.told.add((self.batch_id, visit))
-            return {"revision": sum(s["word"] == "revision" for s in rows), "preguntas": sum(s["word"] == "preguntas" for s in rows)}
+            return {"revision": sum(s["word"] in ("revision", "lista") for s in rows), "preguntas": sum(s["word"] == "preguntas" for s in rows)}
 
     def stopped(self):
         """Once per stretch of work: the run stopped having work it can do alone, as counts only,
@@ -172,7 +177,20 @@ class Adelanto:
             return any(s["word"] == "cola" for s in self.states.values())
 
 
+def start_page(row):
+    """The page a window working ahead opens for this role: its Workday first step, or the verified form page of a `SINGLE_PAGE`
+    system. None for anything else (no verified page, another system)."""
+    step = paso_workday.first_step(row)
+    if step:
+        return step
+    try:
+        url = prefill.apply_url(row)
+        return url if url and prefill.route(url)[0] in SINGLE_PAGE else None
+    except (ValueError, OSError):
+        return None
+
+
 def takes(row):
-    """Whether the run takes this role: still in Preparando and with a Workday first step, the one system whose steps the
-    person's account keeps. The window's `siguiente` and Preparando's «Abrir y llenar» share this."""
-    return row is not None and row.get("status") in prefill.PREPARING and paso_workday.first_step(row) is not None
+    """Whether the run takes this role: still in Preparando and with a start page (`start_page`). The window's `siguiente` and
+    Preparando's «Abrir y llenar» share this."""
+    return row is not None and row.get("status") in prefill.PREPARING and start_page(row) is not None

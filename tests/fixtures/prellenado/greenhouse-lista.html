@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Job Application for Senior Program Manager, Operations at Example Co</title></head>
+<body>
+<!-- Synthetic page modeled on job-boards.greenhouse.io application forms (React). Test data only. Reduced to the questions the fill answers alone, so the window behind reports «lista». -->
+<div id="app">
+<h1>Senior Program Manager, Operations</h1>
+<form id="application-form" data-react>
+<div class="text-input-wrapper"><label for="first_name" class="label">First Name<span class="required">*</span></label><input id="first_name" type="text" aria-required="true"></div>
+<div class="text-input-wrapper"><label for="last_name" class="label">Last Name<span class="required">*</span></label><input id="last_name" type="text" aria-required="true"></div>
+<div class="text-input-wrapper"><label for="preferred_name" class="label">Preferred First Name</label><input id="preferred_name" type="text"></div>
+<div class="text-input-wrapper"><label for="email" class="label">Email<span class="required">*</span></label><input id="email" type="email" aria-required="true"></div>
+<div class="text-input-wrapper"><label for="phone" class="label">Phone</label><input id="phone" type="tel"></div>
+<div class="text-input-wrapper"><label for="candidate-location" class="label">Location (City)</label><input id="candidate-location" type="text" role="combobox" aria-autocomplete="list"></div>
+<div class="file-upload"><div class="label" id="upload-label-resume">Resume/CV<span class="required">*</span></div>
+  <button type="button" class="btn">Attach</button><button type="button" class="btn">Enter manually</button>
+  <input id="resume" type="file" accept=".pdf,.doc,.docx,.txt,.rtf" aria-labelledby="upload-label-resume" style="display:none"></div>
+<div class="text-input-wrapper"><label for="question_1" class="label">LinkedIn Profile</label><input id="question_1" type="text"></div>
+<div class="text-input-wrapper"><label for="question_2" class="label">Website</label><input id="question_2" type="text"></div>
+<textarea id="g-recaptcha-response" name="g-recaptcha-response" style="display:none"></textarea>
+<button type="submit" id="submit-app">Submit application</button>
+</form>
+</div>
+<script src="harness.js"></script>
+</body>
+</html>

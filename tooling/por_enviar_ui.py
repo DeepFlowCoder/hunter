@@ -75,6 +75,7 @@ AHEAD_LINES = {
     'trabajando': 'Hunter la llena ahora en una ventana detrás de la tuya.',
     'sin_noticias': 'Su ventana lleva 15 minutos sin avisar: mírala con «Llenar en Hunter».',
     'revision': 'En Revisión: su ventana te espera para que revises y pulses Submit tú.',
+    'lista': 'Llena: su ventana te espera para que revises y pulses Submit tú.',
     'entrar': 'Se detuvo en el inicio de sesión: entra tú en su ventana, o guarda ese portal en Mis portales.',
     'preguntas': 'Se detuvo antes de Revisión: {n} por contestar tú en su ventana.',
     'detenida': 'Se detuvo antes de Revisión: sigue tú en su ventana.',

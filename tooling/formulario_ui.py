@@ -12,7 +12,7 @@ The two about company sign-ins (`entrar`, `portal`) belong to `portales_ui`: the
 
 `adelanto` serves «Adelantar sin ti hasta Revisión» (`tooling/adelanto.py`): the window asks which role of the person's run it opens
 next, behind their windows, and tells how far each got in one word. `abrir` with `adelanto` opens only the role being worked on, at
-its Workday first step, with the same scripts plus adelanto_ventana.js, which reads that word and presses nothing.
+its start page (`adelanto.start_page`), with the same scripts plus adelanto_ventana.js, which reads that word and presses nothing.
 
 `agente` is the form agent's turn (`agente_formulario`): once per load, only after that load's own fill and only while its
 pass lasts, for the main frame. The model runs outside the app lock; what comes back are decisions the page applies onto
@@ -128,12 +128,12 @@ class Views:
 
     def abrir(self, body):
         """«Llenar en Hunter»: the page to open for a role being prepared, and a pass for it. With `adelanto`, the role the
-        run is working ahead on, at its Workday first step."""
+        run is working ahead on, at its start page (`adelanto.start_page`)."""
         row = self._preparing(body.get("key"))
         ahead = body.get("adelanto") is True
         if ahead and self.app.adelanto.working() != row["key"]:
             raise PermissionError("Hunter no está adelantando esta vacante.")
-        url = paso_workday.first_step(row) if ahead else prefill.apply_url(row)
+        url = adelanto.start_page(row) if ahead else prefill.apply_url(row)
         if not url:
             raise ValueError("No sé qué página abre el formulario de esta vacante: ábrelo tú desde su enlace.")
         # form_window.js and form_workday.js go first: form.js reads them while it loads (the extension never has form_window.js).

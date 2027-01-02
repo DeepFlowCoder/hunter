@@ -31,8 +31,8 @@ START = "Hunter llena {n} detrás, una a la vez. Sigue con lo tuyo: aquí ves cu
 # (chip, tone) of a role in «Abiertas» by the word its window gave (`adelanto.WORDS`); None takes the sentence of
 # `por_enviar_ui.AHEAD_LINES` as a warning chip.
 CHIPS = {"cola": ("En fila", "ok"), "trabajando": ("Hunter la llena detrás", "ok"),
-         "revision": ("En Revisión: falta tu Submit", "ok")}
-FILLING, WAITING = ("trabajando",), ("revision", "preguntas", "entrar", "detenida", "sin_noticias", "tuya")
+         "revision": ("En Revisión: falta tu Submit", "ok"), "lista": ("Llena: falta tu Submit", "ok")}
+FILLING, WAITING = ("trabajando",), ("revision", "lista", "preguntas", "entrar", "detenida", "sin_noticias", "tuya")
 
 
 def _minutes(seconds, near=False):

@@ -10,7 +10,7 @@ import sqlite3
 
 from tests.support_app import _key
 from tests.support_formulario_ui import credential, win
-from tooling import adelanto, formulario_ui, por_enviar_ui
+from tooling import adelanto, formulario_ui, por_enviar_ui, prefill
 
 POSTING = "https://exampleco.wd5.myworkdayjobs.com/en-US/Careers/job/Mexico-City/Process-Analyst_JR-9"
 OTHER = "https://samplecorp.wd1.myworkdayjobs.com/en-US/Jobs/job/Mexico-City/Operations-Manager_JR-11"
@@ -139,3 +139,14 @@ def test_ajustes_switch_saves_and_a_focused_poll_marks_the_person_as_looking(run
     assert app.avisos.seen is None
     b.get("/?carril=panorama&etapa=1&parcial=1&foco=1")
     assert app.avisos.seen is not None
+
+
+def test_the_run_takes_the_single_page_forms_of_the_allowed_systems_and_no_other_page():
+    lever, ashby = "0a1b2c3d-1111-2222-3333-444455556666", "0a1b2c3d-1111-2222-3333-444455556667"
+    for url, expected in (("https://job-boards.greenhouse.io/exampleco/jobs/4001001", "https://job-boards.greenhouse.io/exampleco/jobs/4001001"),
+                          (f"https://jobs.lever.co/sampleco/{lever}", f"https://jobs.lever.co/sampleco/{lever}/apply"),
+                          (f"https://jobs.ashbyhq.com/demoorg/{ashby}", f"https://jobs.ashbyhq.com/demoorg/{ashby}/application"),
+                          ("https://apply.workable.com/acme/j/ABC123DEF4/", None), ("https://example.com/careers/42", None), ("", None)):
+        row = {"key": "k", "url": url, "status": sorted(prefill.PREPARING)[0], "company": "X", "title": "Y"}
+        assert adelanto.start_page(row) == expected and adelanto.takes(row) == bool(expected), url
+    assert adelanto.takes(None) is False and "lista" in adelanto.WORDS
