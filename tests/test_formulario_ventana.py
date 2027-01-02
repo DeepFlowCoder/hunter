@@ -678,8 +678,8 @@ def test_working_ahead_opens_the_role_behind_the_persons_windows_and_leaves_it_o
 
 def test_working_ahead_fills_a_single_page_form_behind_and_tells_lista_without_pressing_anything(harness, running, role, employer, tmp_path, monkeypatch):
     """Intent (the approved plan, «Los formularios de una página también se llenan detrás»): with a Greenhouse role in the run, the
-    window opens the role's form page behind the person's windows without taking the keyboard, fills it, tells the server «lista»
-    and asks for the next role; nothing is pressed or sent. The replica is WebKit answering the form's address with the invented
+    window, asked by Preparando's own page (never by native code), opens the role's form page behind the person's windows without
+    taking the keyboard, fills it, tells the server «lista» and asks for the next role; nothing is pressed or sent. The replica is WebKit answering the form's address with the invented
     page: what this does not show is a real company page, which the person's own check covers."""
     import sqlite3
     sqlite3.connect(running.db).execute("UPDATE opportunities SET url=? WHERE key=?", (FORM_URL, role)).connection.commit()
@@ -691,8 +691,9 @@ def test_working_ahead_fills_a_single_page_form_behind_and_tells_lista_without_p
     source = (FIXTURES / "greenhouse-lista.html").read_text(encoding="utf-8")
     html.write_text(source.replace('<script src="harness.js"></script>', "<script>" + (FIXTURES / "harness.js").read_text(encoding="utf-8") + "</script>"), encoding="utf-8")
     monkeypatch.setenv("HUNTER_AVANZA_HTML", str(html))
-    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-adelanta-pagina", logical=FORM_URL)
-    assert got["replica"] and got["direccion"] == FORM_URL and got["adelantada"] and got["informo"], got
+    got, _ = window(harness, running, role, employer, tmp_path, monkeypatch, "formulario-adelanta-pagina", logical=FORM_URL,
+                    grant_path="/?carril=panorama&etapa=1")  # the press leaves the role queued; Preparando's page asks the window for it
+    assert got["desdeLaPagina"] and got["replica"] and got["direccion"] == FORM_URL and got["adelantada"] and got["informo"], got
     values, counters = got["alFinal"]
     assert json.loads(values)["first_name"] == "Ana" and counters.split("|")[:2] == ["0", "0"] and json.loads(counters.split("|")[2]) == [], got
     assert got["detras"] and not got["teclado"] and not got["mostrada"], got

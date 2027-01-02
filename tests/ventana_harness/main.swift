@@ -1106,9 +1106,12 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
                 return u
             }
         }
+        // formulario-adelanta-pagina starts from Preparando's own page (HUNTER_FORM_GRANT_PATH), with the role already queued on the server:
+        // the page's script must ask the window for it, as the person's «Abrir y llenar» leaves it.
+        registro["desdeLaPagina"] = escenario == "formulario-adelanta-pagina" && entorno["HUNTER_FORM_GRANT_PATH"] != nil
         if let path = entorno["HUNTER_FORM_GRANT_PATH"] {
             v.web.load(URLRequest(url: URL(string: path, relativeTo: v.web.url)!.absoluteURL))
-        } else if escenario == "formulario-adelanta" || escenario == "formulario-adelanta-pagina" {
+        } else if escenario == "formulario-adelanta" {
             v.adelantar()  // what the walk's page asks after «Adelantar»: the server names the role
         } else {
             v.abrirFormulario(clave: entorno["HUNTER_FORM_KEY"]!)
