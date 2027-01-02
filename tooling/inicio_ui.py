@@ -543,6 +543,8 @@ class Views:
         prep = (self.preparando.panel(h, [p["key"] for p in points if p["stage"] == 1])
                 if lane == "panorama" and stage == 1 and self.preparando else None)
         if prep is not None and h.q.get("parcial"):  # the groups alone, for the page's own refresh (preparando_ui.SCRIPT)
+            if h.q.get("foco") == "1" and h.sess.get("via") != "phone":  # the person's focused window is looking at it
+                self.app.avisos.looking()
             return h._send(200, panorama_ui.fragment(points, h.q, h.sess["csrf"], prep), "text/html; charset=utf-8")
         drawn = {"notice": notice, "head": top, "notices": self._notices(gmail, warning, (title_above, above), asks, cards)} if pano else {}
         if left is not None:

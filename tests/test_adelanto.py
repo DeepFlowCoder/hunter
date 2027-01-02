@@ -74,3 +74,68 @@ def test_the_walk_sends_the_next_workday_roles_ahead_and_the_window_opens_only_t
     walk = b.get("/por-enviar/recorrido")[2]
     assert f'data-llenar-clave="{other}"' in walk and "<b>En Revisión: su ventana te espera" in walk and "Aún no se abre" not in walk
     assert win(app, DOOR, {"paso": "siguiente"}, cred=None)[0] == 401
+
+
+def _fila(clock, posted, *, on=True, ok=True):
+    from tooling import aviso_fila
+
+    class Done:
+        returncode = 0 if ok else 1
+
+    def runner(argv, **kwargs):
+        posted.append(argv)
+        return Done()
+    return aviso_fila.Avisos(clock=lambda: clock[0], runner=runner, enabled=lambda: on, program=lambda: "/app/busqueda", background=False)
+
+
+def test_the_mac_notice_comes_once_per_stop_with_counts_only_and_only_when_nobody_looks():
+    now, posted = [0.0], []
+    run = adelanto.Adelanto(clock=lambda: now[0])
+    avisos = _fila(now, posted)
+    run.start(["a", "b"], "v")
+    assert run.next(lambda k: True) == "a" and not avisos.run_stopped(run)  # still filling: no stop
+    run.report("a", "revision")
+    assert not avisos.run_stopped(run)  # b waits and only one window is open: the window will ask for it
+    assert run.next(lambda k: True) == "b"
+    run.report("b", "preguntas", 2)
+    assert avisos.run_stopped(run) and not avisos.run_stopped(run)  # one per stop
+    assert posted == [["/app/busqueda", "--aviso", "Hunter terminó de llenar: 1 espera tu Submit, 1 tiene preguntas.", "--ir", "preparando"]]
+    run.start(["c"], "v")
+    assert run.next(lambda k: True) == "c"
+    avisos.looking()
+    run.report("c", "revision")
+    assert not avisos.run_stopped(run) and len(posted) == 1  # a focused poll just arrived: the stop is used up, nothing is posted
+    run.start(["d"], "v")
+    run.next(lambda k: True)
+    now[0] += 11
+    run.report("d", "revision")
+    assert avisos.run_stopped(run) and posted[-1][2] == "Hunter terminó de llenar: 1 espera tu Submit."  # a new press starts a new batch, counted alone
+
+
+def test_a_run_held_by_the_window_cap_says_so_and_the_switch_or_a_missing_program_posts_nothing():
+    now, posted = [0.0], []
+    run = adelanto.Adelanto(clock=lambda: now[0])
+    keys = [str(i) for i in range(adelanto.MAX + 1)]
+    run.start(keys, "v")
+    for key in keys[:adelanto.MAX]:
+        assert run.next(lambda k: True) == key
+        run.report(key, "revision")
+    avisos = _fila(now, posted)
+    assert avisos.run_stopped(run)
+    assert posted[0][2] == f"Hunter llenó {adelanto.MAX} y espera: cierra una ventana para seguir la fila."
+    assert _fila(now, posted, on=False).batch_ended(3) is False and len(posted) == 1
+    assert avisos.batch_ended(3) and posted[-1][2] == "Hunter terminó de escribir 3 borradores."
+    assert avisos.batch_ended(1) and posted[-1][2] == "Hunter terminó de escribir 1 borrador."
+    assert not _fila(now, posted, ok=False).batch_ended(2)  # the window program failed: no fallback
+    assert not all(word in text for text in (p[2] for p in posted) for word in ("Ribera", "Lumbre"))
+
+
+def test_ajustes_switch_saves_and_a_focused_poll_marks_the_person_as_looking(running):
+    from tooling import vistas
+    b, app = running.browser, running.app
+    assert vistas.aviso_fila() is True and "Avisarme en la Mac cuando Hunter termine: sí" in b.get("/ajustes")[2]
+    assert b.post("/ajustes/aviso-fila", {"csrf": b.csrf(), "estado": "off"})[1]["Location"] == "/ajustes"
+    assert vistas.aviso_fila() is False and "Avisarme en la Mac cuando Hunter termine: no" in b.get("/ajustes")[2]
+    assert app.avisos.seen is None
+    b.get("/?carril=panorama&etapa=1&parcial=1&foco=1")
+    assert app.avisos.seen is not None

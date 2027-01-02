@@ -1,16 +1,19 @@
 // `busqueda --aviso "texto"`: posts the daily notice under Hunter's own name and icon (the
-// bundle's), and exits. Tapping it opens the app, which goes to Decidir (Ventana.recibirAviso).
+// bundle's), and exits. Tapping it opens the app, which goes to the page of the notice (Decidir by default) (Ventana.recibirAviso).
 // Exit 1 on any failure (no bundle, notifications denied, no answer): tooling/daily_notice.py
 // then falls back to the AppleScript notice of before.
 import AppKit
 import UserNotifications
 
 enum Aviso {
-    static let destino = "/decidir"
+    /// The only pages a notice may open, by name. The daily notice is `decidir`.
+    static let destinos = ["decidir": "/decidir", "preparando": "/?carril=panorama&etapa=1"]
     static let clave = "ir"
 
+    static func destino(_ nombre: String) -> String? { destinos[nombre] }
+
     /// Runs on the main queue inside the app's run loop; ends the process.
-    static func enviar(_ texto: String) {
+    static func enviar(_ texto: String, destino: String) {
         // UNUserNotificationCenter aborts the process when it has no bundle identity.
         guard Bundle.main.bundleIdentifier != nil else { exit(1) }
         let centro = UNUserNotificationCenter.current()

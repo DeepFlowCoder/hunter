@@ -811,9 +811,13 @@ let ofertaDePrueba = OfertaDeVersion(version: "1.6.prueba.1", mostrada: "1.6-pru
         imprimirYSalir()
     case "aviso":
         // The tap arrives while the first page is still loading: Decidir opens once it has.
-        v.recibirAviso([Aviso.clave: Aviso.destino])
+        v.recibirAviso([Aviso.clave: "/decidir"])
         registro["cargo"] = await esperar { rutaActual() == "/decidir" }
         registro["ajeno"] = { v.recibirAviso(["ir": "/ajustes"]); return v.irAlCargar ?? "" }()
+        registro["tabla"] = Aviso.destino("decidir") == "/decidir" && Aviso.destino("preparando") == "/?carril=panorama&etapa=1"
+            && Aviso.destino("ajustes") == nil
+        v.recibirAviso([Aviso.clave: "/?carril=panorama&etapa=1"])
+        registro["preparando"] = await esperar { rutaActual() == "/" && (v.web.url?.query ?? "").contains("etapa=1") }
         imprimirYSalir()
     case "buscar":
         registro["cargo"] = await cargada("Inicio")

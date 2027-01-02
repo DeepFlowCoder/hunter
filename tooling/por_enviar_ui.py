@@ -765,6 +765,7 @@ class Views:
                 if last:
                     lote['running'] = False
                     lote['keys'].forget()
+                    self.app.avisos.batch_ended(sum(1 for r in lote['results'].values() if not r.get('error')))
             return '/por-enviar'
 
         label = f'Preparando {index + 1} de {len(lote["order"])} · {row.get("company") if row else key}…'

@@ -399,7 +399,7 @@ const tick = async () => {
   const mark = focused ? focused.dataset.k : '';
   const kind = focused && document.activeElement.tagName.toLowerCase();
   let text;
-  try { const r = await fetch(root.dataset.refresh, {credentials: 'same-origin', headers: {Accept: 'text/html'}}); if (!r.ok) return; text = await r.text(); }
+  try { const r = await fetch(root.dataset.refresh + (document.hasFocus() ? '&foco=1' : ''), {credentials: 'same-origin', headers: {Accept: 'text/html'}}); if (!r.ok) return; text = await r.text(); }
   catch (e) { return; }
   const next = new DOMParser().parseFromString(text, 'text/html').querySelector('.pn-groups');
   if (!next) return;

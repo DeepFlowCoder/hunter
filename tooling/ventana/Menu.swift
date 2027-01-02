@@ -184,9 +184,9 @@ extension Ventana {
 
     /// A tap on the daily notice: Hunter opens on Decidir, now or once its first page has loaded.
     func recibirAviso(_ info: [AnyHashable: Any]) {
-        guard info[Aviso.clave] as? String == Aviso.destino else { return }
+        guard let destino = info[Aviso.clave] as? String, Aviso.destinos.values.contains(destino) else { return }
         window?.makeKeyAndOrderFront(nil)
-        if inicio != nil, mostrando == nil { ir(Aviso.destino) } else { irAlCargar = Aviso.destino }
+        if inicio != nil, mostrando == nil { ir(destino) } else { irAlCargar = destino }
     }
 
     func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler h: @escaping () -> Void) {

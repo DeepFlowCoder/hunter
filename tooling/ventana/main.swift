@@ -4,7 +4,9 @@
 // busqueda --texto in.pdf out.txt  read a PDF's text, no window (tooling/bank.py)
 // busqueda --cifrar | --descifrar  AES-GCM over stdin, no window (tooling/ofertas.py)
 // busqueda --apns                 send the daily push to paired iPhones through APNs, no window (tooling/apns.py)
-// busqueda --aviso "texto"         post the daily notice as Hunter and exit (tooling/daily_notice.py)
+// busqueda --aviso "texto" [--ir decidir|preparando]
+//                                  post a notice as Hunter and exit; a tap opens that table's page (tooling/daily_notice.py,
+//                                  tooling/aviso_fila.py)
 import AppKit
 
 let args = CommandLine.arguments
@@ -22,10 +24,12 @@ if args.count == 2 && (args[1] == "--cifrar" || args[1] == "--descifrar") {
                               medidas: medidas.count == args.count - 4 ? medidas : [])
     DispatchQueue.main.async { impresora.empezar() }
     app.run()
-} else if args.count == 3 && args[1] == "--aviso" {
+} else if (args.count == 3 || (args.count == 5 && args[3] == "--ir")) && args[1] == "--aviso" {
+    // The destination comes from Aviso.destinos by name; any other name exits 1 before anything is posted.
+    guard let destino = Aviso.destino(args.count == 5 ? args[4] : "decidir") else { exit(1) }
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)
-    DispatchQueue.main.async { Aviso.enviar(args[2]) }
+    DispatchQueue.main.async { Aviso.enviar(args[2], destino: destino) }
     app.run()
 } else {
     let aqui = URL(fileURLWithPath: args[0]).resolvingSymlinksInPath().deletingLastPathComponent()

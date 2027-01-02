@@ -28,6 +28,7 @@ class Views:
             rutas.Route("POST", "/ajustes/laboratorio/mostrar", self.laboratorio_mostrar),
             rutas.Route("POST", "/ajustes/misma-empresa", self.misma_empresa),
             rutas.Route("POST", "/ajustes/vistas", self.vistas),
+            rutas.Route("POST", "/ajustes/aviso-fila", self.aviso_fila),
             rutas.Route("POST", "/ajustes/buscar-version", self.buscar_version, lock="own"),
             rutas.Route("POST", "/ajustes/canal", self.canal),
             rutas.Route("POST", "/ajustes/quitar", self.quitar, mac_only="Hunter solo se quita desde la Mac."),
@@ -69,6 +70,12 @@ class Views:
                 f'<fieldset><legend>Historial</legend>{segmented_html("Historial", vistas.HISTORIAL_AGRUPAR, vistas.historial_agrupar(), name="agrupar")}</fieldset>'
                 f'<fieldset><legend>Al abrir Hunter</legend>{segmented_html("Al abrir Hunter", vistas.PANORAMA_ABRE, vistas.panorama_abre(), name="abre")}</fieldset>'
                 '<div class=row><button>Guardar</button></div></form>')
+        on = vistas.aviso_fila()
+        notice = (f'<form method=post action=/ajustes/aviso-fila>{_hidden(h.sess["csrf"], estado="off" if on else "on")}'
+                  '<h3>Avisos en la Mac</h3><p class=hint>Cuando Hunter termina de llenar formularios o de escribir borradores y no '
+                  'estás mirando Preparando, te lo dice una vez, con cantidades y sin nombres. Al pulsarlo abre Preparando.</p>'
+                  f'<button role=switch aria-checked={str(on).lower()}>Avisarme en la Mac cuando Hunter termine: '
+                  f'{"sí" if on else "no"}</button></form>')
         lab = (f'<details><summary>Opciones de prueba</summary>'
                '<p>Muestra el Laboratorio en Ajustes. Esto no cambia cómo se califican las vacantes.</p>'
                f'<form method=post action=/ajustes/laboratorio/mostrar>{_hidden(h.sess["csrf"], estado="off" if second_reader.laboratory() else "on")}'
@@ -89,7 +96,7 @@ class Views:
         h.page("/ajustes", "Ajustes", head_html("Ajustes", h._schedule_status()[1])
                                          + missing + f"<nav class=box aria-label=\"Secciones de Ajustes\">{rows}</nav>"
                                          f"<section class=box aria-labelledby=mas-opciones><h2 id=mas-opciones class=group>"
-                                         f"Más opciones</h2>{view}{same}{lab}</section>{off}"
+                                         f"Más opciones</h2>{view}{same}{notice if h.sess.get('via') != 'phone' else ''}{lab}</section>{off}"
                                          f"<p class=hint id=version>Hunter {_e(VERSION)}</p>"
                                          + self._buscar_version(h, resultado))
 
@@ -234,6 +241,13 @@ class Views:
             vistas.save_settings(form.get("agrupar", ""), form.get("abre"))
             h._flash("ok", "Guardado: Historial y el inicio quedan como elegiste.")
         except (ValueError, OSError) as error:
+            h._flash("err", str(error))
+        h._redirect("/ajustes")
+
+    def aviso_fila(self, h, form):
+        try:
+            vistas.save_aviso_fila(form.get("estado") == "on")
+        except OSError as error:
             h._flash("err", str(error))
         h._redirect("/ajustes")
 

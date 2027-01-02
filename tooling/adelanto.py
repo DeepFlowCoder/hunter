@@ -33,6 +33,7 @@ class Adelanto:
         self.batch = []   # the roles of the press now going (or the last that went), in the order pressed
         self.batch_id = 0
         self.told = set()  # (batch_id, visit) pairs already told that the batch ended
+        self.epoch, self.noticed = 0, 0  # a stretch of work starts at each epoch; `stopped` answers once per stretch
 
     def start(self, keys, owner):
         """The walk's chosen roles join in its order; one whose window is still open keeps its state. -> how many joined."""
@@ -51,6 +52,7 @@ class Adelanto:
                 added += 1
             if added:
                 self.owner = owner
+                self.epoch += 1
             return added
 
     def next(self, valid):
@@ -66,6 +68,7 @@ class Adelanto:
             for key in [k for k, s in self.states.items() if s["word"] == "cola"]:
                 if valid(key):
                     self.states[key].update(word="trabajando", at=self.clock(), started=self.clock())
+                    self.epoch += 1
                     return key
                 del self.states[key]
             return ""
@@ -136,6 +139,23 @@ class Adelanto:
                 return None
             self.told.add((self.batch_id, visit))
             return {"revision": sum(s["word"] == "revision" for s in rows), "preguntas": sum(s["word"] == "preguntas" for s in rows)}
+
+    def stopped(self):
+        """Once per stretch of work: the run stopped having work it can do alone, as counts only,
+        {"revision", "preguntas", "held", "waiting"}, else None. It stopped when no window is filling and either nothing waits
+        in the queue or `MAX` windows stay open with roles still waiting («waiting» > 0). A run in which no window ever
+        gave a word has not stopped, it has not run."""
+        with self.lock:
+            rows = [self.states[k] for k in self.batch if k in self.states]
+            if not rows or self.noticed == self.epoch or any(s["word"] == "trabajando" for s in rows):
+                return None
+            waiting = sum(s["word"] == "cola" for s in rows)
+            held = sum(s["word"] != "cola" and s["word"] not in GONE for s in self.states.values())
+            if (waiting and held < MAX) or all(s["took"] is None for s in rows):
+                return None
+            self.noticed = self.epoch
+            return {"revision": sum(s["word"] == "revision" for s in rows), "preguntas": sum(s["word"] == "preguntas" for s in rows),
+                    "held": held, "waiting": waiting}
 
     def state(self, key):
         """(word, n) for a role of the run, else None; a window silent for QUIET seconds reads "sin_noticias"."""
